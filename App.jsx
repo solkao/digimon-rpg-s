@@ -1,24 +1,2849 @@
-import React from 'react'
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import {
+  Shield, Heart, Zap, Sparkles, Flame, Swords, Backpack, BookOpen,
+  Dices, Plus, Minus, Trash2, Download, Upload, Copy, Check, Cloud,
+  CloudOff, RefreshCw, Moon, Sun, ChevronDown, ChevronUp, Info,
+  AlertTriangle, User, Cpu, RotateCcw, X, FolderOpen, Coins,
+  Activity, ShieldAlert, Lock, Search, Camera, Database, ShoppingBag,
+  Dna, Skull, CheckCircle2, Image as ImageIcon, Link as LinkIcon
+} from 'lucide-react';
+import { initializeApp, getApps } from 'firebase/app';
+import {
+  getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged
+} from 'firebase/auth';
+import {
+  getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot
+} from 'firebase/firestore';
 
-// =========================================================================
-// ATENCAO: SUBSTITUA TODO O CONTEUDO DESTE ARQUIVO!
-// 1. Volte ao chat do Gemini e abra a ultima versao do App.jsx (aba Codigo).
-// 2. Copie todo o codigo de la.
-// 3. Apague tudo que esta aqui neste arquivo e cole o codigo copiado.
-// 4. Salve o arquivo (ou clique em "Commit changes" se estiver no GitHub).
-// =========================================================================
+// ============================================================================
+// CONFIGURAÇÃO DO FIREBASE (FORA DO COMPONENTE)
+// ============================================================================
+let firebaseApp = null;
+let auth = null;
+let db = null;
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'digimon-rpg-s';
 
-export default function App() {
+try {
+  if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+    const firebaseConfig = JSON.parse(__firebase_config);
+    firebaseApp = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+    auth = getAuth(firebaseApp);
+    db = getFirestore(firebaseApp);
+  }
+} catch (err) {
+  console.warn('Firebase não inicializado (modo sessão local ativo):', err);
+}
+
+// ============================================================================
+// LINKS CSV PÚBLICOS DA PLANILHA "FICHA OFICIAL" (SINCRONIZAÇÃO AO VIVO)
+// ============================================================================
+const DEFAULT_SHEET_URLS = [
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=1965746153&single=true&output=csv',
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=562003662&single=true&output=csv',
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=1976393125&single=true&output=csv',
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=619690648&single=true&output=csv',
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=654967854&single=true&output=csv',
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=767673676&single=true&output=csv',
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=1728275770&single=true&output=csv',
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=2106045992&single=true&output=csv'
+];
+
+// ============================================================================
+// PARSER CSV RFC-4180 & AUTO-CLASSIFICADOR INTELIGENTE DE ABAS
+// ============================================================================
+const normalizeText = (str) =>
+  String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+
+const parseCSV = (text) => {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    const next = clean[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(cell.trim());
+        cell = '';
+      } else if (ch === '\r' && next === '\n') {
+        row.push(cell.trim());
+        rows.push(row);
+        row = [];
+        cell = '';
+        i++;
+      } else if (ch === '\n' || ch === '\r') {
+        row.push(cell.trim());
+        rows.push(row);
+        row = [];
+        cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell.trim());
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((c) => c !== ''));
+};
+
+const parseNum = (val, fallback = 0) => {
+  const m = String(val ?? '').replace(',', '.').match(/-?\d+(\.\d+)?/);
+  return m ? Number(m[0]) : fallback;
+};
+
+const inferAttrFromFormula = (formula) => {
+  const f = normalizeText(formula);
+  if (f.includes('ESPIRIT') || f.includes('ESP')) return 'espirito';
+  if (f.includes('AGIL') || f.includes('AGI')) return 'agilidade';
+  if (f.includes('RESIST') || f.includes('RES')) return 'resistencia';
+  return 'forca';
+};
+
+const extractDiceFromFormula = (formula) => {
+  const m = String(formula || '').match(/(\d+d\d+)/i);
+  return m ? m[1].toLowerCase() : String(formula || '1d6').trim();
+};
+
+const buildAttacksFromRow = (row, startIdx, count, defaultElement) => {
+  const attacks = [];
+  for (let i = 0; i < count; i++) {
+    const base = startIdx + i * 5;
+    const name = (row[base] || '').trim();
+    if (!name) continue;
+    const rawDamage = (row[base + 1] || '1d6').trim();
+    const rawCost = (row[base + 2] || '0').trim();
+    const action = (row[base + 3] || 'Padrão').trim();
+    const desc = (row[base + 4] || '').trim();
+    attacks.push({
+      id: `atk-${i}-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      name,
+      dice: extractDiceFromFormula(rawDamage),
+      rawDamage,
+      attr: inferAttrFromFormula(rawDamage),
+      pvin: parseNum(rawCost, 0),
+      element: defaultElement || 'Neutro',
+      action,
+      desc
+    });
+  }
+  return attacks;
+};
+
+const isValidImageUrl = (url) => {
+  const u = String(url || '').trim();
+  return u.startsWith('http://') || u.startsWith('https://') || u.startsWith('data:image/');
+};
+
+const classifyAndParseCSV = (csvText) => {
+  const rows = parseCSV(csvText);
+  if (rows.length === 0) return null;
+
+  const firstRowNorm = rows[0].map(normalizeText);
+  const headerJoin = firstRowNorm.join(' | ');
+  const colCount = Math.max(...rows.slice(0, 5).map((r) => r.length));
+
+  // 1. JOGRESS: cabeçalho contém FUSAO ou PV MAX
+  if (headerJoin.includes('FUSAO') || headerJoin.includes('PV MAX')) {
+    const items = rows.slice(1).filter((r) => r[0]).map((r, i) => ({
+      id: `jogress-${i}-${normalizeText(r[0])}`,
+      name: r[0],
+      photo: isValidImageUrl(r[1]) ? r[1] : '',
+      fusion: r[2] || '',
+      element: r[3] || 'Neutro',
+      type: r[4] || 'Vacina',
+      hpMax: parseNum(r[5], 120),
+      attrs: {
+        forca: parseNum(r[6], 6),
+        espirito: parseNum(r[7], 6),
+        agilidade: parseNum(r[8], 6),
+        resistencia: parseNum(r[9], 6)
+      },
+      speed: parseNum(r[10], 12),
+      attacks: buildAttacksFromRow(r, 11, 3, r[3] || 'Neutro'),
+      passiveName: r[26] || '',
+      passiveDesc: r[27] || ''
+    }));
+    return { key: 'jogress', items };
+  }
+
+  // 2. BURST: cabeçalho contém FORMA e PVT (ou >=25 cols com PVT)
+  if ((headerJoin.includes('FORMA') && headerJoin.includes('PVT')) || (colCount >= 25 && headerJoin.includes('PVT'))) {
+    const items = rows.slice(1).filter((r) => r[0]).map((r, i) => ({
+      id: `burst-${i}-${normalizeText(r[0])}`,
+      name: r[0],
+      photo: isValidImageUrl(r[1]) ? r[1] : '',
+      baseForm: r[2] || '',
+      element: r[3] || 'Neutro',
+      type: r[4] || 'Vacina',
+      pvt: parseNum(r[5], 100),
+      bonus: {
+        forca: parseNum(r[6], 9),
+        espirito: parseNum(r[7], 9),
+        agilidade: parseNum(r[8], 9),
+        resistencia: parseNum(r[9], 9)
+      },
+      speed: parseNum(r[10], 12),
+      attacks: buildAttacksFromRow(r, 11, 3, r[3] || 'Neutro'),
+      passiveName: r[26] || '',
+      passiveDesc: r[27] || ''
+    }));
+    return { key: 'burst', items };
+  }
+
+  // 3. ARMOR: cabeçalho contém PVT e (DIGIM ou ARMOR ou FORCA sem ATAQUE 03)
+  if (
+    headerJoin.includes('PVT') &&
+    (headerJoin.includes('DIGIM') || headerJoin.includes('ARMOR') || (headerJoin.includes('FORCA') && !headerJoin.includes('ATAQUE 03')))
+  ) {
+    const items = rows.slice(1).filter((r) => r[0]).map((r, i) => ({
+      id: `armor-${i}-${normalizeText(r[0])}`,
+      name: r[0],
+      photo: isValidImageUrl(r[1]) ? r[1] : '',
+      digimental: r[2] || 'Coragem',
+      element: r[3] || 'Fogo',
+      type: r[4] || 'Livre',
+      pvt: parseNum(r[5], 40),
+      bonus: {
+        forca: parseNum(r[6], 0),
+        espirito: parseNum(r[7], 0),
+        agilidade: parseNum(r[8], 0),
+        resistencia: parseNum(r[9], 0)
+      },
+      attacks: buildAttacksFromRow(r, 10, 2, r[3] || 'Fogo'),
+      passiveName: r[20] || '',
+      passiveDesc: r[21] || ''
+    }));
+    return { key: 'armor', items };
+  }
+
+  // 4. DIGIMONS: cabeçalho contém NOME, ELEMENTO, TIPO, ATAQUE 01
+  if (
+    headerJoin.includes('NOME') &&
+    headerJoin.includes('ELEMENTO') &&
+    headerJoin.includes('TIPO') &&
+    headerJoin.includes('ATAQUE')
+  ) {
+    const items = rows.slice(1).filter((r) => r[0]).map((r, i) => ({
+      id: `digi-${i}-${normalizeText(r[0])}`,
+      name: r[0],
+      photo: isValidImageUrl(r[1]) ? r[1] : '',
+      element: r[2] || 'Neutro',
+      type: r[3] || 'Vacina',
+      attacks: buildAttacksFromRow(r, 4, 3, r[2] || 'Neutro')
+    }));
+    return { key: 'digimons', items };
+  }
+
+  // 5. PODERES: 4 colunas onde a 2ª coluna tem PVin/Variável ou cabeçalho CUSTO/ACAO
+  const sampleCol1 = rows.slice(0, 5).map((r) => normalizeText(r[1] || '')).join(' ');
+  if (
+    colCount >= 4 &&
+    (headerJoin.includes('CUSTO') || headerJoin.includes('ACAO') || sampleCol1.includes('PVIN') || sampleCol1.includes('VARIAV'))
+  ) {
+    const startIdx = (firstRowNorm[0]?.includes('NOME') || firstRowNorm[1]?.includes('CUSTO')) ? 1 : 0;
+    const items = rows.slice(startIdx).filter((r) => r[0]).map((r, i) => {
+      const rawCost = r[1] || '0';
+      const isVar = normalizeText(rawCost).includes('VARIAV');
+      return {
+        id: `pow-${i}-${normalizeText(r[0])}`,
+        name: r[0],
+        cost: isVar ? 0 : parseNum(rawCost, 0),
+        rawCost,
+        variableCost: isVar,
+        action: r[2] || 'Padrão',
+        desc: r[3] || ''
+      };
+    });
+    return { key: 'poderes', items };
+  }
+
+  // 6. ITENS: 3 a 5 colunas onde 2ª é número (espaço) e 3ª é número/Bits (preço)
+  const checkRow = (firstRowNorm[0]?.includes('NOME') || firstRowNorm[0]?.includes('ITEM')) ? rows[1] : rows[0];
+  if (
+    colCount >= 3 && colCount <= 5 &&
+    checkRow &&
+    /^\d+([.,]\d+)?$/.test(String(checkRow[1] || '').trim()) &&
+    /\d+/.test(String(checkRow[2] || '').trim())
+  ) {
+    const startIdx = (firstRowNorm[0]?.includes('NOME') || firstRowNorm[0]?.includes('ITEM')) ? 1 : 0;
+    const items = rows.slice(startIdx).filter((r) => r[0]).map((r, i) => ({
+      id: `item-${i}-${normalizeText(r[0])}`,
+      name: r[0],
+      space: parseNum(r[1], 1),
+      price: parseNum(r[2], 0),
+      category: r[4] ? r[3] : (normalizeText(r[0]).includes('PLUG') ? 'Plug-in' : 'Consumível'),
+      desc: r[4] || r[3] || ''
+    }));
+    return { key: 'itens', items };
+  }
+
+  // 7, 8, 9. TABELAS DE 2 COLUNAS (Arquétipos, Condições ou Passivas)
+  if (colCount === 2 || (rows[0].length >= 2 && rows.every((r) => r.length <= 3))) {
+    const allNames = rows.map((r) => normalizeText(r[0])).join(' ');
+    const startIdx = (firstRowNorm[0]?.includes('NOME') || firstRowNorm[0]?.includes('ARQUETIPO') || firstRowNorm[0]?.includes('CONDIC') || firstRowNorm[0]?.includes('PASSIV')) ? 1 : 0;
+
+    if (
+      allNames.includes('GENIO') || allNames.includes('ATLETA') || allNames.includes('REBELDE') ||
+      allNames.includes('LIDER') || allNames.includes('HERDEIRO') || allNames.includes('ESTRATEGISTA')
+    ) {
+      const items = rows.slice(startIdx).filter((r) => r[0]).map((r, i) => ({
+        id: `arq-${i}-${normalizeText(r[0]).slice(0, 12)}`,
+        name: r[0],
+        desc: r[1] || ''
+      }));
+      return { key: 'arquetipos', items };
+    }
+
+    if (
+      allNames.includes('QUEIMADO') || allNames.includes('ENVENENADO') || allNames.includes('SANGRANDO') ||
+      allNames.includes('ATORDOADO') || allNames.includes('CORROMPIDO') || allNames.includes('PARALISADO')
+    ) {
+      const items = rows.slice(startIdx).filter((r) => r[0]).map((r, i) => ({
+        id: `cond-${i}-${normalizeText(r[0]).slice(0, 12)}`,
+        name: r[0],
+        desc: r[1] || ''
+      }));
+      return { key: 'condicoes', items };
+    }
+
+    const items = rows.slice(startIdx).filter((r) => r[0]).map((r, i) => ({
+      id: `pass-${i}-${normalizeText(r[0]).slice(0, 12)}`,
+      name: r[0],
+      desc: r[1] || ''
+    }));
+    return { key: 'passivas', items };
+  }
+
+  return null;
+};
+
+// ============================================================================
+// CONSTANTES E FALLBACKS COMPLETOS DO LIVRO DE REGRAS
+// ============================================================================
+const XP_TABLE = {
+  1: 0, 2: 300, 3: 900, 4: 1800, 5: 3000,
+  6: 4500, 7: 6500, 8: 9000, 9: 12000, 10: 15500,
+  11: 19500, 12: 24000, 13: 29000, 14: 35000, 15: 42000,
+  16: 50000, 17: 59000, 18: 69000, 19: 80000, 20: 95000
+};
+
+const getProficiency = (level) => {
+  const lvl = Math.max(1, Math.min(20, Number(level) || 1));
+  if (lvl <= 4) return 2;
+  if (lvl <= 8) return 3;
+  if (lvl <= 12) return 4;
+  if (lvl <= 16) return 5;
+  return 6;
+};
+
+const getMaxPowers = (level) => 1 + Math.floor((Number(level) || 1) / 2);
+const getExtraAttrPoints = (level) => [4, 8, 12, 16, 19].filter((m) => (Number(level) || 1) >= m).length;
+
+const getUnlockedMilestone = (level) => {
+  const lvl = Number(level) || 1;
+  if (lvl >= 20) return 'Modo Explosivo / Fusão';
+  if (lvl >= 15) return 'Mega';
+  if (lvl >= 10) return 'Perfeito (Ultimate)';
+  if (lvl >= 5) return 'Campeão (Champion)';
+  return 'Novato (Rookie)';
+};
+
+const FALLBACK_ARCHETYPES = [
+  { id: 'genio', name: 'O Gênio da Rede', desc: '+1 Intelecto | Prof: Computação/Hackear. Vantagem em portas digitais, terminais da cidade e interceptar sinais.' },
+  { id: 'atleta', name: 'O Atleta', desc: '+1 Coragem | Prof: Atletismo. +3m deslocamento base (12m); Vantagem contra exaustão física.' },
+  { id: 'rebelde', name: 'O Rebelde', desc: '+1 Coragem ou Coração | Prof: Furtividade. Lábia natural nas ruas para extrair rumores sem levantar suspeitas.' },
+  { id: 'invisivel', name: 'O Invisível', desc: '+1 Intelecto ou Coração | Prof: Furtividade. Vantagem para se esconder/despistar usando distrações urbanas.' },
+  { id: 'lider', name: 'O Líder Nato', desc: '+1 Coração ou Coragem | Prof: Diplomacia. 1x/combate, Ação Livre: transfere 1 PVin seu para o Digivice de um aliado.' },
+  { id: 'herdeiro', name: 'O Herdeiro Corporativo', desc: '+1 Intelecto ou Coração | Prof: Diplomacia ou Enganação. Dobro do dinheiro inicial (2.000 B$) e Acesso VIP.' },
+  { id: 'escolhido', name: 'O Escolhido Precoce', desc: '+1 Intelecto ou Coração | Prof: Instinto Ancestral. 1x/combate, Ação Livre: concede Vantagem no próximo ataque ou resistência do Digimon.' },
+  { id: 'prodigio', name: 'O Prodígio Arruinado', desc: '+1 Intelecto ou Coragem | Prof: Vontade. Quando aliado cai a 0 PV ou sofre crítico: recupera 2 PVin e dá Vantagem ao parceiro.' },
+  { id: 'veterano', name: 'O Veterano Assombrado', desc: '+1 Coração ou Coragem | Prof: Sobrevivência. Se você ou Digimon < 50% PV: +3 Armadura e imune a Amedrontado até o fim do combate.' },
+  { id: 'pesquisador', name: 'O Pesquisador Proibido', desc: '+1 Intelecto ou Coração | Prof: Conhecimento. Ação de Movimento + 1 PVin: lê aura descobrindo Elemento, Tipo e vulnerabilidade.' },
+  { id: 'endividado', name: 'O Combatente Endividado', desc: '+1 Coragem | Prof: Atletismo. 1x/cena: rerrola um teste crítico falho seu ou do parceiro.' },
+  { id: 'brigao', name: 'O Brigão', desc: '+1 Coragem | Prof: Atletismo. Ataques desarmados atingem Digimons (1d6+Coragem); Soco de Vínculo (2 PVin): +2d6 dano.' },
+  { id: 'cartas', name: 'O Domador de Cartas', desc: '+1 Intelecto | Prof: Computação/Hackear. 1x/combate ao ativar Plug-in: +1 rodada de duração OU +1 no bônus.' },
+  { id: 'pacificador', name: 'O Pacificador', desc: '+1 Coração | Prof: Diplomacia. 1º teste social com Vantagem; evitar combate por diálogo recupera 1 PVin de todos aliados.' },
+  { id: 'impulsivo', name: 'O Impulsivo', desc: '+1 Coragem | Prof: Vontade. 1x/cena quando Digimon < 50% PV: +1 em Ataque e Resistência até o fim do combate.' },
+  { id: 'estrategista', name: 'O Estrategista', desc: '+1 Intelecto | Prof: Investigação/Percepção. 1x/combate, Ação Livre: próximo ataque do Digimon contra inimigo escolhido tem Vantagem.' },
+  { id: 'mecanico', name: 'O Mecânico', desc: '+1 Intelecto | Prof: Mecânica/Ofício. Descanso Curto repara equipamento ou restaura Plug-in; Vantagem com eletrônicos.' },
+  { id: 'cuidador', name: 'O Cuidador', desc: '+1 Coração | Prof: Medicina. Ao usar Medicina ou Consumível para curar aliado, soma Coração à cura.' },
+  { id: 'contadora', name: 'A Contadora de Histórias', desc: '+1 Coração ou Intelecto | Prof: Conhecimento/Diplomacia. 1x/cena ao falhar em situação já enfrentada, ganha Vantagem nos próximos testes.' }
+];
+
+const FALLBACK_POWERS = [
+  { id: 'ataque_sincronizado', name: 'Ataque Sincronizado', cost: 1, action: 'Livre', desc: 'Concede Vantagem no próximo teste de ataque do seu Digimon parceiro neste turno.' },
+  { id: 'foco_batalha', name: 'Foco de Batalha', cost: 2, action: 'Padrão', desc: 'Seu Digimon recebe +2 em testes de ataque e +1 dado de dano até o início do seu próximo turno.' },
+  { id: 'postura_defensiva', name: 'Postura Defensiva', cost: 1, action: 'Reação', desc: 'Quando seu Digimon for alvo de um ataque, concede +3 na Defesa contra aquele ataque.' },
+  { id: 'cura_digital', name: 'Cura Digital', cost: 2, action: 'Padrão', desc: 'Canaliza energia do Digivice para curar 2d6 + Coração de PV do seu Digimon parceiro.' },
+  { id: 'despertar', name: 'Despertar!', cost: 1, action: 'Reação', desc: 'Remove imediatamente uma condição mental ou de controle (Atordoado, Adormecido, Confuso, Assustado) do parceiro.' },
+  { id: 'escudo_humano', name: 'Escudo Humano', cost: 0, action: 'Reação', desc: 'Você se coloca na frente de um ataque direcionado ao seu Digimon, sofrendo o dano no lugar dele.' },
+  { id: 'analise_fraqueza', name: 'Análise de Fraqueza', cost: 1, action: 'Movimento', desc: 'Revela Tipo, Elemento e concede +2 no próximo ataque contra o alvo analisado.' },
+  { id: 'sobrecarga_dados', name: 'Sobrecarga de Dados', cost: 2, action: 'Livre', desc: 'Adiciona +2 dados de dano ao próximo ataque especial do seu Digimon neste turno.' },
+  { id: 'surto_vinculo', name: 'Surto de Vínculo', cost: 3, action: 'Livre', desc: 'Seu Digimon ganha uma Ação Padrão adicional neste turno.' },
+  { id: 'digievolucao_interceptora', name: 'Digievolução Interceptora', cost: 1, action: 'Reação', desc: 'Permite Digievoluir como Reação ao ataque de um inimigo (além do custo normal da evolução).' }
+];
+
+const FALLBACK_CONDITIONS = [
+  { id: 'queimado', name: 'Queimado', desc: 'Sofre 1d4 de dano de fogo no início de cada turno; teste de Fortitude para apagar.' },
+  { id: 'envenenado', name: 'Envenenado', desc: 'Desvantagem em testes de ataque e habilidade; pode sofrer dano contínuo.' },
+  { id: 'corrompido', name: 'Corrompido', desc: 'Dados instáveis: sofre dano extra de Luz/Vacina e penalidade em Vontade.' },
+  { id: 'sangrando', name: 'Sangrando', desc: 'Perde 1d4 PV no início de cada turno até receber cura ou sucesso em Medicina.' },
+  { id: 'lento', name: 'Lento', desc: 'Deslocamento reduzido à metade e -2 em Reflexos e Defesa.' },
+  { id: 'agarrado', name: 'Agarrado', desc: 'Deslocamento 0; exige teste resistido de Atletismo/Luta para escapar.' },
+  { id: 'enraizado', name: 'Enraizado/Imobilizado', desc: 'Deslocamento 0; ataques contra o alvo têm Vantagem.' },
+  { id: 'caido', name: 'Caído', desc: 'Desvantagem em ataques corpo a corpo; inimigos adjacentes têm Vantagem.' },
+  { id: 'cego', name: 'Cego', desc: 'Falha automática em testes de visão; Desvantagem em ataques.' },
+  { id: 'surdo', name: 'Surdo', desc: 'Falha automática em testes auditivos; não pode receber comandos verbais.' },
+  { id: 'assustado', name: 'Assustado', desc: 'Desvantagem em testes enquanto a fonte do medo estiver visível.' },
+  { id: 'enfeiticado', name: 'Enfeitiçado', desc: 'Não pode atacar o encantador; encantador tem Vantagem social.' },
+  { id: 'bugado', name: 'Bugado/Confuso', desc: 'Ações erráticas; role 1d6 no início do turno para agir.' },
+  { id: 'vulneravel', name: 'Vulnerável', desc: 'Sofre +1 dado de dano adicional em todos os ataques recebidos.' },
+  { id: 'atordoado', name: 'Atordoado', desc: 'Incapacitado; falha automática em Reflexos e Força.' },
+  { id: 'adormecido', name: 'Adormecido', desc: 'Incapacitado e Caído; ataques corpo a corpo são Críticos automáticos.' },
+  { id: 'paralisado', name: 'Congelado/Paralisado', desc: 'Incapacitado, não se move nem fala; ataques adjacentes são Críticos.' }
+];
+
+const FALLBACK_PASSIVES = [
+  { id: 'voo', name: 'Voo Digital', desc: 'Deslocamento de voo igual ao terrestre; ignora terreno difícil no solo.' },
+  { id: 'armadura_chrome', name: 'Armadura Chrome Digizoid', desc: 'Recebe +2 na Armadura e Redução de Dano 2 contra ataques físicos.' },
+  { id: 'regeneracao', name: 'Regeneração de Dados', desc: 'Recupera 1d6 PV no início de cada turno enquanto estiver consciente.' },
+  { id: 'visao_noturna', name: 'Visão de Dados', desc: 'Enxerga perfeitamente na escuridão e detecta Digimons invisíveis a até 9m.' }
+];
+
+const FALLBACK_ITEMS = [
+  { id: 'carne', name: 'Pedaço de Carne', space: 1, price: 50, category: 'Consumível', desc: 'Recupera 2d6 PV do Digimon parceiro.' },
+  { id: 'disco_p', name: 'Disco de Recuperação P', space: 1, price: 120, category: 'Consumível', desc: 'Restaura 2d6 + 4 PV instantaneamente.' },
+  { id: 'plug_vel', name: 'Plug-in de Velocidade', space: 1, price: 200, category: 'Plug-in', desc: '+2 Agilidade e +3m deslocamento por 3 rodadas.' },
+  { id: 'plug_for', name: 'Plug-in de Força', space: 1, price: 200, category: 'Plug-in', desc: '+2 Força e +1d6 em ataques físicos por 3 rodadas.' }
+];
+
+const FALLBACK_DIGIMONS = [
+  {
+    id: 'fb-agumon', name: 'Agumon', photo: '', element: 'Fogo', type: 'Vacina',
+    attacks: [
+      { id: 'a1', name: 'Garra Rápida', dice: '1d6', attr: 'forca', pvin: 0, element: 'Neutro', action: 'Padrão', desc: 'Ataque físico básico.' },
+      { id: 'a2', name: 'Chama Neném', dice: '2d6', attr: 'espirito', pvin: 2, element: 'Fogo', action: 'Padrão', desc: 'Dispara bola de fogo.' }
+    ]
+  },
+  {
+    id: 'fb-gabumon', name: 'Gabumon', photo: '', element: 'Gelo', type: 'Data',
+    attacks: [
+      { id: 'a1', name: 'Chifre Pequeno', dice: '1d6', attr: 'forca', pvin: 0, element: 'Neutro', action: 'Padrão', desc: 'Investida física.' },
+      { id: 'a2', name: 'Fogo Azul', dice: '2d6', attr: 'espirito', pvin: 2, element: 'Gelo', action: 'Padrão', desc: 'Chama azul congelante.' }
+    ]
+  },
+  {
+    id: 'fb-greymon', name: 'Greymon', photo: '', element: 'Fogo', type: 'Vacina',
+    attacks: [
+      { id: 'a1', name: 'Chifrada Poderosa', dice: '2d6', attr: 'forca', pvin: 0, element: 'Neutro', action: 'Padrão', desc: 'Investida com chifres.' },
+      { id: 'a2', name: 'Mega Chama', dice: '3d8', attr: 'espirito', pvin: 4, element: 'Fogo', action: 'Padrão', desc: 'Grande explosão flamejante.' }
+    ]
+  },
+  {
+    id: 'fb-wargreymon', name: 'WarGreymon', photo: '', element: 'Fogo', type: 'Vacina',
+    attacks: [
+      { id: 'a1', name: 'Dramon Killer', dice: '4d8', attr: 'forca', pvin: 0, element: 'Metal', action: 'Padrão', desc: 'Corte com manoplas.' },
+      { id: 'a2', name: 'Grande Tornado', dice: '5d12', attr: 'agilidade', pvin: 8, element: 'Vento', action: 'Padrão', desc: 'Gira perfurando o alvo.' },
+      { id: 'a3', name: 'Força Terra', dice: '8d12', attr: 'espirito', pvin: 14, element: 'Fogo', action: 'Padrão', desc: 'Esfera solar gigantesca.' }
+    ]
+  }
+];
+
+const FALLBACK_ARMOR = [
+  {
+    id: 'fb-flamedramon', name: 'Flamedramon', photo: '', digimental: 'Coragem', element: 'Fogo', type: 'Livre',
+    pvt: 40, bonus: { forca: 2, espirito: 0, agilidade: 0, resistencia: 1 },
+    passiveName: 'Chama Indomável', passiveDesc: '+1d6 de dano de fogo em ataques corpo a corpo.',
+    attacks: [
+      { id: 'ar1', name: 'Punho de Fogo', dice: '2d6', attr: 'forca', pvin: 0, element: 'Fogo', action: 'Padrão', desc: 'Soco flamejante.' },
+      { id: 'ar2', name: 'Foguete de Fogo', dice: '3d8', attr: 'espirito', pvin: 4, element: 'Fogo', action: 'Padrão', desc: 'Envolve o corpo em chamas e investe.' }
+    ]
+  }
+];
+
+const FALLBACK_JOGRESS = [
+  {
+    id: 'fb-omegamon', name: 'Omegamon', photo: '', fusion: 'WarGreymon + MetalGarurumon', element: 'Luz', type: 'Vacina',
+    hpMax: 160, attrs: { forca: 10, espirito: 10, agilidade: 9, resistencia: 10 }, speed: 12,
+    passiveName: 'Cavaleiro Real', passiveDesc: 'Imune a condições de medo e +2 em testes de resistência.',
+    attacks: [
+      { id: 'jg1', name: 'Espada Transcendente', dice: '6d10', attr: 'forca', pvin: 0, element: 'Metal', action: 'Padrão', desc: 'Golpe de espada lendária.' },
+      { id: 'jg2', name: 'Canhão Supremo', dice: '8d12', attr: 'espirito', pvin: 10, element: 'Gelo', action: 'Padrão', desc: 'Disparo de zero absoluto.' }
+    ]
+  }
+];
+
+const FALLBACK_BURST = [
+  {
+    id: 'fb-shineburst', name: 'ShineGreymon Burst Mode', photo: '', baseForm: 'ShineGreymon', element: 'Fogo', type: 'Vacina',
+    pvt: 100, bonus: { forca: 9, espirito: 9, agilidade: 9, resistencia: 9 }, speed: 12,
+    passiveName: 'Aura Solar Suprema', passiveDesc: 'Inimigos adjacentes sofrem 2d6 de dano de fogo no início do turno.',
+    attacks: [
+      { id: 'br1', name: 'Espada Corona', dice: '6d10', attr: 'forca', pvin: 0, element: 'Fogo', action: 'Padrão', desc: 'Espada de plasma solar.' },
+      { id: 'br2', name: 'Final Shining Burst', dice: '10d12', attr: 'espirito', pvin: 16, element: 'Fogo', action: 'Padrão', desc: 'Explosão supernova total.' }
+    ]
+  }
+];
+
+const TAMER_SKILLS = [
+  { id: 'atletismo', name: 'Atletismo', attr: 'coragem' },
+  { id: 'fortitude', name: 'Fortitude', attr: 'coragem' },
+  { id: 'furtividade', name: 'Furtividade', attr: 'coragem' },
+  { id: 'ladinagem', name: 'Ladinagem', attr: 'coragem' },
+  { id: 'reflexos', name: 'Reflexos', attr: 'coragem' },
+  { id: 'computacao', name: 'Computação/Hackear', attr: 'intelecto' },
+  { id: 'conhecimento', name: 'Conhecimento', attr: 'intelecto' },
+  { id: 'investigacao', name: 'Investigação', attr: 'intelecto' },
+  { id: 'mecanica', name: 'Mecânica / Ofício', attr: 'intelecto' },
+  { id: 'medicina', name: 'Medicina', attr: 'intelecto' },
+  { id: 'percepcao', name: 'Percepção', attr: 'intelecto' },
+  { id: 'sobrevivencia', name: 'Sobrevivência', attr: 'intelecto' },
+  { id: 'diplomacia', name: 'Diplomacia', attr: 'coracao' },
+  { id: 'enganacao', name: 'Enganação', attr: 'coracao' },
+  { id: 'intuicao', name: 'Intuição', attr: 'coracao' },
+  { id: 'trato', name: 'Trato com Monstros', attr: 'coracao' },
+  { id: 'vontade', name: 'Vontade', attr: 'coracao' }
+];
+
+const DIGIMON_SKILLS = [
+  { id: 'atletismo', name: 'Atletismo', attr: 'forca' },
+  { id: 'brutalidade', name: 'Brutalidade', attr: 'forca' },
+  { id: 'luta', name: 'Luta / Agarrar', attr: 'forca' },
+  { id: 'instinto', name: 'Instinto Ancestral', attr: 'espirito' },
+  { id: 'intimidacao', name: 'Intimidação', attr: 'espirito' },
+  { id: 'percepcao', name: 'Percepção', attr: 'espirito' },
+  { id: 'vontade', name: 'Vontade', attr: 'espirito' },
+  { id: 'acrobacia', name: 'Acrobacia', attr: 'agilidade' },
+  { id: 'furtividade', name: 'Furtividade', attr: 'agilidade' },
+  { id: 'iniciativa', name: 'Iniciativa', attr: 'agilidade' },
+  { id: 'reflexos', name: 'Reflexos', attr: 'agilidade' },
+  { id: 'fortitude', name: 'Fortitude', attr: 'resistencia' },
+  { id: 'guarda', name: 'Guarda / Bloqueio', attr: 'resistencia' },
+  { id: 'sobrevivencia', name: 'Sobrevivência', attr: 'resistencia' }
+];
+
+const DIGIMON_TYPES = ['Vacina', 'Vírus', 'Data', 'Livre'];
+const DIGIMON_ELEMENTS = [
+  'Fogo', 'Água', 'Madeira', 'Terra', 'Trovão', 'Vento', 'Gelo', 'Metal', 'Luz', 'Trevas', 'Neutro'
+];
+
+const ELEMENT_CHART = {
+  Fogo: { strong: ['Madeira', 'Gelo'], weak: ['Água', 'Terra'] },
+  Água: { strong: ['Fogo', 'Metal'], weak: ['Trovão', 'Madeira'] },
+  Madeira: { strong: ['Água', 'Terra'], weak: ['Fogo', 'Metal'] },
+  Terra: { strong: ['Trovão', 'Fogo'], weak: ['Vento', 'Madeira'] },
+  Trovão: { strong: ['Água', 'Metal'], weak: ['Terra', 'Madeira'] },
+  Vento: { strong: ['Terra', 'Madeira'], weak: ['Trovão', 'Gelo'] },
+  Gelo: { strong: ['Água', 'Vento'], weak: ['Fogo', 'Metal'] },
+  Metal: { strong: ['Madeira', 'Gelo'], weak: ['Água', 'Trovão'] },
+  Luz: { strong: ['Trevas'], weak: ['Luz'] },
+  Trevas: { strong: ['Luz'], weak: ['Trevas'] },
+  Neutro: { strong: [], weak: [] }
+};
+
+const calculateAdvantage = (atkType, atkElem, defType, defElem) => {
+  let typeMod = 0;
+  if (atkType && defType && atkType !== 'Livre' && defType !== 'Livre') {
+    if (
+      (atkType === 'Vacina' && defType === 'Vírus') ||
+      (atkType === 'Vírus' && defType === 'Data') ||
+      (atkType === 'Data' && defType === 'Vacina')
+    ) typeMod = 1;
+    else if (
+      (defType === 'Vacina' && atkType === 'Vírus') ||
+      (defType === 'Vírus' && atkType === 'Data') ||
+      (defType === 'Data' && atkType === 'Vacina')
+    ) typeMod = -1;
+  }
+  let elemMod = 0;
+  if (atkElem && defElem && ELEMENT_CHART[atkElem]) {
+    if (ELEMENT_CHART[atkElem].strong.includes(defElem)) elemMod = 1;
+    else if (ELEMENT_CHART[atkElem].weak.includes(defElem)) elemMod = -1;
+  }
+  return { typeMod, elemMod, total: typeMod + elemMod };
+};
+
+const NORMAL_STAGES = [
+  { id: 'bebe2', short: 'Bebê II', cost: 0, reqLevel: 1, attrMod: -2, hpBonus: 0, healOnEvo: 0, speed: 6 },
+  { id: 'novato', short: 'Novato', cost: 0, reqLevel: 1, attrMod: 0, hpBonus: 0, healOnEvo: 0, speed: 9 },
+  { id: 'campeao', short: 'Campeão', cost: 2, reqLevel: 5, attrMod: 2, hpBonus: 20, healOnEvo: 20, speed: 9 },
+  { id: 'perfeito', short: 'Perfeito', cost: 4, reqLevel: 10, attrMod: 4, hpBonus: 40, healOnEvo: 40, speed: 9 },
+  { id: 'mega', short: 'Mega', cost: 6, reqLevel: 15, attrMod: 6, hpBonus: 60, healOnEvo: 60, speed: 9 }
+];
+
+// ============================================================================
+// COMPRESSÃO DE IMAGEM (RETRATO DO DOMADOR / DIGIMON) & DIGI-API
+// ============================================================================
+const compressImageFile = (file, maxDim = 250) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+const digiApiImageCache = {};
+
+// ============================================================================
+// GERADORES DE FICHAS
+// ============================================================================
+const createDigimonTemplate = (isExample = false, index = 1) => ({
+  mode: 'normal', // 'normal' | 'armor' | 'jogress' | 'burst'
+  stage: 'novato',
+  attrs: isExample && index === 1
+    ? { forca: 3, espirito: 2, agilidade: 1, resistencia: 2 }
+    : { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 },
+  hpCurrent: isExample && index === 1 ? 45 : 30,
+  hpTemp: 0,
+  trainedSkills: isExample && index === 1 ? ['brutalidade', 'luta', 'fortitude'] : [],
+  conditions: [],
+  passives: isExample && index === 1
+    ? [{ id: 'p1', name: 'Coração Valente', desc: '+1 em testes contra Amedrontado e +1d4 de dano abaixo de 50% PV.' }]
+    : [],
+  forms: isExample && index === 1 ? {
+    bebe2: { name: 'Koromon', type: 'Livre', element: 'Fogo', photo: '', attacks: [{ id: 'k1', name: 'Bolhas', dice: '1d4', attr: 'espirito', pvin: 0, element: 'Fogo', action: 'Padrão', desc: 'Ataque básico.' }] },
+    novato: { name: 'Agumon', type: 'Vacina', element: 'Fogo', photo: '', attacks: FALLBACK_DIGIMONS[0].attacks },
+    campeao: { name: 'Greymon', type: 'Vacina', element: 'Fogo', photo: '', attacks: FALLBACK_DIGIMONS[2].attacks },
+    perfeito: { name: 'MetalGreymon', type: 'Vacina', element: 'Fogo', photo: '', attacks: [{ id: 'mg1', name: 'Giga Destruidor', dice: '4d10', attr: 'espirito', pvin: 6, element: 'Fogo', action: 'Padrão', desc: 'Dispara mísseis do peito.' }] },
+    mega: { name: 'WarGreymon', type: 'Vacina', element: 'Fogo', photo: '', attacks: FALLBACK_DIGIMONS[3].attacks }
+  } : {
+    bebe2: { name: 'Bebê II', type: 'Livre', element: 'Neutro', photo: '', attacks: [] },
+    novato: { name: index === 1 ? 'Parceiro Novato' : 'Parceiro 2', type: 'Vacina', element: 'Neutro', photo: '', attacks: [] },
+    campeao: { name: 'Forma Campeão', type: 'Vacina', element: 'Neutro', photo: '', attacks: [] },
+    perfeito: { name: 'Forma Perfeita', type: 'Vacina', element: 'Neutro', photo: '', attacks: [] },
+    mega: { name: 'Forma Mega', type: 'Vacina', element: 'Neutro', photo: '', attacks: [] }
+  },
+  armor: { ...FALLBACK_ARMOR[0] },
+  jogress: { ...FALLBACK_JOGRESS[0] },
+  burst: { ...FALLBACK_BURST[0], turnsLeft: 3, ruinMode: false }
+});
+
+const createExampleSheet = () => ({
+  id: 'sheet-' + Date.now(),
+  updatedAt: Date.now(),
+  tamer: {
+    name: 'Tai Kamiya',
+    player: 'Jogador 1',
+    photo: '',
+    level: 5,
+    xp: 3200,
+    archetype: 'O Líder Nato',
+    attrs: { coragem: 3, intelecto: 1, coracao: 2 },
+    bonuses: { def: 0, speed: 0 },
+    hpCurrent: 31,
+    hpTemp: 0,
+    pvinCurrent: 24,
+    trainedSkills: ['atletismo', 'diplomacia', 'percepcao', 'vontade', 'trato'],
+    powers: [FALLBACK_POWERS[0], FALLBACK_POWERS[2], FALLBACK_POWERS[3]],
+    conditions: []
+  },
+  digimons: [createDigimonTemplate(true, 1), createDigimonTemplate(false, 2)],
+  inventory: {
+    bits: 1000,
+    activePlugin: '',
+    items: [
+      { id: 'i1', name: 'Digivice S-Model', qty: 1, space: 0, category: 'Item-Chave', desc: 'Canaliza PVin e permite Digievolução.' },
+      { id: 'i2', name: 'Disco de Recuperação P', qty: 2, space: 1, category: 'Consumível', desc: 'Restaura 2d6 + 4 PV.' }
+    ]
+  },
+  lore: {
+    appearance: 'Cabelos espetados, óculos de aviador na testa e jaqueta azul tech.',
+    personality: 'Impulsivo, leal aos amigos e sempre pronto para proteger seu parceiro.',
+    history: 'Encontrou seu Digivice durante uma anomalia elétrica no metrô.',
+    digivice: 'Modelo S-01 Ciano com pulseira reforçada.',
+    notes: ''
+  },
+  sessions: [
+    { id: 's1', date: '2026-12-01', title: 'Sessão 01 - O Despertar na Rede', xp: 300, bits: 250, applied: true }
+  ]
+});
+
+const createBlankSheet = (name = 'Novo Domador') => ({
+  id: 'sheet-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+  updatedAt: Date.now(),
+  tamer: {
+    name, player: '', photo: '', level: 1, xp: 0, archetype: 'O Gênio da Rede',
+    attrs: { coragem: 1, intelecto: 2, coracao: 2 },
+    bonuses: { def: 0, speed: 0 },
+    hpCurrent: 13, hpTemp: 0, pvinCurrent: 22,
+    trainedSkills: [], powers: [], conditions: []
+  },
+  digimons: [createDigimonTemplate(false, 1), createDigimonTemplate(false, 2)],
+  inventory: { bits: 1000, activePlugin: '', items: [{ id: 'i1', name: 'Digivice', qty: 1, space: 0, category: 'Item-Chave', desc: 'Dispositivo digital.' }] },
+  lore: { appearance: '', personality: '', history: '', digivice: '', notes: '' },
+  sessions: []
+});
+
+// ============================================================================
+// ROLAGEM DE DADOS
+// ============================================================================
+const rollDie = (sides) => Math.floor(Math.random() * sides) + 1;
+
+const parseAndRollDice = (diceStr, extraDiceMod = 0, flatBonus = 0) => {
+  const match = String(diceStr || '1d6').trim().match(/(\d+)d(\d+)/i);
+  if (!match) return { rolls: [], total: Math.max(1, flatBonus), formula: `${diceStr}+${flatBonus}` };
+  const baseCount = parseInt(match[1], 10);
+  const sides = parseInt(match[2], 10);
+  const finalCount = baseCount + extraDiceMod;
+
+  if (finalCount <= 0) {
+    return { rolls: [], total: Math.max(1, flatBonus), formula: `0d${sides} (Dano Mínimo) + ${flatBonus}` };
+  }
+  const rolls = Array.from({ length: finalCount }, () => rollDie(sides));
+  const sum = rolls.reduce((a, b) => a + b, 0);
+  return {
+    rolls,
+    total: Math.max(1, sum + flatBonus),
+    formula: `${finalCount}d${sides}${flatBonus >= 0 ? `+${flatBonus}` : flatBonus}`
+  };
+};
+
+// ============================================================================
+// COMPONENTE DE RETRATO AUTOMÁTICO DO DIGIMON (PLANILHA -> DIGI-API -> FALLBACK)
+// ============================================================================
+function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange }) {
+  const [apiPhoto, setApiPhoto] = useState('');
+  const [loading, setLoading] = useState(false);
+  const fileRef = useRef(null);
+
+  useEffect(() => {
+    if (isValidImageUrl(customPhoto)) {
+      setApiPhoto('');
+      return;
+    }
+    const cleanName = String(name || '').trim();
+    if (!cleanName || cleanName.length < 3) {
+      setApiPhoto('');
+      return;
+    }
+    const key = normalizeText(cleanName);
+    if (digiApiImageCache[key]) {
+      setApiPhoto(digiApiImageCache[key]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(cleanName)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          const img = data?.images?.[0]?.href || '';
+          if (img) {
+            digiApiImageCache[key] = img;
+            setApiPhoto(img);
+          } else {
+            setApiPhoto('');
+          }
+        })
+        .catch(() => { if (!cancelled) setApiPhoto(''); })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }, 450);
+
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [name, customPhoto]);
+
+  const finalSrc = isValidImageUrl(customPhoto) ? customPhoto : apiPhoto;
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-      <div className="max-w-lg w-full bg-slate-900 border border-cyan-500/40 rounded-2xl p-6 text-center space-y-4">
-        <h1 className="text-2xl font-bold text-cyan-400">Digimon RPG S — Quase pronto!</h1>
-        <p className="text-slate-300 text-sm leading-relaxed">
-          O site já está funcionando no ar! Agora só falta colar o código da ficha dentro do arquivo{' '}
-          <code className="px-1.5 py-0.5 bg-slate-800 rounded text-orange-400">src/App.jsx</code>{' '}
-          no seu repositório do GitHub.
-        </p>
+    <div className="relative group w-28 h-28 sm:w-32 sm:h-32 shrink-0 rounded-2xl bg-slate-950 border-2 border-cyan-500/40 overflow-hidden flex items-center justify-center shadow-lg shadow-cyan-500/10">
+      {finalSrc ? (
+        <img src={finalSrc} alt={name} className="w-full h-full object-contain bg-slate-900/60 p-1" />
+      ) : (
+        <div className="text-center p-2">
+          <Cpu className={`w-8 h-8 mx-auto text-cyan-500/50 ${loading ? 'animate-spin' : ''}`} />
+          <span className="text-[10px] text-slate-500 block mt-1">{loading ? 'Buscando...' : 'Sem Arte'}</span>
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => fileRef.current?.click()}
+        title="Enviar foto personalizada"
+        className="absolute bottom-1.5 right-1.5 p-1.5 rounded-lg bg-slate-950/90 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 transition shadow"
+      >
+        <Camera className="w-3.5 h-3.5" />
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            const compressed = await compressImageFile(f, 250);
+            onUpload(compressed);
+          } catch (err) {
+            console.error(err);
+          }
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
+}
+
+// ============================================================================
+// COMPONENTE PRINCIPAL: APP
+// ============================================================================
+export default function App() {
+  // Auth & Fichas
+  const [user, setUser] = useState(null);
+  const [syncStatus, setSyncStatus] = useState('local');
+  const [sheets, setSheets] = useState(() => [createExampleSheet()]);
+  const [activeSheetId, setActiveSheetId] = useState(null);
+
+  // Catálogos Ao Vivo (9 abas)
+  const [catalogs, setCatalogs] = useState({
+    digimons: { items: FALLBACK_DIGIMONS, live: false },
+    poderes: { items: FALLBACK_POWERS, live: false },
+    itens: { items: FALLBACK_ITEMS, live: false },
+    arquetipos: { items: FALLBACK_ARCHETYPES, live: false },
+    passivas: { items: FALLBACK_PASSIVES, live: false },
+    condicoes: { items: FALLBACK_CONDITIONS, live: false },
+    armor: { items: FALLBACK_ARMOR, live: false },
+    jogress: { items: FALLBACK_JOGRESS, live: false },
+    burst: { items: FALLBACK_BURST, live: false }
+  });
+  const [extraCsvUrls, setExtraCsvUrls] = useState([]);
+  const [isSyncingSheets, setIsSyncingSheets] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState(null);
+
+  // Navegação e UI
+  const [activeTab, setActiveTab] = useState('tamer');
+  const [activeDigimonIdx, setActiveDigimonIdx] = useState(0);
+  const [autoEvoCost, setAutoEvoCost] = useState(true);
+  const [targetType, setTargetType] = useState('');
+  const [targetElement, setTargetElement] = useState('');
+  const [expandedArchetype, setExpandedArchetype] = useState(true);
+
+  // Rolador & Log
+  const [rollMode, setRollMode] = useState('normal');
+  const [combatLog, setCombatLog] = useState([
+    {
+      id: 'init',
+      time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+      type: 'info',
+      title: 'Digivice Online',
+      detail: 'Sincronizando planilhas do Google Sheets... Clique em qualquer atributo, perícia ou golpe para rolar!'
+    }
+  ]);
+  const [mobileRollerOpen, setMobileRollerOpen] = useState(false);
+
+  // Modais
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
+  const [catalogPicker, setCatalogPicker] = useState(null); // { type: 'digimons'|'armor'|'jogress'|'burst'|'poderes'|'itens'|'passivas', search: '' }
+  const [confirmModal, setConfirmModal] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [newCsvUrlInput, setNewCsvUrlInput] = useState('');
+
+  // Inputs de formulários
+  const [newItem, setNewItem] = useState({ name: '', qty: 1, space: 1, category: 'Consumível', desc: '' });
+  const [bitsDelta, setBitsDelta] = useState('');
+  const [newSession, setNewSession] = useState({ date: new Date().toISOString().slice(0, 10), title: '', xp: 0, bits: 0 });
+  const [tamerPhotoUrlInput, setTamerPhotoUrlInput] = useState('');
+  const [showTamerUrlBox, setShowTamerUrlBox] = useState(false);
+
+  const fileInputRef = useRef(null);
+  const tamerPhotoRef = useRef(null);
+  const manualCsvRef = useRef(null);
+  const saveTimeoutRef = useRef(null);
+
+  const showToast = useCallback((msg, type = 'info') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const addLog = useCallback((entry) => {
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    setCombatLog((prev) => [{ id: Date.now() + Math.random(), time, ...entry }, ...prev].slice(0, 60));
+  }, []);
+
+  // ============================================================================
+  // SINCRONIZAÇÃO AO VIVO COM AS PLANILHAS DO GOOGLE SHEETS
+  // ============================================================================
+  const syncAllSheets = useCallback(async (urlsOverride = null) => {
+    setIsSyncingSheets(true);
+    const allUrls = [...DEFAULT_SHEET_URLS, ...(urlsOverride || extraCsvUrls)];
+    let liveCount = 0;
+
+    try {
+      const results = await Promise.allSettled(
+        allUrls.map((url) =>
+          fetch(url)
+            .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
+            .then((text) => classifyAndParseCSV(text))
+        )
+      );
+
+      setCatalogs((prev) => {
+        const next = { ...prev };
+        results.forEach((res) => {
+          if (res.status === 'fulfilled' && res.value && res.value.items.length > 0) {
+            next[res.value.key] = { items: res.value.items, live: true };
+            liveCount++;
+          }
+        });
+        return next;
+      });
+
+      const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      setLastSyncTime(now);
+      if (liveCount > 0) {
+        addLog({ type: 'info', title: 'Planilhas Sincronizadas', detail: `${liveCount} abas atualizadas ao vivo do Google Sheets às ${now}.` });
+      }
+    } catch (err) {
+      console.error('Erro na sincronização:', err);
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  }, [extraCsvUrls, addLog]);
+
+  useEffect(() => {
+    syncAllSheets();
+  }, []);
+
+  // ============================================================================
+  // FIREBASE AUTH & FIRESTORE (REGRAS 1, 2, 3)
+  // ============================================================================
+  useEffect(() => {
+    if (!auth) return;
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error('Auth erro:', err);
+        setSyncStatus('error');
+      }
+    };
+    initAuth();
+    const unsub = onAuthStateChanged(auth, (u) => setUser(u));
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!user || !db) return;
+    const colRef = collection(db, 'artifacts', appId, 'users', user.uid, 'sheets');
+    const unsub = onSnapshot(
+      colRef,
+      (snapshot) => {
+        const loaded = [];
+        snapshot.forEach((d) => loaded.push({ ...d.data(), id: d.id }));
+        loaded.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        if (loaded.length > 0) {
+          setSheets(loaded);
+          setActiveSheetId((prev) => (prev && loaded.some((s) => s.id === prev) ? prev : loaded[0].id));
+          setSyncStatus('saved');
+        } else {
+          const starter = createExampleSheet();
+          setSheets([starter]);
+          setActiveSheetId(starter.id);
+          setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', starter.id), starter)
+            .then(() => setSyncStatus('saved'))
+            .catch(() => setSyncStatus('error'));
+        }
+      },
+      () => setSyncStatus('error')
+    );
+    return () => unsub();
+  }, [user]);
+
+  useEffect(() => {
+    if (!activeSheetId && sheets.length > 0) setActiveSheetId(sheets[0].id);
+  }, [sheets, activeSheetId]);
+
+  const currentSheet = useMemo(
+    () => sheets.find((s) => s.id === activeSheetId) || sheets[0],
+    [sheets, activeSheetId]
+  );
+
+  const updateSheet = useCallback((updater) => {
+    setSheets((prev) => {
+      const idx = prev.findIndex((s) => s.id === (activeSheetId || prev[0]?.id));
+      if (idx === -1) return prev;
+      const nextSheet = {
+        ...(typeof updater === 'function' ? updater(prev[idx]) : updater),
+        updatedAt: Date.now()
+      };
+      const nextList = [...prev];
+      nextList[idx] = nextSheet;
+
+      if (user && db) {
+        setSyncStatus('saving');
+        if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = setTimeout(() => {
+          setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', nextSheet.id), nextSheet)
+            .then(() => setSyncStatus('saved'))
+            .catch(() => setSyncStatus('error'));
+        }, 700);
+      }
+      return nextList;
+    });
+  }, [activeSheetId, user]);
+
+  // ============================================================================
+  // CÁLCULOS AUTOMÁTICOS (DOMADOR & DIGIMON)
+  // ============================================================================
+  const tamer = currentSheet.tamer;
+  const digimon = currentSheet.digimons[activeDigimonIdx] || currentSheet.digimons[0];
+  const prof = getProficiency(tamer.level);
+
+  const selectedArchetypeObj = useMemo(() => {
+    const list = catalogs.arquetipos.items;
+    return list.find((a) => normalizeText(a.name) === normalizeText(tamer.archetype)) || list[0];
+  }, [catalogs.arquetipos.items, tamer.archetype]);
+
+  const tamerStats = useMemo(() => {
+    const lvl = Math.max(1, Math.min(20, Number(tamer.level) || 1));
+    const cor = Number(tamer.attrs.coragem) || 0;
+    const int = Number(tamer.attrs.intelecto) || 0;
+    const cora = Number(tamer.attrs.coracao) || 0;
+    const b = tamer.bonuses || { def: 0, speed: 0 };
+
+    const hpMax = 10 + cor * 3 + (lvl - 1) * 3;
+    const pvinMax = 20 + cora + Math.floor(lvl / 2);
+    const def = 10 + cor + (Number(b.def) || 0);
+    const speed = 9 + (Number(b.speed) || 0);
+    const curLvlXp = XP_TABLE[lvl] || 0;
+    const nextLvlXp = lvl < 20 ? XP_TABLE[lvl + 1] : XP_TABLE[20];
+    const xpProgress = lvl >= 20 ? 100 : Math.max(0, Math.min(100, (((Number(tamer.xp) || 0) - curLvlXp) / Math.max(1, nextLvlXp - curLvlXp)) * 100));
+
+    return {
+      hpMax, pvinMax, def, speed, nextLvlXp, xpProgress,
+      maxSkills: 3 + int + 1,
+      maxPowers: getMaxPowers(lvl),
+      totalAttrPoints: cor + int + cora,
+      expectedAttrPoints: 6 + getExtraAttrPoints(lvl)
+    };
+  }, [tamer]);
+
+  const digiStats = useMemo(() => {
+    const lvl = Math.max(1, Math.min(20, Number(tamer.level) || 1));
+    const cora = Number(tamer.attrs.coracao) || 0;
+    const base = digimon.attrs;
+    const hpRookie = 20 + (Number(base.resistencia) || 0) * 5 + cora * 5 + (lvl - 1) * 5;
+
+    let eff = { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
+    let hpMax = hpRookie;
+    let speed = 9;
+    let activeForm = digimon.forms[digimon.stage] || digimon.forms.novato;
+
+    if (digimon.mode === 'jogress') {
+      eff = { ...digimon.jogress.attrs };
+      hpMax = digimon.jogress.hpMax || 140;
+      speed = digimon.jogress.speed || 12;
+      activeForm = digimon.jogress;
+    } else if (digimon.mode === 'armor') {
+      eff = {
+        forca: (Number(base.forca) || 0) + (Number(digimon.armor.bonus?.forca) || 0),
+        espirito: (Number(base.espirito) || 0) + (Number(digimon.armor.bonus?.espirito) || 0),
+        agilidade: (Number(base.agilidade) || 0) + (Number(digimon.armor.bonus?.agilidade) || 0),
+        resistencia: (Number(base.resistencia) || 0) + (Number(digimon.armor.bonus?.resistencia) || 0)
+      };
+      hpMax = hpRookie;
+      speed = 9;
+      activeForm = digimon.armor;
+    } else if (digimon.mode === 'burst') {
+      eff = {
+        forca: (Number(base.forca) || 0) + (Number(digimon.burst.bonus?.forca) || 9),
+        espirito: (Number(base.espirito) || 0) + (Number(digimon.burst.bonus?.espirito) || 9),
+        agilidade: (Number(base.agilidade) || 0) + (Number(digimon.burst.bonus?.agilidade) || 9),
+        resistencia: (Number(base.resistencia) || 0) + (Number(digimon.burst.bonus?.resistencia) || 9)
+      };
+      hpMax = hpRookie + 60;
+      speed = digimon.burst.speed || 12;
+      activeForm = digimon.burst;
+    } else {
+      const stageObj = NORMAL_STAGES.find((s) => s.id === digimon.stage) || NORMAL_STAGES[1];
+      const mod = stageObj.attrMod;
+      eff = {
+        forca: digimon.stage === 'bebe2' ? Math.max(1, (Number(base.forca) || 0) + mod) : (Number(base.forca) || 0) + mod,
+        espirito: digimon.stage === 'bebe2' ? Math.max(1, (Number(base.espirito) || 0) + mod) : (Number(base.espirito) || 0) + mod,
+        agilidade: digimon.stage === 'bebe2' ? Math.max(1, (Number(base.agilidade) || 0) + mod) : (Number(base.agilidade) || 0) + mod,
+        resistencia: digimon.stage === 'bebe2' ? Math.max(1, (Number(base.resistencia) || 0) + mod) : (Number(base.resistencia) || 0) + mod
+      };
+      hpMax = digimon.stage === 'bebe2' ? 1 : hpRookie + stageObj.hpBonus;
+      speed = stageObj.speed;
+    }
+
+    const def = digimon.mode === 'normal' && digimon.stage === 'bebe2'
+      ? 8 + (Number(base.agilidade) || 0)
+      : 10 + eff.agilidade;
+    const maxAttr = Math.max(eff.forca, eff.espirito, eff.agilidade);
+    const cd = 8 + maxAttr + prof;
+
+    return {
+      eff, hpRookie, hpMax, def, cd, speed, activeForm,
+      atkBonus: eff.forca + prof,
+      skillBonus: eff.espirito + prof,
+      maxSkills: 2 + (Number(tamer.attrs.intelecto) || 0)
+    };
+  }, [digimon, tamer.level, tamer.attrs.coracao, tamer.attrs.intelecto, prof]);
+
+  const inventoryStats = useMemo(() => {
+    const usedSpace = (currentSheet.inventory.items || []).reduce(
+      (acc, it) => acc + (Number(it.qty) || 0) * (Number(it.space) || 0), 0
+    );
+    return { usedSpace, maxSpace: 10 };
+  }, [currentSheet.inventory.items]);
+
+  // ============================================================================
+  // AÇÕES DE ROLAGEM E COMBATE
+  // ============================================================================
+  const rollD20 = (label, bonus = 0, customMode = null) => {
+    const mode = customMode || rollMode;
+    const count = mode === 'abs' ? 3 : mode === 'adv' || mode === 'dis' ? 2 : 1;
+    const rolls = Array.from({ length: count }, () => rollDie(20));
+    const chosen = mode === 'dis' ? Math.min(...rolls) : Math.max(...rolls);
+    const total = chosen + bonus;
+    const isCrit = chosen === 20;
+    const isFail = chosen === 1;
+    const modeLabel = mode === 'adv' ? 'Vantagem 2d20' : mode === 'dis' ? 'Desvantagem 2d20' : mode === 'abs' ? 'Sobrecarga 3d20' : 'Normal';
+
+    addLog({
+      type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
+      title: label,
+      total,
+      detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${bonus >= 0 ? `+ ${bonus}` : `- ${Math.abs(bonus)}`}`
+    });
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
+  };
+
+  const handleRollAttackHit = (atk) => {
+    const attrVal = digiStats.eff[atk.attr] || 0;
+    rollD20(`Acerto: ${atk.name}`, attrVal + prof);
+  };
+
+  const handleRollAttackDamage = (atk) => {
+    const cost = Number(atk.pvin) || 0;
+    if (cost > 0 && tamer.pvinCurrent < cost) {
+      showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
+      return;
+    }
+    if (cost > 0) {
+      updateSheet((s) => ({ ...s, tamer: { ...s.tamer, pvinCurrent: Math.max(0, s.tamer.pvinCurrent - cost) } }));
+    }
+
+    const atkElem = atk.element || digiStats.activeForm.element || 'Neutro';
+    const adv = calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement);
+    const ruinBonus = digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0;
+    const attrBonus = digiStats.eff[atk.attr] || 0;
+    const res = parseAndRollDice(atk.dice, adv.total + ruinBonus, attrBonus);
+
+    addLog({
+      type: 'damage',
+      title: `Dano: ${atk.name} (${atkElem})`,
+      total: res.total,
+      detail: `${res.formula} → [${res.rolls.join(', ')}]${adv.total !== 0 ? ` | Vantagem: ${adv.total > 0 ? '+' : ''}${adv.total}d` : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
+    });
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
+  };
+
+  const handleEvolveNormal = (stageId) => {
+    const st = NORMAL_STAGES.find((x) => x.id === stageId);
+    if (!st) return;
+    const cost = autoEvoCost ? st.cost : 0;
+    if (cost > 0 && tamer.pvinCurrent < cost) {
+      showToast(`PVin insuficiente! Precisa de ${cost} PVin.`, 'error');
+      return;
+    }
+    updateSheet((s) => {
+      const d = [...s.digimons];
+      const cur = d[activeDigimonIdx];
+      const newMax = stageId === 'bebe2' ? 1 : digiStats.hpRookie + st.hpBonus;
+      const nextHp = stageId === 'bebe2' ? 1 : Math.min(newMax, cur.hpCurrent + (autoEvoCost ? st.healOnEvo : 0));
+      d[activeDigimonIdx] = { ...cur, mode: 'normal', stage: stageId, hpCurrent: nextHp };
+      return {
+        ...s,
+        tamer: { ...s.tamer, pvinCurrent: Math.max(0, s.tamer.pvinCurrent - cost) },
+        digimons: d
+      };
+    });
+    const formName = digimon.forms[stageId]?.name || st.short;
+    addLog({
+      type: 'evo',
+      title: `DIGIEVOLUÇÃO: ${formName}!`,
+      detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${autoEvoCost && st.healOnEvo ? ` | Cura de Batalha +${st.healOnEvo} PV` : ''}`
+    });
+    showToast(`Evoluiu para ${formName}!`, 'success');
+  };
+
+  const handleActivateSpecialMode = (mode) => {
+    const costs = { armor: 3, jogress: 5, burst: 8 };
+    const cost = autoEvoCost ? costs[mode] : 0;
+    if (cost > 0 && tamer.pvinCurrent < cost) {
+      showToast(`PVin insuficiente! Precisa de ${cost} PVin.`, 'error');
+      return;
+    }
+    updateSheet((s) => {
+      const d = [...s.digimons];
+      const cur = d[activeDigimonIdx];
+      let nextTemp = cur.hpTemp;
+      let nextCond = cur.conditions;
+      if (mode === 'armor') nextTemp = Math.max(cur.hpTemp, cur.armor.pvt || 40);
+      if (mode === 'burst') {
+        nextTemp = Math.max(cur.hpTemp, cur.burst.pvt || 100);
+        nextCond = [];
+      }
+      d[activeDigimonIdx] = {
+        ...cur,
+        mode,
+        hpTemp: nextTemp,
+        conditions: nextCond,
+        burst: mode === 'burst' ? { ...cur.burst, turnsLeft: 3 } : cur.burst
+      };
+      return {
+        ...s,
+        tamer: { ...s.tamer, pvinCurrent: Math.max(0, s.tamer.pvinCurrent - cost) },
+        digimons: d
+      };
+    });
+    const label = mode === 'armor' ? `Armor: ${digimon.armor.name}` : mode === 'jogress' ? `Jogress: ${digimon.jogress.name}` : `Burst Mode: ${digimon.burst.name}`;
+    addLog({
+      type: 'evo',
+      title: `TRANSFORMAÇÃO ESPECIAL: ${label}!`,
+      detail: `${cost > 0 ? `-${cost} PVin` : 'Custo livre'}${mode === 'armor' ? ` | +${digimon.armor.pvt} PVT` : ''}${mode === 'burst' ? ` | +${digimon.burst.pvt} PVT & Condições Limpas` : ''}`
+    });
+    showToast(`${label} ativado!`, 'success');
+  };
+
+  const handleShortRest = () => {
+    updateSheet((s) => ({
+      ...s,
+      tamer: {
+        ...s.tamer,
+        hpCurrent: Math.min(tamerStats.hpMax, s.tamer.hpCurrent + Math.ceil(tamerStats.hpMax * 0.5)),
+        pvinCurrent: Math.min(tamerStats.pvinMax, s.tamer.pvinCurrent + Math.ceil(tamerStats.pvinMax * 0.5))
+      },
+      digimons: s.digimons.map((d, i) =>
+        i === activeDigimonIdx ? { ...d, hpCurrent: Math.min(digiStats.hpMax, d.hpCurrent + Math.ceil(digiStats.hpMax * 0.5)) } : d
+      )
+    }));
+    addLog({ type: 'info', title: 'Descanso Curto', detail: 'Recuperou 50% PV e 50% PVin.' });
+    showToast('Descanso Curto aplicado!', 'success');
+  };
+
+  const handleLongRest = () => {
+    updateSheet((s) => ({
+      ...s,
+      tamer: { ...s.tamer, hpCurrent: tamerStats.hpMax, hpTemp: 0, pvinCurrent: tamerStats.pvinMax, conditions: [] },
+      digimons: s.digimons.map((d) => ({
+        ...d, mode: 'normal', stage: 'novato', hpCurrent: digiStats.hpRookie, hpTemp: 0, conditions: []
+      }))
+    }));
+    addLog({ type: 'info', title: 'Descanso Longo', detail: 'PV/PVin ao máximo, condições limpas e Digimons regredidos para Novato.' });
+    showToast('Descanso Longo completo!', 'success');
+  };
+
+  // ============================================================================
+  // APLICAÇÃO DE SELEÇÃO DO CATÁLOGO AO VIVO
+  // ============================================================================
+  const handleSelectFromCatalog = (item, extraAction = null) => {
+    const type = catalogPicker?.type;
+    if (!type) return;
+
+    if (type === 'digimons') {
+      updateSheet((s) => {
+        const d = [...s.digimons];
+        const cur = d[activeDigimonIdx];
+        const forms = { ...cur.forms };
+        forms[cur.stage] = {
+          name: item.name,
+          type: item.type,
+          element: item.element,
+          photo: item.photo || '',
+          attacks: item.attacks.map((a) => ({ ...a, id: 'atk-' + Date.now() + Math.random() }))
+        };
+        d[activeDigimonIdx] = { ...cur, mode: 'normal', forms };
+        return { ...s, digimons: d };
+      });
+      showToast(`${item.name} preenchido automaticamente!`, 'success');
+    } else if (type === 'armor') {
+      updateSheet((s) => {
+        const d = [...s.digimons];
+        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'armor', armor: { ...item } };
+        return { ...s, digimons: d };
+      });
+      showToast(`Forma Armor ${item.name} carregada!`, 'success');
+    } else if (type === 'jogress') {
+      updateSheet((s) => {
+        const d = [...s.digimons];
+        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'jogress', jogress: { ...item } };
+        return { ...s, digimons: d };
+      });
+      showToast(`Forma Jogress ${item.name} carregada!`, 'success');
+    } else if (type === 'burst') {
+      updateSheet((s) => {
+        const d = [...s.digimons];
+        d[activeDigimonIdx] = {
+          ...d[activeDigimonIdx],
+          mode: 'burst',
+          burst: { ...item, turnsLeft: 3, ruinMode: false }
+        };
+        return { ...s, digimons: d };
+      });
+      showToast(`Burst Mode ${item.name} carregado!`, 'success');
+    } else if (type === 'poderes') {
+      updateSheet((s) => ({
+        ...s, tamer: { ...s.tamer, powers: [...s.tamer.powers, { ...item, id: 'pw-' + Date.now() }] }
+      }));
+      showToast(`Poder "${item.name}" adicionado!`, 'success');
+    } else if (type === 'passivas') {
+      updateSheet((s) => {
+        const d = [...s.digimons];
+        d[activeDigimonIdx] = {
+          ...d[activeDigimonIdx],
+          passives: [...(d[activeDigimonIdx].passives || []), { id: 'ps-' + Date.now(), name: item.name, desc: item.desc }]
+        };
+        return { ...s, digimons: d };
+      });
+      showToast(`Passiva "${item.name}" adicionada!`, 'success');
+    } else if (type === 'itens') {
+      if (extraAction === 'buy') {
+        const price = Number(item.price) || 0;
+        if (currentSheet.inventory.bits < price) {
+          showToast(`Bits insuficientes! Precisa de ${price} B$.`, 'error');
+          return;
+        }
+        updateSheet((s) => ({
+          ...s,
+          inventory: {
+            ...s.inventory,
+            bits: s.inventory.bits - price,
+            items: [...s.inventory.items, { id: 'it-' + Date.now(), name: item.name, qty: 1, space: item.space, category: item.category, desc: item.desc }]
+          }
+        }));
+        showToast(`Comprou ${item.name} por ${price} B$!`, 'success');
+      } else {
+        updateSheet((s) => ({
+          ...s,
+          inventory: {
+            ...s.inventory,
+            items: [...s.inventory.items, { id: 'it-' + Date.now(), name: item.name, qty: 1, space: item.space, category: item.category, desc: item.desc }]
+          }
+        }));
+        showToast(`${item.name} adicionado à mochila!`, 'success');
+      }
+      return;
+    }
+
+    setCatalogPicker(null);
+  };
+
+  // ============================================================================
+  // EXPORTAR / IMPORTAR JSON
+  // ============================================================================
+  const handleExportJSON = () => {
+    const blob = new Blob([JSON.stringify(currentSheet, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `digimon-rpg-s-${(tamer.name || 'ficha').toLowerCase().replace(/\s+/g, '-')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Ficha exportada em JSON!', 'success');
+  };
+
+  const handleImportJSON = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        if (!parsed.tamer || !parsed.digimons) throw new Error('Formato inválido');
+        const imported = { ...parsed, id: 'sheet-' + Date.now(), updatedAt: Date.now() };
+        setSheets((prev) => [imported, ...prev]);
+        setActiveSheetId(imported.id);
+        if (user && db) setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', imported.id), imported);
+        showToast(`Ficha "${imported.tamer.name}" importada!`, 'success');
+      } catch {
+        showToast('Arquivo JSON inválido.', 'error');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const liveCatalogCount = Object.values(catalogs).filter((c) => c.live).length;
+  const advPreview = calculateAdvantage(digiStats.activeForm.type, digiStats.activeForm.element, targetType, targetElement);
+
+  // ============================================================================
+  // RENDER
+  // ============================================================================
+  return (
+    <div className="min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-cyan-500/30 flex flex-col">
+      {/* TOAST */}
+      {toast && (
+        <div className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border shadow-2xl backdrop-blur-md text-sm font-medium flex items-center gap-2 ${
+          toast.type === 'error' ? 'bg-rose-950/95 border-rose-500/50 text-rose-200' :
+          toast.type === 'success' ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200' :
+          'bg-slate-900/95 border-cyan-500/50 text-cyan-200'
+        }`}>
+          <Sparkles className="w-4 h-4 shrink-0" />
+          <span>{toast.msg}</span>
+        </div>
+      )}
+
+      {/* HEADER */}
+      <header className="sticky top-0 z-30 bg-[#070b14]/90 backdrop-blur-xl border-b border-cyan-500/20 px-3 sm:px-6 py-2.5">
+        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-orange-500 p-[1px] shadow-lg shadow-cyan-500/20">
+              <div className="w-full h-full bg-[#070b14] rounded-[11px] flex items-center justify-center">
+                <Cpu className="w-5 h-5 text-cyan-400" />
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base sm:text-lg font-extrabold tracking-tight bg-gradient-to-r from-cyan-400 via-sky-300 to-orange-400 bg-clip-text text-transparent">
+                  DIGIMON RPG S
+                </h1>
+                <span className="hidden md:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-slate-700 bg-slate-900 text-slate-300">
+                  {syncStatus === 'saved' && <><Cloud className="w-3 h-3 text-emerald-400" /> Nuvem</>}
+                  {syncStatus === 'saving' && <><RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" /> Salvando</>}
+                  {syncStatus === 'local' && <><CloudOff className="w-3 h-3 text-amber-400" /> Local</>}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 truncate max-w-[180px] sm:max-w-xs">
+                {tamer.name} • Nv {tamer.level} • {digiStats.activeForm.name}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+            {/* Botão Central de Sincronização */}
+            <button
+              onClick={() => setSyncModalOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-950/50 hover:bg-emerald-900/50 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <Database className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Planilhas</span>
+              <span className="bg-emerald-500/20 px-1.5 rounded text-[10px]">{liveCatalogCount}/9</span>
+            </button>
+
+            <button
+              onClick={() => setSheetsModalOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300 text-xs font-semibold flex items-center gap-1.5"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Fichas</span>
+              <span className="bg-cyan-500/20 px-1.5 rounded text-[10px]">{sheets.length}</span>
+            </button>
+
+            <button onClick={handleShortRest} title="Descanso Curto" className="p-1.5 sm:px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-1">
+              <Sun className="w-3.5 h-3.5" /><span className="hidden md:inline">Curto</span>
+            </button>
+            <button onClick={handleLongRest} title="Descanso Longo" className="p-1.5 sm:px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-indigo-500/30 text-indigo-300 text-xs flex items-center gap-1">
+              <Moon className="w-3.5 h-3.5" /><span className="hidden md:inline">Longo</span>
+            </button>
+
+            <button onClick={handleExportJSON} title="Exportar JSON" className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300">
+              <Download className="w-3.5 h-3.5" />
+            </button>
+            <button onClick={() => fileInputRef.current?.click()} title="Importar JSON" className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300">
+              <Upload className="w-3.5 h-3.5" />
+            </button>
+            <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
+
+            <button
+              onClick={() => setMobileRollerOpen(true)}
+              className="lg:hidden px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 text-white text-xs font-bold flex items-center gap-1"
+            >
+              <Dices className="w-4 h-4" /> Dados
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* CORPO PRINCIPAL */}
+      <div className="flex-1 max-w-[1600px] w-full mx-auto flex gap-5 px-3 sm:px-6 py-4">
+        <main className="flex-1 min-w-0 space-y-4">
+          {/* ABAS */}
+          <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
+            {[
+              { id: 'tamer', label: 'Domador', icon: User },
+              { id: 'digimon', label: 'Digimon Parceiro', icon: Flame },
+              { id: 'inventory', label: 'Inventário & Loja', icon: Backpack },
+              { id: 'lore', label: 'Personagem & Sessões', icon: BookOpen }
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                    active
+                      ? 'bg-gradient-to-r from-cyan-500/20 to-orange-500/20 text-cyan-300 border border-cyan-400/40'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${active ? 'text-orange-400' : ''}`} />
+                  <span className="truncate">{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* ============================================================== */}
+          {/* ABA 1: DOMADOR                                                 */}
+          {/* ============================================================== */}
+          {activeTab === 'tamer' && (
+            <div className="space-y-4">
+              {/* Cabeçalho + Retrato Clicável */}
+              <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-4">
+                <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+                  {/* Retrato do Domador */}
+                  <div className="flex flex-col items-center gap-1.5 shrink-0">
+                    <div
+                      onClick={() => tamerPhotoRef.current?.click()}
+                      className="relative w-24 h-24 rounded-2xl bg-slate-950 border-2 border-cyan-500/40 hover:border-orange-400 overflow-hidden flex items-center justify-center cursor-pointer group transition"
+                      title="Clique para enviar foto do Domador"
+                    >
+                      {tamer.photo ? (
+                        <img src={tamer.photo} alt={tamer.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="text-center text-slate-500">
+                          <User className="w-8 h-8 mx-auto text-cyan-500/50" />
+                          <span className="text-[10px] block mt-0.5">Foto</span>
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                        <Camera className="w-5 h-5 text-white" />
+                      </div>
+                    </div>
+                    <input
+                      ref={tamerPhotoRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          const dataUrl = await compressImageFile(f, 250);
+                          updateSheet((s) => ({ ...s, tamer: { ...s.tamer, photo: dataUrl } }));
+                          showToast('Retrato do Domador atualizado!', 'success');
+                        } catch {
+                          showToast('Erro ao processar imagem.', 'error');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      onClick={() => setShowTamerUrlBox(!showTamerUrlBox)}
+                      className="text-[10px] text-cyan-400 hover:underline flex items-center gap-1"
+                    >
+                      <LinkIcon className="w-3 h-3" /> Usar URL
+                    </button>
+                  </div>
+
+                  {/* Campos Principais */}
+                  <div className="flex-1 w-full space-y-3">
+                    {showTamerUrlBox && (
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          placeholder="Cole a URL da foto do Domador..."
+                          value={tamerPhotoUrlInput}
+                          onChange={(e) => setTamerPhotoUrlInput(e.target.value)}
+                          className="flex-1 bg-slate-950 border border-cyan-500/40 rounded-lg px-2.5 py-1 text-xs outline-none"
+                        />
+                        <button
+                          onClick={() => {
+                            updateSheet((s) => ({ ...s, tamer: { ...s.tamer, photo: tamerPhotoUrlInput } }));
+                            setShowTamerUrlBox(false);
+                          }}
+                          className="px-3 py-1 rounded-lg bg-cyan-600 text-white text-xs font-bold"
+                        >
+                          Aplicar
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div>
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Nome do Domador</label>
+                        <input
+                          type="text"
+                          value={tamer.name}
+                          onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, name: e.target.value } }))}
+                          className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm font-semibold outline-none"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[11px] uppercase text-slate-400 font-semibold">Nível (1-20)</label>
+                          <input
+                            type="number" min={1} max={20}
+                            value={tamer.level}
+                            onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, level: Math.max(1, Math.min(20, Number(e.target.value) || 1)) } }))}
+                            className="mt-1 w-full bg-slate-950 border border-cyan-500/40 rounded-xl px-3 py-2 text-sm font-bold text-cyan-300 outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] uppercase text-slate-400 font-semibold">XP Total</label>
+                          <input
+                            type="number" min={0}
+                            value={tamer.xp}
+                            onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, xp: Math.max(0, Number(e.target.value) || 0) } }))}
+                            className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm outline-none"
+                          />
+                        </div>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold flex items-center justify-between">
+                          <span>Arquétipo ({catalogs.arquetipos.live ? 'Ao Vivo' : 'Local'})</span>
+                          <button onClick={() => setExpandedArchetype(!expandedArchetype)} className="text-cyan-400 text-[10px]">
+                            {expandedArchetype ? 'Ocultar regra' : 'Ver regra'}
+                          </button>
+                        </label>
+                        <select
+                          value={tamer.archetype}
+                          onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, archetype: e.target.value } }))}
+                          className="mt-1 w-full bg-slate-950 border border-orange-500/40 rounded-xl px-3 py-2 text-sm font-medium text-orange-200 outline-none"
+                        >
+                          {catalogs.arquetipos.items.map((a) => (
+                            <option key={a.id} value={a.name}>{a.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Barra XP */}
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center justify-between text-xs text-slate-400 gap-2">
+                        <span>XP: <strong className="text-cyan-300">{tamer.xp}</strong> / {tamerStats.nextLvlXp}</span>
+                        <div className="flex gap-2">
+                          <span className="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-bold">Proficiência +{prof}</span>
+                          <span className="px-2 py-0.5 rounded bg-orange-500/10 border border-orange-500/30 text-orange-300 font-bold">{getUnlockedMilestone(tamer.level)}</span>
+                        </div>
+                      </div>
+                      <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                        <div className="h-full bg-gradient-to-r from-cyan-500 to-orange-500 transition-all" style={{ width: `${tamerStats.xpProgress}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {expandedArchetype && selectedArchetypeObj && (
+                  <div className="bg-slate-950/70 border border-orange-500/20 rounded-xl p-3 text-xs text-slate-300">
+                    <span className="font-bold text-orange-400 uppercase mr-2">{selectedArchetypeObj.name}:</span>
+                    {selectedArchetypeObj.desc}
+                  </div>
+                )}
+              </section>
+
+              {/* Atributos + PV / PVin */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <section className="lg:col-span-5 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
+                      <Activity className="w-4 h-4" /> Atributos
+                    </h2>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                      {tamerStats.totalAttrPoints} / {tamerStats.expectedAttrPoints} pts
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { key: 'coragem', label: 'Coragem' },
+                      { key: 'intelecto', label: 'Intelecto' },
+                      { key: 'coracao', label: 'Coração' }
+                    ].map((a) => (
+                      <div key={a.key} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col items-center gap-2">
+                        <button
+                          onClick={() => rollD20(`Domador: ${a.label}`, tamer.attrs[a.key])}
+                          className="text-xs font-bold uppercase text-slate-300 hover:text-cyan-300 flex items-center gap-1"
+                        >
+                          {a.label} <Dices className="w-3 h-3 text-cyan-400" />
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, attrs: { ...s.tamer.attrs, [a.key]: Math.max(0, s.tamer.attrs[a.key] - 1) } } }))}
+                            className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center"
+                          ><Minus className="w-3 h-3" /></button>
+                          <span className="text-2xl font-black text-white w-7 text-center">{tamer.attrs[a.key]}</span>
+                          <button
+                            onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, attrs: { ...s.tamer.attrs, [a.key]: s.tamer.attrs[a.key] + 1 } } }))}
+                            className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center"
+                          ><Plus className="w-3 h-3" /></button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+                      <div>
+                        <span className="text-[10px] uppercase text-slate-400 block">Armadura</span>
+                        <span className="text-xl font-black text-cyan-300">{tamerStats.def}</span>
+                      </div>
+                      <Shield className="w-5 h-5 text-cyan-500/50" />
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+                      <div>
+                        <span className="text-[10px] uppercase text-slate-400 block">Deslocamento</span>
+                        <span className="text-xl font-black text-orange-300">{tamerStats.speed}m</span>
+                      </div>
+                      <Zap className="w-5 h-5 text-orange-500/50" />
+                    </div>
+                  </div>
+                </section>
+
+                <section className="lg:col-span-7 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-4">
+                  {/* PV */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-rose-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> PV do Domador</span>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-black text-base text-white">{tamer.hpCurrent}</span>
+                        <span className="text-slate-400">/ {tamerStats.hpMax}</span>
+                        <label className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-0.5 text-[11px] text-sky-300">
+                          PVT: <input type="number" min={0} value={tamer.hpTemp} onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, hpTemp: Math.max(0, Number(e.target.value) || 0) } }))} className="w-10 bg-transparent outline-none font-bold text-center" />
+                        </label>
+                      </div>
+                    </div>
+                    <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                      <div className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all" style={{ width: `${Math.min(100, (tamer.hpCurrent / Math.max(1, tamerStats.hpMax)) * 100)}%` }} />
+                    </div>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {[-5, -1, 1, 5].map((d) => (
+                        <button key={d} onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, hpCurrent: Math.max(0, Math.min(tamerStats.hpMax, s.tamer.hpCurrent + d)) } }))}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${d < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'}`}>
+                          {d > 0 ? `+${d}` : d}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {/* PVin */}
+                  <div className="space-y-2 pt-2 border-t border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-cyan-400 flex items-center gap-1.5"><Sparkles className="w-4 h-4" /> Pontos de Vínculo (PVin)</span>
+                      <span className="text-xs"><strong className="text-base text-cyan-300">{tamer.pvinCurrent}</strong> / {tamerStats.pvinMax}</span>
+                    </div>
+                    <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                      <div className="h-full bg-gradient-to-r from-cyan-600 to-sky-400 transition-all" style={{ width: `${Math.min(100, (tamer.pvinCurrent / Math.max(1, tamerStats.pvinMax)) * 100)}%` }} />
+                    </div>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {[-5, -1, 1, 5].map((d) => (
+                        <button key={d} onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, pvinCurrent: Math.max(0, Math.min(tamerStats.pvinMax, s.tamer.pvinCurrent + d)) } }))}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${d < 0 ? 'bg-slate-950 border-slate-700 text-slate-300' : 'bg-cyan-950/60 border-cyan-500/30 text-cyan-300'}`}>
+                          {d > 0 ? `+${d}` : d}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* Perícias + Poderes + Condições */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <section className="lg:col-span-6 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase text-cyan-400">Perícias do Domador (17)</h2>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                      {tamer.trainedSkills.length} / {tamerStats.maxSkills}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {TAMER_SKILLS.map((sk) => {
+                      const trained = tamer.trainedSkills.includes(sk.id);
+                      const bonus = (Number(tamer.attrs[sk.attr]) || 0) + (trained ? prof : 0);
+                      return (
+                        <div key={sk.id} className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-xs ${trained ? 'bg-cyan-950/40 border-cyan-500/40 text-cyan-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}`}>
+                          <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                            <input type="checkbox" checked={trained} onChange={() => updateSheet((s) => ({
+                              ...s, tamer: { ...s.tamer, trainedSkills: trained ? s.tamer.trainedSkills.filter((x) => x !== sk.id) : [...s.tamer.trainedSkills, sk.id] }
+                            }))} className="accent-cyan-400" />
+                            <span className="truncate font-medium">{sk.name}</span>
+                          </label>
+                          <button onClick={() => rollD20(`Perícia: ${sk.name}`, bonus)} className="ml-2 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-cyan-300 hover:text-white font-bold">
+                            +{bonus}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <div className="lg:col-span-6 space-y-4">
+                  {/* Poderes */}
+                  <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold uppercase text-orange-400">Poderes de Domador</h2>
+                        <span className="text-[11px] text-slate-400">{tamer.powers.length} / {tamerStats.maxPowers} permitidos</span>
+                      </div>
+                      <button
+                        onClick={() => setCatalogPicker({ type: 'poderes', search: '' })}
+                        className="px-3 py-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-orange-300 text-xs font-bold flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Catálogo Ao Vivo
+                      </button>
+                    </div>
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      {tamer.powers.length === 0 ? (
+                        <p className="text-xs text-slate-500 text-center py-4">Nenhum poder adicionado.</p>
+                      ) : tamer.powers.map((pw, idx) => (
+                        <div key={pw.id + idx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-bold text-white">{pw.name}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{pw.variableCost ? 'Variável' : `${pw.cost} PVin`}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{pw.action}</span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-1">{pw.desc}</p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => {
+                                const c = Number(pw.cost) || 0;
+                                if (c > 0 && tamer.pvinCurrent < c) { showToast('PVin insuficiente!', 'error'); return; }
+                                if (c > 0) updateSheet((s) => ({ ...s, tamer: { ...s.tamer, pvinCurrent: s.tamer.pvinCurrent - c } }));
+                                addLog({ type: 'power', title: `Poder: ${pw.name}`, detail: `${pw.action}${c > 0 ? ` | -${c} PVin` : ''} — ${pw.desc}` });
+                                showToast(`${pw.name} ativado!`, 'info');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold"
+                            >Usar</button>
+                            <button onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, powers: s.tamer.powers.filter((_, i) => i !== idx) } }))} className="p-1 text-slate-500 hover:text-rose-400">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  {/* Condições Ao Vivo */}
+                  <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-2">
+                    <h2 className="text-xs font-bold uppercase text-slate-400 flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4 text-rose-400" /> Condições Ativas (Domador)
+                    </h2>
+                    <div className="flex flex-wrap gap-1.5">
+                      {catalogs.condicoes.items.map((c) => {
+                        const active = tamer.conditions.includes(c.name);
+                        return (
+                          <button
+                            key={c.id}
+                            title={c.desc}
+                            onClick={() => updateSheet((s) => ({
+                              ...s, tamer: { ...s.tamer, conditions: active ? s.tamer.conditions.filter((x) => x !== c.name) : [...s.tamer.conditions, c.name] }
+                            }))}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                              active ? 'bg-rose-500/25 border-rose-400 text-rose-200' : 'bg-slate-950/60 border-slate-800 text-slate-500 hover:text-slate-300'
+                            }`}
+                          >{c.name}</button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* ABA 2: DIGIMON PARCEIRO + ARMOR / JOGRESS / BURST              */}
+          {/* ============================================================== */}
+          {activeTab === 'digimon' && (
+            <div className="space-y-4">
+              {/* Seletor Parceiro 1 / 2 + Modo de Evolução */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800">
+                  {[0, 1].map((idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setActiveDigimonIdx(idx)}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                        activeDigimonIdx === idx ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Parceiro {idx + 1}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800 flex-wrap gap-1">
+                  {[
+                    { id: 'normal', label: 'Linha Normal', color: 'bg-cyan-600' },
+                    { id: 'armor', label: 'Armor', color: 'bg-amber-600' },
+                    { id: 'jogress', label: 'Jogress (DNA)', color: 'bg-purple-600' },
+                    { id: 'burst', label: 'Burst Mode', color: 'bg-rose-600' }
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => updateSheet((s) => {
+                        const d = [...s.digimons];
+                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: m.id };
+                        return { ...s, digimons: d };
+                      })}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        digimon.mode === m.id ? `${m.color} text-white shadow` : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* PAINEL DIGIVICE DE EVOLUÇÃO */}
+              <section className="bg-gradient-to-br from-slate-900 via-slate-900 to-cyan-950/30 border border-cyan-500/30 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-black uppercase text-cyan-300 flex items-center gap-2">
+                    <Cpu className="w-4 h-4 text-orange-400" />
+                    {digimon.mode === 'normal' ? 'Digievolução Tática' :
+                     digimon.mode === 'armor' ? 'Evolução Armor (Digimental)' :
+                     digimon.mode === 'jogress' ? 'Evolução Jogress (DNA)' : 'Modo Explosivo (Burst Mode)'}
+                  </h2>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                    <input type="checkbox" checked={autoEvoCost} onChange={(e) => setAutoEvoCost(e.target.checked)} className="accent-cyan-400" />
+                    Descontar PVin e aplicar Cura/PVT automaticamente
+                  </label>
+                </div>
+
+                {digimon.mode === 'normal' && (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {NORMAL_STAGES.map((st) => {
+                      const isCur = digimon.stage === st.id;
+                      const locked = tamer.level < st.reqLevel;
+                      return (
+                        <button
+                          key={st.id}
+                          onClick={() => handleEvolveNormal(st.id)}
+                          className={`p-2.5 rounded-xl border text-left transition ${
+                            isCur ? 'bg-cyan-500/20 border-cyan-400 shadow' : 'bg-slate-950/70 border-slate-800 hover:border-cyan-500/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-white">{st.short}</span>
+                            {locked && <Lock className="w-3 h-3 text-slate-500" />}
+                          </div>
+                          <div className="text-[10px] text-cyan-400 mt-0.5">{st.cost} PVin • Nv {st.reqLevel}+</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {digimon.mode === 'armor' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-amber-950/30 border border-amber-500/40 rounded-xl p-3">
+                    <div className="text-xs">
+                      <span className="font-bold text-amber-300">Digimental: {digimon.armor.digimental}</span>
+                      <span className="text-amber-200/80 ml-2">• +{digimon.armor.pvt} PVT</span>
+                      {digimon.armor.passiveName && (
+                        <p className="text-amber-100/80 mt-1"><strong>{digimon.armor.passiveName}:</strong> {digimon.armor.passiveDesc}</p>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => setCatalogPicker({ type: 'armor', search: '' })} className="px-3 py-1.5 rounded-lg bg-slate-900 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1">
+                        <Search className="w-3.5 h-3.5" /> Catálogo Armor
+                      </button>
+                      <button onClick={() => handleActivateSpecialMode('armor')} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">
+                        Ativar Armor (-3 PVin)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {digimon.mode === 'jogress' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-purple-950/30 border border-purple-500/40 rounded-xl p-3">
+                    <div className="text-xs">
+                      <span className="font-bold text-purple-300 flex items-center gap-1"><Dna className="w-3.5 h-3.5" /> Fusão: {digimon.jogress.fusion || 'DNA'}</span>
+                      {digimon.jogress.passiveName && (
+                        <p className="text-purple-100/80 mt-1"><strong>{digimon.jogress.passiveName}:</strong> {digimon.jogress.passiveDesc}</p>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => setCatalogPicker({ type: 'jogress', search: '' })} className="px-3 py-1.5 rounded-lg bg-slate-900 border border-purple-500/40 text-purple-300 text-xs font-bold flex items-center gap-1">
+                        <Search className="w-3.5 h-3.5" /> Catálogo Jogress
+                      </button>
+                      <button onClick={() => handleActivateSpecialMode('jogress')} className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold">
+                        Ativar Jogress (-5 PVin)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {digimon.mode === 'burst' && (
+                  <div className="space-y-2 bg-rose-950/30 border border-rose-500/40 rounded-xl p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs">
+                        <span className="font-bold text-rose-300">Base: {digimon.burst.baseForm} • +{digimon.burst.pvt} PVT</span>
+                        {digimon.burst.passiveName && (
+                          <p className="text-rose-100/80 mt-0.5"><strong>{digimon.burst.passiveName}:</strong> {digimon.burst.passiveDesc}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button onClick={() => setCatalogPicker({ type: 'burst', search: '' })} className="px-3 py-1.5 rounded-lg bg-slate-900 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1">
+                          <Search className="w-3.5 h-3.5" /> Catálogo Burst
+                        </button>
+                        <button onClick={() => handleActivateSpecialMode('burst')} className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">
+                          Ativar Burst (-8 PVin)
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-rose-500/20 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="text-rose-200">Turnos (máx 3):</span>
+                        <button onClick={() => updateSheet((s) => { const d = [...s.digimons]; d[activeDigimonIdx].burst.turnsLeft = Math.max(0, d[activeDigimonIdx].burst.turnsLeft - 1); return { ...s, digimons: d }; })} className="w-6 h-6 rounded bg-rose-900 text-white font-bold">-</button>
+                        <span className="font-black text-base text-rose-300">{digimon.burst.turnsLeft}</span>
+                        <button onClick={() => updateSheet((s) => { const d = [...s.digimons]; d[activeDigimonIdx].burst.turnsLeft = Math.min(3, d[activeDigimonIdx].burst.turnsLeft + 1); return { ...s, digimons: d }; })} className="w-6 h-6 rounded bg-rose-900 text-white font-bold">+</button>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label className="flex items-center gap-1.5 text-rose-300 font-bold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={digimon.burst.ruinMode}
+                            onChange={(e) => updateSheet((s) => {
+                              const d = [...s.digimons];
+                              d[activeDigimonIdx].burst.ruinMode = e.target.checked;
+                              return { ...s, digimons: d };
+                            })}
+                            className="accent-rose-500"
+                          />
+                          <Skull className="w-3.5 h-3.5" /> Modo Ruína (+2d Dano | CD 18 Vontade)
+                        </label>
+                        {digimon.burst.ruinMode && (
+                          <button
+                            onClick={() => {
+                              const res = parseAndRollDice('3d10', 0, 0);
+                              addLog({ type: 'fail', title: 'Degeneração (Modo Ruína)', total: res.total, detail: `3d10 → [${res.rolls.join(', ')}] de dano interno!` });
+                            }}
+                            className="px-2 py-1 rounded bg-rose-900/80 border border-rose-400 text-rose-100 text-[11px] font-bold"
+                          >
+                            Rolar Degeneração (3d10)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* Card Identidade + Retrato Automático + PV + Status */}
+              <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-4">
+                <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+                  <div className="flex flex-col items-center gap-1.5">
+                    <DigimonPortrait
+                      name={digiStats.activeForm.name}
+                      customPhoto={digiStats.activeForm.photo}
+                      onUpload={(dataUrl) => updateSheet((s) => {
+                        const d = [...s.digimons];
+                        const cur = d[activeDigimonIdx];
+                        if (cur.mode === 'normal') cur.forms[cur.stage].photo = dataUrl;
+                        else cur[cur.mode].photo = dataUrl;
+                        return { ...s, digimons: d };
+                      })}
+                    />
+                    {digimon.mode === 'normal' && (
+                      <button
+                        onClick={() => setCatalogPicker({ type: 'digimons', search: '' })}
+                        className="w-full px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-[11px] font-bold flex items-center justify-center gap-1"
+                      >
+                        <Search className="w-3 h-3" /> Catálogo ({catalogs.digimons.items.length})
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex-1 w-full space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Nome do Digimon</label>
+                        <input
+                          type="text"
+                          value={digiStats.activeForm.name}
+                          onChange={(e) => updateSheet((s) => {
+                            const d = [...s.digimons];
+                            const cur = d[activeDigimonIdx];
+                            if (cur.mode === 'normal') cur.forms[cur.stage].name = e.target.value;
+                            else cur[cur.mode].name = e.target.value;
+                            return { ...s, digimons: d };
+                          })}
+                          className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Tipo</label>
+                        <select
+                          value={digiStats.activeForm.type}
+                          onChange={(e) => updateSheet((s) => {
+                            const d = [...s.digimons];
+                            const cur = d[activeDigimonIdx];
+                            if (cur.mode === 'normal') cur.forms[cur.stage].type = e.target.value;
+                            else cur[cur.mode].type = e.target.value;
+                            return { ...s, digimons: d };
+                          })}
+                          className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-cyan-200 outline-none"
+                        >
+                          {DIGIMON_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Elemento</label>
+                        <select
+                          value={digiStats.activeForm.element}
+                          onChange={(e) => updateSheet((s) => {
+                            const d = [...s.digimons];
+                            const cur = d[activeDigimonIdx];
+                            if (cur.mode === 'normal') cur.forms[cur.stage].element = e.target.value;
+                            else cur[cur.mode].element = e.target.value;
+                            return { ...s, digimons: d };
+                          })}
+                          className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-orange-200 outline-none"
+                        >
+                          {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* 5 Boxes de Combate */}
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                      {[
+                        { label: 'Armadura', val: digiStats.def, color: 'text-cyan-300' },
+                        { label: 'CD Hab.', val: digiStats.cd, color: 'text-purple-300' },
+                        { label: 'Bôn. For', val: `+${digiStats.atkBonus}`, color: 'text-orange-300' },
+                        { label: 'Bôn. Esp', val: `+${digiStats.skillBonus}`, color: 'text-sky-300' },
+                        { label: 'Desloc.', val: `${digiStats.speed}m`, color: 'text-emerald-300' }
+                      ].map((b) => (
+                        <div key={b.label} className="bg-slate-950 border border-slate-800 rounded-xl p-2 text-center">
+                          <span className="text-[10px] uppercase text-slate-400 block">{b.label}</span>
+                          <span className={`text-lg font-black ${b.color}`}>{b.val}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Barra de PV do Digimon */}
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> PV do Digimon</span>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-base font-black text-white">{digimon.hpCurrent}</span>
+                      <span className="text-slate-400">/ {digiStats.hpMax}</span>
+                      <label className="bg-slate-950 border border-amber-500/40 rounded-lg px-2 py-0.5 text-[11px] text-amber-300">
+                        PVT: <input type="number" min={0} value={digimon.hpTemp} onChange={(e) => updateSheet((s) => {
+                          const d = [...s.digimons];
+                          d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpTemp: Math.max(0, Number(e.target.value) || 0) };
+                          return { ...s, digimons: d };
+                        })} className="w-12 bg-transparent outline-none font-bold text-center" />
+                      </label>
+                    </div>
+                  </div>
+                  <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                    <div className="h-full bg-gradient-to-r from-emerald-600 to-cyan-400 transition-all" style={{ width: `${Math.min(100, (digimon.hpCurrent / Math.max(1, digiStats.hpMax)) * 100)}%` }} />
+                  </div>
+                  <div className="flex gap-1.5 flex-wrap">
+                    {[-10, -5, -1, 1, 5, 10].map((delta) => (
+                      <button key={delta} onClick={() => updateSheet((s) => {
+                        const d = [...s.digimons];
+                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpCurrent: Math.max(0, Math.min(digiStats.hpMax, d[activeDigimonIdx].hpCurrent + delta)) };
+                        return { ...s, digimons: d };
+                      })} className={`px-2 py-1 rounded-lg text-xs font-bold border ${delta < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'}`}>
+                        {delta > 0 ? `+${delta}` : delta}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              {/* Atributos + Perícias do Digimon */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <section className="lg:col-span-5 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+                  <h2 className="text-sm font-bold uppercase text-cyan-400">Atributos (Base → Efetivo)</h2>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[
+                      { key: 'forca', label: 'Força' },
+                      { key: 'espirito', label: 'Espírito' },
+                      { key: 'agilidade', label: 'Agilidade' },
+                      { key: 'resistencia', label: 'Resistência' }
+                    ].map((a) => (
+                      <div key={a.key} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col items-center gap-1">
+                        <button onClick={() => rollD20(`${digiStats.activeForm.name}: ${a.label}`, digiStats.eff[a.key])} className="text-xs font-bold uppercase text-slate-300 hover:text-cyan-300 flex items-center gap-1">
+                          {a.label} <Dices className="w-3 h-3 text-cyan-400" />
+                        </button>
+                        <div className="text-2xl font-black text-cyan-300">{digiStats.eff[a.key]}</div>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                          <span>Base:</span>
+                          <button onClick={() => updateSheet((s) => {
+                            const d = [...s.digimons];
+                            d[activeDigimonIdx].attrs[a.key] = Math.max(0, d[activeDigimonIdx].attrs[a.key] - 1);
+                            return { ...s, digimons: d };
+                          })} className="w-5 h-5 rounded bg-slate-800 flex items-center justify-center">-</button>
+                          <span className="font-bold text-white w-4 text-center">{digimon.attrs[a.key]}</span>
+                          <button onClick={() => updateSheet((s) => {
+                            const d = [...s.digimons];
+                            d[activeDigimonIdx].attrs[a.key] += 1;
+                            return { ...s, digimons: d };
+                          })} className="w-5 h-5 rounded bg-slate-800 flex items-center justify-center">+</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="lg:col-span-7 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase text-cyan-400">Perícias do Digimon (14)</h2>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                      {digimon.trainedSkills.length} / {digiStats.maxSkills}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {DIGIMON_SKILLS.map((sk) => {
+                      const trained = digimon.trainedSkills.includes(sk.id);
+                      const bonus = digiStats.eff[sk.attr] + (trained ? prof : 0);
+                      return (
+                        <div key={sk.id} className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-xs ${trained ? 'bg-orange-950/30 border-orange-500/40 text-orange-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}`}>
+                          <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                            <input type="checkbox" checked={trained} onChange={() => updateSheet((s) => {
+                              const d = [...s.digimons];
+                              d[activeDigimonIdx].trainedSkills = trained
+                                ? d[activeDigimonIdx].trainedSkills.filter((x) => x !== sk.id)
+                                : [...d[activeDigimonIdx].trainedSkills, sk.id];
+                              return { ...s, digimons: d };
+                            })} className="accent-orange-400" />
+                            <span className="truncate font-medium">{sk.name}</span>
+                          </label>
+                          <button onClick={() => rollD20(`${digiStats.activeForm.name}: ${sk.name}`, bonus)} className="ml-2 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-orange-500 text-orange-300 hover:text-white font-bold">
+                            +{bonus}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+
+              {/* ATAQUES + CALCULADORA DE VANTAGEM */}
+              <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-sm font-bold uppercase text-orange-400 flex items-center gap-2">
+                    <Swords className="w-4 h-4" /> Ataques & Técnicas
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">Alvo:</span>
+                    <select value={targetType} onChange={(e) => setTargetType(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs outline-none">
+                      <option value="">Tipo</option>
+                      {DIGIMON_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                    <select value={targetElement} onChange={(e) => setTargetElement(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs outline-none">
+                      <option value="">Elemento</option>
+                      {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+                    </select>
+                    <span className={`px-2 py-0.5 rounded text-xs font-black ${
+                      advPreview.total > 0 ? 'bg-emerald-500/20 text-emerald-300' :
+                      advPreview.total < 0 ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-400'
+                    }`}>
+                      {advPreview.total > 0 ? `+${advPreview.total}d` : advPreview.total < 0 ? `${advPreview.total}d` : 'Normal'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {(digiStats.activeForm.attacks || []).map((atk, idx) => (
+                    <div key={atk.id || idx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-white">{atk.name}</span>
+                          <span className="text-xs font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">{atk.dice} + {atk.attr.toUpperCase()}</span>
+                          <span className="text-[11px] px-2 py-0.5 rounded bg-orange-500/15 text-orange-300">{atk.element || digiStats.activeForm.element}</span>
+                          <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">{atk.pvin} PVin • {atk.action}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button onClick={() => handleRollAttackHit(atk)} className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
+                            Rolar Acerto
+                          </button>
+                          <button onClick={() => handleRollAttackDamage(atk)} className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold">
+                            Rolar Dano
+                          </button>
+                          <button
+                            onClick={() => updateSheet((s) => {
+                              const d = [...s.digimons];
+                              const cur = d[activeDigimonIdx];
+                              if (cur.mode === 'normal') cur.forms[cur.stage].attacks = cur.forms[cur.stage].attacks.filter((_, i) => i !== idx);
+                              else cur[cur.mode].attacks = cur[cur.mode].attacks.filter((_, i) => i !== idx);
+                              return { ...s, digimons: d };
+                            })}
+                            className="p-1 text-slate-500 hover:text-rose-400"
+                          ><Trash2 className="w-3.5 h-3.5" /></button>
+                        </div>
+                      </div>
+                      {atk.desc && <p className="text-xs text-slate-400">{atk.desc}</p>}
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  onClick={() => updateSheet((s) => {
+                    const d = [...s.digimons];
+                    const cur = d[activeDigimonIdx];
+                    const newAtk = { id: 'atk-' + Date.now(), name: 'Novo Ataque', dice: '2d6', attr: 'forca', pvin: 0, element: digiStats.activeForm.element, action: 'Padrão', desc: '' };
+                    if (cur.mode === 'normal') cur.forms[cur.stage].attacks = [...(cur.forms[cur.stage].attacks || []), newAtk];
+                    else cur[cur.mode].attacks = [...(cur[cur.mode].attacks || []), newAtk];
+                    return { ...s, digimons: d };
+                  })}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Adicionar Ataque
+                </button>
+              </section>
+
+              {/* Passivas + Condições do Digimon */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase text-cyan-400">Passivas do Digimon</h2>
+                    <button
+                      onClick={() => setCatalogPicker({ type: 'passivas', search: '' })}
+                      className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-xs font-bold flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Catálogo Ao Vivo
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {(digimon.passives || []).map((p, idx) => (
+                      <div key={p.id || idx} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-bold text-cyan-200">{p.name}</span>
+                          <p className="text-[11px] text-slate-400">{p.desc}</p>
+                        </div>
+                        <button onClick={() => updateSheet((s) => {
+                          const d = [...s.digimons];
+                          d[activeDigimonIdx].passives = d[activeDigimonIdx].passives.filter((_, i) => i !== idx);
+                          return { ...s, digimons: d };
+                        })} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-2">
+                  <h2 className="text-xs font-bold uppercase text-slate-400 flex items-center gap-1.5">
+                    <ShieldAlert className="w-4 h-4 text-rose-400" /> Condições Ativas (Digimon)
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    {catalogs.condicoes.items.map((c) => {
+                      const active = digimon.conditions.includes(c.name);
+                      return (
+                        <button
+                          key={c.id}
+                          title={c.desc}
+                          onClick={() => updateSheet((s) => {
+                            const d = [...s.digimons];
+                            d[activeDigimonIdx].conditions = active
+                              ? d[activeDigimonIdx].conditions.filter((x) => x !== c.name)
+                              : [...d[activeDigimonIdx].conditions, c.name];
+                            return { ...s, digimons: d };
+                          })}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                            active ? 'bg-rose-500/25 border-rose-400 text-rose-200' : 'bg-slate-950/60 border-slate-800 text-slate-500 hover:text-slate-300'
+                          }`}
+                        >{c.name}</button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* ABA 3: INVENTÁRIO, LOJA AO VIVO & BITS                         */}
+          {/* ============================================================== */}
+          {activeTab === 'inventory' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <section className="bg-slate-900/80 border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase text-amber-400 flex items-center gap-2"><Coins className="w-4 h-4" /> Bits (B$)</h2>
+                    <span className="text-2xl font-black text-amber-300">{currentSheet.inventory.bits.toLocaleString('pt-BR')} B$</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input type="number" placeholder="Valor..." value={bitsDelta} onChange={(e) => setBitsDelta(e.target.value)} className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
+                    <button onClick={() => { const v = Number(bitsDelta) || 0; if (!v) return; updateSheet((s) => ({ ...s, inventory: { ...s.inventory, bits: s.inventory.bits + v } })); setBitsDelta(''); }} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Ganhar</button>
+                    <button onClick={() => { const v = Number(bitsDelta) || 0; if (!v) return; updateSheet((s) => ({ ...s, inventory: { ...s.inventory, bits: Math.max(0, s.inventory.bits - v) } })); setBitsDelta(''); }} className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold">- Gastar</button>
+                  </div>
+                </section>
+
+                <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-4 space-y-2">
+                  <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2"><Sparkles className="w-4 h-4" /> Plug-in Ativo (Card Slash)</h2>
+                  <div className="flex gap-2">
+                    <input type="text" placeholder="Nenhum Plug-in ativo..." value={currentSheet.inventory.activePlugin} onChange={(e) => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, activePlugin: e.target.value } }))} className="flex-1 bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-xs text-cyan-200 outline-none" />
+                    {currentSheet.inventory.activePlugin && (
+                      <button onClick={() => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, activePlugin: '' } }))} className="px-2.5 rounded-xl bg-slate-800 text-xs">Limpar</button>
+                    )}
+                  </div>
+                </section>
+              </div>
+
+              <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold uppercase text-cyan-400">Mochila & Equipamentos</h2>
+                    <span className={`text-xs font-bold ${inventoryStats.usedSpace > 10 ? 'text-rose-400' : 'text-slate-400'}`}>
+                      Espaço: {inventoryStats.usedSpace} / 10
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setCatalogPicker({ type: 'itens', search: '' })}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <ShoppingBag className="w-4 h-4" /> Loja / Catálogo Ao Vivo ({catalogs.itens.items.length})
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {(currentSheet.inventory.items || []).map((it) => (
+                    <div key={it.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-white">{it.name}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">{it.category}</span>
+                          <span className="text-[10px] text-slate-400">Qtd: {it.qty} • Espaço: {it.space * it.qty}</span>
+                        </div>
+                        {it.desc && <p className="text-[11px] text-slate-400 mt-0.5">{it.desc}</p>}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button onClick={() => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, items: s.inventory.items.map((x) => x.id === it.id ? { ...x, qty: x.qty - 1 } : x).filter((x) => x.qty > 0) } }))} className="px-2 py-1 rounded-lg bg-slate-800 text-xs">Usar (-1)</button>
+                        <button onClick={() => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, items: s.inventory.items.filter((x) => x.id !== it.id) } }))} className="p-1 text-slate-500 hover:text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-800">
+                  <input type="text" placeholder="Item customizado" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} className="sm:col-span-4 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
+                  <input type="number" min={1} value={newItem.qty} onChange={(e) => setNewItem({ ...newItem, qty: Math.max(1, Number(e.target.value) || 1) })} className="sm:col-span-1 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-center outline-none" title="Qtd" />
+                  <input type="number" min={0} value={newItem.space} onChange={(e) => setNewItem({ ...newItem, space: Math.max(0, Number(e.target.value) || 0) })} className="sm:col-span-1 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-center outline-none" title="Espaço" />
+                  <input type="text" placeholder="Descrição" value={newItem.desc} onChange={(e) => setNewItem({ ...newItem, desc: e.target.value })} className="sm:col-span-4 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
+                  <button onClick={() => {
+                    if (!newItem.name.trim()) return;
+                    updateSheet((s) => ({ ...s, inventory: { ...s.inventory, items: [...s.inventory.items, { id: 'it-' + Date.now(), ...newItem }] } }));
+                    setNewItem({ name: '', qty: 1, space: 1, category: 'Consumível', desc: '' });
+                  }} className="sm:col-span-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold py-1.5">Adicionar</button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* ABA 4: PERSONAGEM & DIÁRIO DE SESSÕES                          */}
+          {/* ============================================================== */}
+          {activeTab === 'lore' && (
+            <div className="space-y-4">
+              <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+                <h2 className="text-sm font-bold uppercase text-cyan-400">História & Digivice</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {[
+                    { key: 'appearance', label: 'Aparência' },
+                    { key: 'personality', label: 'Personalidade' },
+                    { key: 'history', label: 'História' },
+                    { key: 'digivice', label: 'Digivice & Notas' }
+                  ].map((f) => (
+                    <div key={f.key}>
+                      <label className="text-[11px] uppercase text-slate-400 font-semibold">{f.label}</label>
+                      <textarea rows={3} value={currentSheet.lore[f.key] || ''} onChange={(e) => updateSheet((s) => ({ ...s, lore: { ...s.lore, [f.key]: e.target.value } }))} className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs outline-none" />
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+                <h2 className="text-sm font-bold uppercase text-orange-400">Diário de Sessões</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input type="date" value={newSession.date} onChange={(e) => setNewSession({ ...newSession, date: e.target.value })} className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none" />
+                  <input type="text" placeholder="Resumo da Sessão" value={newSession.title} onChange={(e) => setNewSession({ ...newSession, title: e.target.value })} className="sm:col-span-4 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
+                  <input type="number" placeholder="XP" value={newSession.xp} onChange={(e) => setNewSession({ ...newSession, xp: Number(e.target.value) || 0 })} className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none" />
+                  <input type="number" placeholder="Bits" value={newSession.bits} onChange={(e) => setNewSession({ ...newSession, bits: Number(e.target.value) || 0 })} className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none" />
+                  <button onClick={() => {
+                    if (!newSession.title.trim()) return;
+                    updateSheet((s) => ({ ...s, sessions: [{ id: 'ses-' + Date.now(), ...newSession, applied: false }, ...(s.sessions || [])] }));
+                    setNewSession({ date: new Date().toISOString().slice(0, 10), title: '', xp: 0, bits: 0 });
+                  }} className="sm:col-span-2 bg-orange-600 text-white rounded-xl text-xs font-bold py-1.5">Registrar</button>
+                </div>
+
+                <div className="space-y-2">
+                  {(currentSheet.sessions || []).map((ses) => (
+                    <div key={ses.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] text-slate-400 mr-2">{ses.date}</span>
+                        <span className="text-xs font-bold text-white">{ses.title}</span>
+                        <div className="text-[11px] text-cyan-300">+{ses.xp} XP • +{ses.bits} B$</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {ses.applied ? (
+                          <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Aplicado</span>
+                        ) : (
+                          <button onClick={() => {
+                            updateSheet((s) => ({
+                              ...s,
+                              tamer: { ...s.tamer, xp: s.tamer.xp + (Number(ses.xp) || 0) },
+                              inventory: { ...s.inventory, bits: s.inventory.bits + (Number(ses.bits) || 0) },
+                              sessions: s.sessions.map((x) => x.id === ses.id ? { ...x, applied: true } : x)
+                            }));
+                            showToast('XP e Bits aplicados!', 'success');
+                          }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Aplicar</button>
+                        )}
+                        <button onClick={() => updateSheet((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== ses.id) }))} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+        </main>
+
+        {/* PAINEL LATERAL: ROLADOR & LOG */}
+        <aside className="hidden lg:flex flex-col w-80 xl:w-96 shrink-0 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 h-[calc(100vh-5.5rem)] sticky top-20">
+          <RollerPanel rollMode={rollMode} setRollMode={setRollMode} rollQuickDie={(d) => { const r = rollDie(d); addLog({ type: 'roll', title: `1d${d}`, total: r, detail: `Resultado: [${r}]` }); }} combatLog={combatLog} clearLog={() => setCombatLog([])} />
+        </aside>
+      </div>
+
+      {/* GAVETA MOBILE DO ROLADOR */}
+      {mobileRollerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden bg-black/70 backdrop-blur-sm flex justify-end">
+          <div className="w-full max-w-sm bg-[#070b14] border-l border-cyan-500/30 p-4 flex flex-col h-full">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-sm font-bold text-cyan-400">Rolador & Log</span>
+              <button onClick={() => setMobileRollerOpen(false)} className="p-1.5 rounded-lg bg-slate-800"><X className="w-4 h-4" /></button>
+            </div>
+            <RollerPanel rollMode={rollMode} setRollMode={setRollMode} rollQuickDie={(d) => { const r = rollDie(d); addLog({ type: 'roll', title: `1d${d}`, total: r, detail: `Resultado: [${r}]` }); }} combatLog={combatLog} clearLog={() => setCombatLog([])} />
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* MODAL: CENTRAL DE SINCRONIZAÇÃO (9 CATÁLOGOS AO VIVO)              */}
+      {/* ================================================================== */}
+      {syncModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl max-w-2xl w-full p-5 space-y-4 shadow-2xl max-h-[88vh] flex flex-col">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-emerald-300 flex items-center gap-2">
+                  <Database className="w-5 h-5" /> Central de Sincronização (Google Sheets)
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  {lastSyncTime ? `Última sincronização às ${lastSyncTime}` : 'Aguardando sincronização...'}
+                </p>
+              </div>
+              <button onClick={() => setSyncModalOpen(false)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 overflow-y-auto pr-1">
+              {[
+                { key: 'digimons', label: 'Digimons' },
+                { key: 'poderes', label: 'Poderes' },
+                { key: 'itens', label: 'Itens' },
+                { key: 'arquetipos', label: 'Arquétipos' },
+                { key: 'passivas', label: 'Passivas' },
+                { key: 'condicoes', label: 'Condições' },
+                { key: 'armor', label: 'Armor' },
+                { key: 'jogress', label: 'Jogress' },
+                { key: 'burst', label: 'Burst Mode' }
+              ].map((cat) => {
+                const info = catalogs[cat.key];
+                return (
+                  <div key={cat.key} className={`p-3 rounded-xl border ${info.live ? 'bg-emerald-950/30 border-emerald-500/40' : 'bg-amber-950/20 border-amber-500/30'}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">{cat.label}</span>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${info.live ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                        {info.live ? 'Ao Vivo' : 'Base Local'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1">{info.items.length} registros</div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Adicionar Link CSV Extra ou Importar Arquivo CSV */}
+            <div className="space-y-2 pt-2 border-t border-slate-800">
+              <label className="text-xs font-bold text-cyan-300">Adicionar Link CSV Extra (opcional)</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="https://docs.google.com/.../pub?...&output=csv"
+                  value={newCsvUrlInput}
+                  onChange={(e) => setNewCsvUrlInput(e.target.value)}
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none"
+                />
+                <button
+                  onClick={() => {
+                    if (!newCsvUrlInput.trim()) return;
+                    const updated = [...extraCsvUrls, newCsvUrlInput.trim()];
+                    setExtraCsvUrls(updated);
+                    setNewCsvUrlInput('');
+                    syncAllSheets(updated);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold"
+                >
+                  Conectar
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  onClick={() => syncAllSheets()}
+                  disabled={isSyncingSheets}
+                  className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+                  {isSyncingSheets ? 'Sincronizando...' : 'Sincronizar Tudo Agora'}
+                </button>
+                <button
+                  onClick={() => manualCsvRef.current?.click()}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Upload className="w-4 h-4" /> Importar .CSV Manual
+                </button>
+                <input
+                  ref={manualCsvRef}
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                      const parsed = classifyAndParseCSV(ev.target.result);
+                      if (parsed && parsed.items.length > 0) {
+                        setCatalogs((prev) => ({ ...prev, [parsed.key]: { items: parsed.items, live: true } }));
+                        showToast(`Aba "${parsed.key}" importada (${parsed.items.length} itens)!`, 'success');
+                      } else {
+                        showToast('Não foi possível classificar o CSV.', 'error');
+                      }
+                    };
+                    reader.readAsText(f);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* MODAL: SELETOR PESQUISÁVEL DE CATÁLOGO AO VIVO                     */}
+      {/* ================================================================== */}
+      {catalogPicker && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-2xl w-full p-5 space-y-3 shadow-2xl max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-cyan-300 uppercase">
+                Catálogo: {catalogPicker.type} ({catalogs[catalogPicker.type]?.items.length || 0})
+              </h2>
+              <button onClick={() => setCatalogPicker(null)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                autoFocus
+                placeholder="Pesquisar por nome, elemento ou tipo..."
+                value={catalogPicker.search}
+                onChange={(e) => setCatalogPicker({ ...catalogPicker, search: e.target.value })}
+                className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl pl-9 pr-3 py-2 text-xs outline-none"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {(catalogs[catalogPicker.type]?.items || [])
+                .filter((it) => {
+                  const q = normalizeText(catalogPicker.search);
+                  if (!q) return true;
+                  return normalizeText(it.name).includes(q) || normalizeText(it.element).includes(q) || normalizeText(it.type).includes(q) || normalizeText(it.desc).includes(q);
+                })
+                .map((it) => (
+                  <div key={it.id} className="bg-slate-950/80 border border-slate-800 hover:border-cyan-500/40 rounded-xl p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-white">{it.name}</span>
+                        {it.type && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{it.type}</span>}
+                        {it.element && <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300">{it.element}</span>}
+                        {it.price !== undefined && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">{it.price} B$ • Esp {it.space}</span>}
+                        {it.rawCost && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{it.rawCost}</span>}
+                        {it.pvt && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">+{it.pvt} PVT</span>}
+                      </div>
+                      {it.desc && <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{it.desc}</p>}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {catalogPicker.type === 'itens' ? (
+                        <>
+                          <button onClick={() => handleSelectFromCatalog(it, 'buy')} className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold">
+                            Comprar
+                          </button>
+                          <button onClick={() => handleSelectFromCatalog(it, 'free')} className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">
+                            Grátis
+                          </button>
+                        </>
+                      ) : (
+                        <button onClick={() => handleSelectFromCatalog(it)} className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
+                          Selecionar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: MINHAS FICHAS */}
+      {sheetsModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-cyan-500/30 rounded-2xl max-w-lg w-full p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-cyan-300">Minhas Fichas ({sheets.length})</h2>
+              <button onClick={() => setSheetsModalOpen(false)}><X className="w-5 h-5 text-slate-400" /></button>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={() => { const s = createBlankSheet(`Domador ${sheets.length + 1}`); setSheets((p) => [s, ...p]); setActiveSheetId(s.id); setSheetsModalOpen(false); }} className="flex-1 py-2 rounded-xl bg-cyan-600 text-white text-xs font-bold">+ Nova Ficha Limpa</button>
+              <button onClick={() => { const s = createExampleSheet(); setSheets((p) => [s, ...p]); setActiveSheetId(s.id); setSheetsModalOpen(false); }} className="flex-1 py-2 rounded-xl bg-slate-800 text-cyan-200 text-xs font-bold">Exemplo (Agumon)</button>
+            </div>
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {sheets.map((sh) => (
+                <div key={sh.id} className={`p-3 rounded-xl border flex items-center justify-between ${sh.id === currentSheet.id ? 'bg-cyan-950/50 border-cyan-400' : 'bg-slate-950 border-slate-800'}`}>
+                  <button onClick={() => { setActiveSheetId(sh.id); setSheetsModalOpen(false); }} className="text-left flex-1">
+                    <div className="text-sm font-bold text-white">{sh.tamer.name}</div>
+                    <div className="text-[11px] text-slate-400">Nv {sh.tamer.level}</div>
+                  </button>
+                  {sheets.length > 1 && (
+                    <button onClick={() => setConfirmModal({
+                      title: 'Excluir Ficha',
+                      message: `Excluir "${sh.tamer.name}" permanentemente?`,
+                      onConfirm: () => {
+                        setSheets((p) => { const n = p.filter((x) => x.id !== sh.id); if (activeSheetId === sh.id) setActiveSheetId(n[0]?.id); return n; });
+                        if (user && db) deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', sh.id));
+                        setConfirmModal(null);
+                      }
+                    })} className="p-1.5 text-rose-400 hover:bg-rose-950 rounded-lg"><Trash2 className="w-4 h-4" /></button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CONFIRMAÇÃO */}
+      {confirmModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-rose-500/40 rounded-2xl max-w-sm w-full p-5 space-y-4">
+            <h3 className="text-base font-bold text-rose-300">{confirmModal.title}</h3>
+            <p className="text-xs text-slate-300">{confirmModal.message}</p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setConfirmModal(null)} className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold">Cancelar</button>
+              <button onClick={confirmModal.onConfirm} className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Confirmar</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: ROLADOR DE DADOS & LOG DE COMBATE
+// ============================================================================
+function RollerPanel({ rollMode, setRollMode, rollQuickDie, combatLog, clearLog }) {
+  return (
+    <div className="flex flex-col h-full space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2">
+          <Dices className="w-4 h-4 text-orange-400" /> Rolador Digital
+        </h2>
+        <button onClick={clearLog} className="text-[11px] text-slate-400 hover:text-rose-400">Limpar</button>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {[
+          { id: 'normal', label: 'Normal (1d20)' },
+          { id: 'adv', label: 'Vantagem (2d20)' },
+          { id: 'dis', label: 'Desvantagem' },
+          { id: 'abs', label: 'Sobrecarga (3d20)' }
+        ].map((m) => (
+          <button key={m.id} onClick={() => setRollMode(m.id)} className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border ${rollMode === m.id ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200' : 'bg-slate-950 border-slate-800 text-slate-400'}`}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-6 gap-1">
+        {[4, 6, 8, 10, 12, 20].map((d) => (
+          <button key={d} onClick={() => rollQuickDie(d)} className="py-1.5 rounded-lg bg-slate-950 hover:bg-orange-500/20 border border-slate-800 text-xs font-mono font-bold text-slate-300 hover:text-orange-300">
+            d{d}
+          </button>
+        ))}
+      </div>
+      <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+        {combatLog.map((item) => (
+          <div key={item.id} className={`p-2.5 rounded-xl border text-xs ${
+            item.type === 'crit' ? 'bg-cyan-950/60 border-cyan-400' :
+            item.type === 'fail' ? 'bg-rose-950/60 border-rose-500' :
+            item.type === 'evo' ? 'bg-orange-950/50 border-orange-400' :
+            item.type === 'damage' ? 'bg-amber-950/40 border-amber-500/40' :
+            'bg-slate-950/80 border-slate-800'
+          }`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-white truncate">{item.title}</span>
+              <span className="text-[10px] text-slate-500">{item.time}</span>
+            </div>
+            {item.total !== undefined && (
+              <div className="flex items-center gap-2 mt-1">
+                <span className="text-xl font-black text-cyan-300">{item.total}</span>
+                {item.type === 'crit' && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-cyan-500 text-slate-950">CRÍTICO!</span>}
+                {item.type === 'fail' && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-500 text-white">FALHA!</span>}
+              </div>
+            )}
+            <p className="text-[11px] text-slate-400 mt-1">{item.detail}</p>
+          </div>
+        ))}
       </div>
     </div>
-  )
+  );
 }
