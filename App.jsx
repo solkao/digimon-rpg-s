@@ -6,7 +6,8 @@ import {
   AlertTriangle, User, Cpu, RotateCcw, X, FolderOpen, Coins,
   Activity, ShieldAlert, Lock, Search, Camera, Database, ShoppingBag,
   Dna, Skull, CheckCircle2, Image as ImageIcon, Link as LinkIcon,
-  LogIn, LogOut, Mail, KeyRound, Users, Crown, Eye, ArrowLeft
+  LogIn, LogOut, Mail, KeyRound, Users, Crown, Eye, ArrowLeft,
+  Send, MessageSquare
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -996,7 +997,7 @@ export default function App() {
   const tamerPhotoRef = useRef(null);
   const manualCsvRef = useRef(null);
   const saveTimeoutRef = useRef(null);
-  const campaignLogCtxRef = useRef({ campaignId: null, userId: null, actorName: 'Domador' });
+  const campaignLogCtxRef = useRef({ campaignId: null, userId: null, isGM: false, actorName: 'Domador' });
 
   const showToast = useCallback((msg, type = 'info') => {
     setToast({ msg, type });
@@ -1008,20 +1009,33 @@ export default function App() {
     const fullEntry = { id: `${Date.now()}-${Math.floor(Math.random() * 9999)}`, time, createdAt: Date.now(), ...entry };
     setCombatLog((prev) => [fullEntry, ...prev].slice(0, 60));
 
-    // Envia rolagens para o Log Compartilhado da Mesa quando estiver em uma aventura
+    // Envia rolagens e mensagens de chat para o Log Compartilhado da Mesa quando estiver em uma aventura
     const ctx = campaignLogCtxRef.current;
     if (ctx.campaignId && ctx.userId && db && entry.type !== 'info') {
       const rollDoc = {
         ...fullEntry,
         userId: ctx.userId,
-        actorName: ctx.actorName
+        actorName: ctx.actorName,
+        isGM: Boolean(ctx.isGM)
       };
       setDoc(
         doc(db, 'artifacts', appId, 'campaigns', ctx.campaignId, 'rolls', fullEntry.id),
         sanitizeForFirestore(rollDoc)
-      ).catch((err) => console.warn('Erro ao enviar rolagem para a mesa:', err));
+      ).catch((err) => console.warn('Erro ao enviar evento para a mesa:', err));
     }
   }, []);
+
+  const handleSendChatMessage = useCallback((text) => {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const ctx = campaignLogCtxRef.current;
+    addLog({
+      type: 'chat',
+      title: ctx.actorName,
+      detail: clean,
+      isGM: Boolean(ctx.isGM)
+    });
+  }, [addLog]);
 
   // ============================================================================
   // SINCRONIZAÇÃO AO VIVO COM AS PLANILHAS DO GOOGLE SHEETS
@@ -1248,16 +1262,27 @@ export default function App() {
     [isViewingCampaignSheet, activeCampaignSheet, sheets, activeSheetId]
   );
 
-  // Mantém referência atualizada para o log compartilhado da mesa
+  // Nome do remetente no feed/chat da mesa (Domador da mesa ou Mestre)
+  const playerCampaignSheet = useMemo(
+    () => (!isGM ? (activeCampaignSheet || campaignSheets[0] || null) : null),
+    [isGM, activeCampaignSheet, campaignSheets]
+  );
+
+  const isSpeakingAsGM = Boolean(isGM && (!isViewingCampaignSheet || isReadOnly));
+
+  const currentActorName = isSpeakingAsGM
+    ? `Mestre (${user?.displayName || 'GM'})`
+    : (playerCampaignSheet?.tamer?.name || currentSheet?.tamer?.name || user?.displayName || 'Domador');
+
+  // Mantém referência atualizada para o log/chat compartilhado da mesa
   useEffect(() => {
     campaignLogCtxRef.current = {
       campaignId: activeCampaign?.id || null,
       userId: user?.uid || null,
-      actorName: isGM && (!isViewingCampaignSheet || isReadOnly)
-        ? `Mestre (${user?.displayName || 'GM'})`
-        : (currentSheet?.tamer?.name || user?.displayName || 'Domador')
+      isGM: isSpeakingAsGM,
+      actorName: currentActorName
     };
-  }, [activeCampaign, user, isGM, isViewingCampaignSheet, isReadOnly, currentSheet]);
+  }, [activeCampaign, user, isSpeakingAsGM, currentActorName]);
 
   const updateSheet = useCallback((updater) => {
     if (isReadOnly) {
@@ -3165,6 +3190,9 @@ export default function App() {
             combatLog={activeCampaign ? campaignRolls : combatLog}
             clearLog={() => { if (!activeCampaign) setCombatLog([]); else showToast('O log da mesa é compartilhado em tempo real.', 'info'); }}
             isCampaignLog={Boolean(activeCampaign)}
+            onSendChat={handleSendChatMessage}
+            currentUserId={user?.uid}
+            senderName={currentActorName}
           />
         </aside>
       </div>
@@ -3184,6 +3212,9 @@ export default function App() {
               combatLog={activeCampaign ? campaignRolls : combatLog}
               clearLog={() => { if (!activeCampaign) setCombatLog([]); else showToast('O log da mesa é compartilhado em tempo real.', 'info'); }}
               isCampaignLog={Boolean(activeCampaign)}
+              onSendChat={handleSendChatMessage}
+              currentUserId={user?.uid}
+              senderName={currentActorName}
             />
           </div>
         </div>
@@ -3532,13 +3563,25 @@ export default function App() {
 // ============================================================================
 // SUBCOMPONENTE: ROLADOR DE DADOS & LOG DE COMBATE
 // ============================================================================
-function RollerPanel({ rollMode, setRollMode, rollQuickDie, combatLog, clearLog, isCampaignLog = false }) {
+function RollerPanel({
+  rollMode, setRollMode, rollQuickDie, combatLog, clearLog,
+  isCampaignLog = false, onSendChat, currentUserId, senderName
+}) {
+  const [chatInput, setChatInput] = useState('');
+
+  const submitChat = (e) => {
+    e.preventDefault();
+    if (!chatInput.trim() || !onSendChat) return;
+    onSendChat(chatInput);
+    setChatInput('');
+  };
+
   return (
     <div className="flex flex-col h-full space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2">
           <Dices className="w-4 h-4 text-orange-400" />
-          <span>{isCampaignLog ? 'Rolador da Mesa' : 'Rolador Digital'}</span>
+          <span>{isCampaignLog ? 'Rolador & Chat' : 'Rolador Digital'}</span>
         </h2>
         {isCampaignLog ? (
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200">
@@ -3567,37 +3610,96 @@ function RollerPanel({ rollMode, setRollMode, rollQuickDie, combatLog, clearLog,
           </button>
         ))}
       </div>
+      {isCampaignLog && (
+        <form onSubmit={submitChat} className="space-y-1">
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              maxLength={400}
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder={`Falar como ${senderName || 'Domador'}...`}
+              className="flex-1 min-w-0 bg-slate-950 border border-purple-500/40 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!chatInput.trim()}
+              title="Enviar mensagem (Enter)"
+              className="p-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white transition shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </form>
+      )}
       <div className="flex-1 overflow-y-auto space-y-2 pr-1">
         {combatLog.length === 0 && isCampaignLog && (
           <div className="text-center text-xs text-slate-500 py-8 px-3">
-            Nenhuma rolagem nesta mesa ainda. Todas as rolagens do Mestre e jogadores aparecerão aqui ao vivo!
+            Nenhuma rolagem ou mensagem nesta mesa ainda. Tudo o que o Mestre e os jogadores rolarem ou enviarem aparecerá aqui ao vivo!
           </div>
         )}
-        {combatLog.map((item) => (
-          <div key={item.id} className={`p-2.5 rounded-xl border text-xs ${
-            item.type === 'crit' ? 'bg-cyan-950/60 border-cyan-400' :
-            item.type === 'fail' ? 'bg-rose-950/60 border-rose-500' :
-            item.type === 'evo' ? 'bg-orange-950/50 border-orange-400' :
-            item.type === 'damage' ? 'bg-amber-950/40 border-amber-500/40' :
-            'bg-slate-950/80 border-slate-800'
-          }`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-white truncate">{item.title}</span>
-              <span className="text-[10px] text-slate-500 shrink-0">{item.time}</span>
-            </div>
-            {item.actorName && (
-              <div className="text-[10px] font-semibold text-purple-300 mt-0.5">{item.actorName}</div>
-            )}
-            {item.total !== undefined && (
-              <div className="flex items-center gap-2 mt-1">
-                <span className="text-xl font-black text-cyan-300">{item.total}</span>
-                {item.type === 'crit' && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-cyan-500 text-slate-950">CRÍTICO!</span>}
-                {item.type === 'fail' && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-500 text-white">FALHA!</span>}
+        {combatLog.map((item) => {
+          if (item.type === 'chat') {
+            const isMine = Boolean(currentUserId && item.userId === currentUserId);
+            const isGmMsg = Boolean(item.isGM);
+            return (
+              <div
+                key={item.id}
+                className={`p-2.5 rounded-xl border text-xs ${
+                  isGmMsg
+                    ? 'bg-amber-950/35 border-amber-500/40'
+                    : isMine
+                      ? 'bg-cyan-950/35 border-cyan-500/35'
+                      : 'bg-purple-950/30 border-purple-500/30'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <MessageSquare className={`w-3 h-3 shrink-0 ${isGmMsg ? 'text-amber-400' : isMine ? 'text-cyan-400' : 'text-purple-400'}`} />
+                    <span className={`font-bold truncate ${isGmMsg ? 'text-amber-300' : isMine ? 'text-cyan-200' : 'text-purple-200'}`}>
+                      {item.actorName || item.title}
+                    </span>
+                    {isGmMsg && (
+                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+                        MESTRE
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-slate-500 shrink-0">{item.time}</span>
+                </div>
+                <p className="text-xs text-slate-200 mt-1 whitespace-pre-wrap break-words leading-relaxed">
+                  {item.detail}
+                </p>
               </div>
-            )}
-            <p className="text-[11px] text-slate-400 mt-1">{item.detail}</p>
-          </div>
-        ))}
+            );
+          }
+
+          return (
+            <div key={item.id} className={`p-2.5 rounded-xl border text-xs ${
+              item.type === 'crit' ? 'bg-cyan-950/60 border-cyan-400' :
+              item.type === 'fail' ? 'bg-rose-950/60 border-rose-500' :
+              item.type === 'evo' ? 'bg-orange-950/50 border-orange-400' :
+              item.type === 'damage' ? 'bg-amber-950/40 border-amber-500/40' :
+              'bg-slate-950/80 border-slate-800'
+            }`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-white truncate">{item.title}</span>
+                <span className="text-[10px] text-slate-500 shrink-0">{item.time}</span>
+              </div>
+              {item.actorName && (
+                <div className="text-[10px] font-semibold text-purple-300 mt-0.5">{item.actorName}</div>
+              )}
+              {item.total !== undefined && (
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="text-xl font-black text-cyan-300">{item.total}</span>
+                  {item.type === 'crit' && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-cyan-500 text-slate-950">CRÍTICO!</span>}
+                  {item.type === 'fail' && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-500 text-white">FALHA!</span>}
+                </div>
+              )}
+              <p className="text-[11px] text-slate-400 mt-1">{item.detail}</p>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
