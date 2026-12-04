@@ -6,7 +6,7 @@ import {
   AlertTriangle, User, Cpu, RotateCcw, X, FolderOpen, Coins,
   Activity, ShieldAlert, Lock, Search, Camera, Database, ShoppingBag,
   Dna, Skull, CheckCircle2, Image as ImageIcon, Link as LinkIcon,
-  LogIn, LogOut, Mail, KeyRound
+  LogIn, LogOut, Mail, KeyRound, Users, Crown, Eye, ArrowLeft
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -22,7 +22,8 @@ import {
   onAuthStateChanged
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot
+  getFirestore, collection, doc, setDoc, getDoc, updateDoc, deleteDoc,
+  onSnapshot, query, where, arrayUnion, arrayRemove
 } from 'firebase/firestore';
 
 // ============================================================================
@@ -57,6 +58,16 @@ try {
 
 // Remove campos undefined para evitar rejeição no Firestore
 const sanitizeForFirestore = (obj) => JSON.parse(JSON.stringify(obj));
+
+// Gera código curto e legível para convite de Mesa (ex.: DIGI-7K9P2A)
+const generateInviteCode = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = 'DIGI-';
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+};
 
 // Mensagens amigáveis para códigos de erro do Firebase Auth
 const translateAuthError = (code) => {
@@ -920,6 +931,15 @@ export default function App() {
   });
   const [activeSheetId, setActiveSheetId] = useState(null);
 
+  // Mesas / Aventuras (Mestre e Jogadores)
+  const [campaigns, setCampaigns] = useState([]);
+  const [activeCampaignId, setActiveCampaignId] = useState(null);
+  const [campaignView, setCampaignView] = useState('dashboard'); // 'dashboard' | 'sheet'
+  const [campaignSheets, setCampaignSheets] = useState([]);
+  const [activeCampaignSheetId, setActiveCampaignSheetId] = useState(null);
+  const [campaignRolls, setCampaignRolls] = useState([]);
+  const [campaignsModalOpen, setCampaignsModalOpen] = useState(false);
+
   // Catálogos Ao Vivo (9 abas)
   const [catalogs, setCatalogs] = useState({
     digimons: { items: FALLBACK_DIGIMONS, live: false },
@@ -976,6 +996,7 @@ export default function App() {
   const tamerPhotoRef = useRef(null);
   const manualCsvRef = useRef(null);
   const saveTimeoutRef = useRef(null);
+  const campaignLogCtxRef = useRef({ campaignId: null, userId: null, actorName: 'Domador' });
 
   const showToast = useCallback((msg, type = 'info') => {
     setToast({ msg, type });
@@ -984,7 +1005,22 @@ export default function App() {
 
   const addLog = useCallback((entry) => {
     const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    setCombatLog((prev) => [{ id: Date.now() + Math.random(), time, ...entry }, ...prev].slice(0, 60));
+    const fullEntry = { id: `${Date.now()}-${Math.floor(Math.random() * 9999)}`, time, createdAt: Date.now(), ...entry };
+    setCombatLog((prev) => [fullEntry, ...prev].slice(0, 60));
+
+    // Envia rolagens para o Log Compartilhado da Mesa quando estiver em uma aventura
+    const ctx = campaignLogCtxRef.current;
+    if (ctx.campaignId && ctx.userId && db && entry.type !== 'info') {
+      const rollDoc = {
+        ...fullEntry,
+        userId: ctx.userId,
+        actorName: ctx.actorName
+      };
+      setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', ctx.campaignId, 'rolls', fullEntry.id),
+        sanitizeForFirestore(rollDoc)
+      ).catch((err) => console.warn('Erro ao enviar rolagem para a mesa:', err));
+    }
   }, []);
 
   // ============================================================================
@@ -1100,6 +1136,87 @@ export default function App() {
     return () => unsub();
   }, [user, showToast]);
 
+  // Escuta todas as Mesas em que o usuário participa (como Mestre ou Jogador)
+  useEffect(() => {
+    if (!user || !db) {
+      setCampaigns([]);
+      setActiveCampaignId(null);
+      return;
+    }
+    const q = query(
+      collection(db, 'artifacts', appId, 'campaigns'),
+      where('memberIds', 'array-contains', user.uid)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const list = [];
+        snapshot.forEach((d) => list.push({ ...d.data(), id: d.id }));
+        list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        setCampaigns(list);
+        setActiveCampaignId((prev) => (prev && list.some((c) => c.id === prev) ? prev : null));
+      },
+      (err) => {
+        console.error('Erro ao carregar mesas:', err);
+      }
+    );
+    return () => unsub();
+  }, [user]);
+
+  const activeCampaign = useMemo(
+    () => campaigns.find((c) => c.id === activeCampaignId) || null,
+    [campaigns, activeCampaignId]
+  );
+
+  const isGM = Boolean(activeCampaign && user && activeCampaign.gmId === user.uid);
+
+  // Escuta fichas e rolagens da Mesa ativa em tempo real
+  useEffect(() => {
+    if (!activeCampaign || !user || !db) {
+      setCampaignSheets([]);
+      setCampaignRolls([]);
+      return;
+    }
+
+    // Mestre lê todas as fichas da mesa; Jogador lê apenas as próprias (Opção B)
+    const sheetsCol = collection(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'sheets');
+    const sheetsQuery = isGM ? sheetsCol : query(sheetsCol, where('ownerId', '==', user.uid));
+
+    const unsubSheets = onSnapshot(
+      sheetsQuery,
+      (snapshot) => {
+        const list = [];
+        snapshot.forEach((d) => list.push({ ...d.data(), id: d.id }));
+        list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        setCampaignSheets(list);
+        setActiveCampaignSheetId((prev) => (prev && list.some((s) => s.id === prev) ? prev : null));
+      },
+      (err) => {
+        console.error('Erro ao carregar fichas da mesa:', err);
+        if (err?.code === 'permission-denied') {
+          showToast('Atualize as Regras do Firestore no Firebase para liberar as Mesas.', 'error');
+        }
+      }
+    );
+
+    const rollsCol = collection(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls');
+    const unsubRolls = onSnapshot(
+      rollsCol,
+      (snapshot) => {
+        const list = [];
+        snapshot.forEach((d) => list.push({ ...d.data(), id: d.id }));
+        list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setCampaignRolls(list.slice(0, 60));
+      },
+      (err) => console.warn('Erro ao carregar log da mesa:', err)
+    );
+
+    return () => {
+      unsubSheets();
+      unsubRolls();
+    };
+  }, [activeCampaign, isGM, user, showToast]);
+
   // Persistência local automática quando estiver em Modo Local (sem login)
   useEffect(() => {
     if (user) return;
@@ -1114,12 +1231,72 @@ export default function App() {
     if (!activeSheetId && sheets.length > 0) setActiveSheetId(sheets[0].id);
   }, [sheets, activeSheetId]);
 
-  const currentSheet = useMemo(
-    () => sheets.find((s) => s.id === activeSheetId) || sheets[0],
-    [sheets, activeSheetId]
+  const activeCampaignSheet = useMemo(
+    () => campaignSheets.find((s) => s.id === activeCampaignSheetId) || null,
+    [campaignSheets, activeCampaignSheetId]
   );
 
+  const isViewingCampaignSheet = Boolean(activeCampaign && campaignView === 'sheet' && activeCampaignSheet);
+
+  // Opção B: Mestre apenas visualiza fichas de outros jogadores (somente o dono pode editar)
+  const isReadOnly = Boolean(
+    isViewingCampaignSheet && user && activeCampaignSheet?.ownerId !== user.uid
+  );
+
+  const currentSheet = useMemo(
+    () => (isViewingCampaignSheet ? activeCampaignSheet : (sheets.find((s) => s.id === activeSheetId) || sheets[0])),
+    [isViewingCampaignSheet, activeCampaignSheet, sheets, activeSheetId]
+  );
+
+  // Mantém referência atualizada para o log compartilhado da mesa
+  useEffect(() => {
+    campaignLogCtxRef.current = {
+      campaignId: activeCampaign?.id || null,
+      userId: user?.uid || null,
+      actorName: isGM && (!isViewingCampaignSheet || isReadOnly)
+        ? `Mestre (${user?.displayName || 'GM'})`
+        : (currentSheet?.tamer?.name || user?.displayName || 'Domador')
+    };
+  }, [activeCampaign, user, isGM, isViewingCampaignSheet, isReadOnly, currentSheet]);
+
   const updateSheet = useCallback((updater) => {
+    if (isReadOnly) {
+      showToast('Modo Visualização do Mestre: apenas o dono pode editar esta ficha.', 'info');
+      return;
+    }
+
+    if (isViewingCampaignSheet && activeCampaign && user && db) {
+      setCampaignSheets((prev) => {
+        const idx = prev.findIndex((s) => s.id === activeCampaignSheetId);
+        if (idx === -1) return prev;
+        const nextSheet = {
+          ...(typeof updater === 'function' ? updater(prev[idx]) : updater),
+          ownerId: prev[idx].ownerId || user.uid,
+          ownerName: prev[idx].ownerName || user.displayName || user.email?.split('@')[0] || 'Jogador',
+          campaignId: activeCampaign.id,
+          updatedAt: Date.now()
+        };
+        const nextList = [...prev];
+        nextList[idx] = nextSheet;
+
+        setSyncStatus('saving');
+        if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = setTimeout(() => {
+          setDoc(
+            doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'sheets', nextSheet.id),
+            sanitizeForFirestore(nextSheet)
+          )
+            .then(() => setSyncStatus('saved'))
+            .catch((err) => {
+              console.error('Erro ao salvar ficha na mesa:', err);
+              setSyncStatus('error');
+            });
+        }, 700);
+        return nextList;
+      });
+      return;
+    }
+
     setSheets((prev) => {
       const idx = prev.findIndex((s) => s.id === (activeSheetId || prev[0]?.id));
       if (idx === -1) return prev;
@@ -1147,7 +1324,7 @@ export default function App() {
       }
       return nextList;
     });
-  }, [activeSheetId, user]);
+  }, [activeSheetId, activeCampaignSheetId, activeCampaign, isViewingCampaignSheet, isReadOnly, user, showToast]);
 
   const addNewSheet = useCallback((newSheet) => {
     setSheets((prev) => [newSheet, ...prev]);
@@ -1163,11 +1340,177 @@ export default function App() {
     }
   }, [user]);
 
+  // ============================================================================
+  // AÇÕES DAS MESAS / AVENTURAS (MESTRE & JOGADORES)
+  // ============================================================================
+  const handleCreateCampaign = useCallback(async (name, description = '') => {
+    if (!user || !db) {
+      showToast('Faça login na sua conta para criar uma Mesa.', 'error');
+      return false;
+    }
+    const cleanName = String(name || '').trim();
+    if (!cleanName) {
+      showToast('Digite um nome para a aventura.', 'error');
+      return false;
+    }
+    try {
+      const inviteCode = generateInviteCode();
+      const now = Date.now();
+      const campaignObj = {
+        id: inviteCode,
+        inviteCode,
+        name: cleanName,
+        description: String(description || '').trim(),
+        gmId: user.uid,
+        gmName: user.displayName || user.email?.split('@')[0] || 'Mestre',
+        memberIds: [user.uid],
+        createdAt: now,
+        updatedAt: now
+      };
+      await setDoc(doc(db, 'artifacts', appId, 'campaigns', inviteCode), sanitizeForFirestore(campaignObj));
+      setActiveCampaignId(inviteCode);
+      setCampaignView('dashboard');
+      setCampaignsModalOpen(false);
+      showToast(`Mesa "${cleanName}" criada! Código: ${inviteCode}`, 'success');
+      return true;
+    } catch (err) {
+      console.error('Erro ao criar mesa:', err);
+      showToast('Erro ao criar mesa. Confirme se publicou as novas Regras no Firestore.', 'error');
+      return false;
+    }
+  }, [user, showToast]);
+
+  const handleJoinCampaign = useCallback(async (rawCode) => {
+    if (!user || !db) {
+      showToast('Faça login na sua conta para entrar em uma Mesa.', 'error');
+      return false;
+    }
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) {
+      showToast('Digite o código de convite da mesa.', 'error');
+      return false;
+    }
+    try {
+      const campRef = doc(db, 'artifacts', appId, 'campaigns', code);
+      const snap = await getDoc(campRef);
+      if (!snap.exists()) {
+        showToast('Mesa não encontrada. Confira o código de convite com o Mestre.', 'error');
+        return false;
+      }
+      await updateDoc(campRef, {
+        memberIds: arrayUnion(user.uid),
+        updatedAt: Date.now()
+      });
+      setActiveCampaignId(code);
+      setCampaignView('dashboard');
+      setCampaignsModalOpen(false);
+      showToast(`Você entrou na mesa "${snap.data().name}"!`, 'success');
+      return true;
+    } catch (err) {
+      console.error('Erro ao entrar na mesa:', err);
+      showToast('Não foi possível entrar na mesa. Verifique as Regras do Firestore.', 'error');
+      return false;
+    }
+  }, [user, showToast]);
+
+  const handleCreateCampaignSheet = useCallback(async (sourceSheet = null) => {
+    if (!activeCampaign || !user || !db) return;
+    try {
+      const base = sourceSheet
+        ? JSON.parse(JSON.stringify(sourceSheet))
+        : createBlankSheet(user.displayName || 'Novo Domador');
+      const newId = `csheet-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const payload = {
+        ...base,
+        id: newId,
+        ownerId: user.uid,
+        ownerName: user.displayName || user.email?.split('@')[0] || 'Jogador',
+        campaignId: activeCampaign.id,
+        updatedAt: Date.now()
+      };
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'sheets', newId),
+        sanitizeForFirestore(payload)
+      );
+      setActiveCampaignSheetId(newId);
+      setCampaignView('sheet');
+      setActiveTab('tamer');
+      showToast(sourceSheet ? `"${base.tamer.name}" importada para a mesa!` : 'Nova ficha criada na mesa!', 'success');
+    } catch (err) {
+      console.error('Erro ao criar ficha na mesa:', err);
+      showToast('Erro ao salvar ficha na mesa.', 'error');
+    }
+  }, [activeCampaign, user, showToast]);
+
+  const handleDeleteCampaignSheet = useCallback((sheet) => {
+    if (!activeCampaign || !user || !db) return;
+    if (sheet.ownerId !== user.uid) {
+      showToast('Apenas o dono da ficha pode excluí-la.', 'error');
+      return;
+    }
+    setConfirmModal({
+      title: 'Excluir Ficha da Mesa',
+      message: `Excluir "${sheet.tamer?.name}" desta aventura permanentemente?`,
+      onConfirm: async () => {
+        try {
+          await deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'sheets', sheet.id));
+          if (activeCampaignSheetId === sheet.id) {
+            setActiveCampaignSheetId(null);
+            setCampaignView('dashboard');
+          }
+          showToast('Ficha removida da mesa.', 'info');
+        } catch {
+          showToast('Erro ao excluir ficha da mesa.', 'error');
+        } finally {
+          setConfirmModal(null);
+        }
+      }
+    });
+  }, [activeCampaign, activeCampaignSheetId, user, showToast]);
+
+  const handleLeaveOrDeleteCampaign = useCallback((camp) => {
+    if (!user || !db) return;
+    const ownerIsMe = camp.gmId === user.uid;
+    setConfirmModal({
+      title: ownerIsMe ? 'Excluir Mesa' : 'Sair da Mesa',
+      message: ownerIsMe
+        ? `Tem certeza que deseja excluir a mesa "${camp.name}"?`
+        : `Deseja sair da mesa "${camp.name}"? Você poderá entrar de novo depois usando o código.`,
+      onConfirm: async () => {
+        try {
+          const ref = doc(db, 'artifacts', appId, 'campaigns', camp.id);
+          if (ownerIsMe) {
+            await deleteDoc(ref);
+          } else {
+            await updateDoc(ref, { memberIds: arrayRemove(user.uid), updatedAt: Date.now() });
+          }
+          if (activeCampaignId === camp.id) {
+            setActiveCampaignId(null);
+            setCampaignView('dashboard');
+          }
+          showToast(ownerIsMe ? 'Mesa excluída.' : 'Você saiu da mesa.', 'info');
+        } catch {
+          showToast('Não foi possível concluir a ação.', 'error');
+        } finally {
+          setConfirmModal(null);
+        }
+      }
+    });
+  }, [activeCampaignId, user, showToast]);
+
+  const handleCopyInviteCode = useCallback((code) => {
+    navigator.clipboard?.writeText(code)
+      .then(() => showToast(`Código ${code} copiado! Envie para os jogadores.`, 'success'))
+      .catch(() => showToast(`Código da mesa: ${code}`, 'info'));
+  }, [showToast]);
+
   const handleLogout = useCallback(async () => {
     if (!auth) return;
     try {
       await signOut(auth);
       setAccountModalOpen(false);
+      setActiveCampaignId(null);
+      setCampaignView('dashboard');
       setGuestMode(false);
       showToast('Você saiu da sua conta.', 'info');
     } catch {
@@ -1655,10 +1998,23 @@ export default function App() {
               <span className="bg-cyan-500/20 px-1.5 rounded text-[10px]">{sheets.length}</span>
             </button>
 
-            <button onClick={handleShortRest} title="Descanso Curto" className="p-1.5 sm:px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-1">
+            <button
+              onClick={() => setCampaignsModalOpen(true)}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition ${
+                activeCampaign
+                  ? 'bg-purple-600/30 border-purple-400 text-purple-200 shadow shadow-purple-500/20'
+                  : 'bg-slate-900 hover:bg-slate-800 border-purple-500/30 text-purple-300'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{activeCampaign ? activeCampaign.name : 'Mesas'}</span>
+              {!activeCampaign && <span className="bg-purple-500/20 px-1.5 rounded text-[10px]">{campaigns.length}</span>}
+            </button>
+
+            <button onClick={handleShortRest} disabled={isReadOnly} title="Descanso Curto" className="p-1.5 sm:px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-1">
               <Sun className="w-3.5 h-3.5" /><span className="hidden md:inline">Curto</span>
             </button>
-            <button onClick={handleLongRest} title="Descanso Longo" className="p-1.5 sm:px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-indigo-500/30 text-indigo-300 text-xs flex items-center gap-1">
+            <button onClick={handleLongRest} disabled={isReadOnly} title="Descanso Longo" className="p-1.5 sm:px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-indigo-500/30 text-indigo-300 text-xs flex items-center gap-1">
               <Moon className="w-3.5 h-3.5" /><span className="hidden md:inline">Longo</span>
             </button>
 
@@ -1706,32 +2062,97 @@ export default function App() {
       {/* CORPO PRINCIPAL */}
       <div className="flex-1 max-w-[1600px] w-full mx-auto flex gap-5 px-3 sm:px-6 py-4">
         <main className="flex-1 min-w-0 space-y-4">
-          {/* ABAS */}
-          <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
-            {[
-              { id: 'tamer', label: 'Domador', icon: User },
-              { id: 'digimon', label: 'Digimon Parceiro', icon: Flame },
-              { id: 'inventory', label: 'Inventário & Loja', icon: Backpack },
-              { id: 'lore', label: 'Personagem & Sessões', icon: BookOpen }
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
+          {/* BARRA DE CONTEXTO DA MESA ATIVA */}
+          {activeCampaign && (
+            <div className={`rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
+              isReadOnly
+                ? 'bg-amber-950/40 border-amber-500/50'
+                : 'bg-purple-950/35 border-purple-500/40'
+            }`}>
+              <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                <span className={`px-2 py-0.5 rounded-lg font-extrabold flex items-center gap-1 ${
+                  isGM ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-purple-500/20 text-purple-200 border border-purple-500/40'
+                }`}>
+                  {isGM ? <><Crown className="w-3.5 h-3.5" /> MESTRE</> : <><Users className="w-3.5 h-3.5" /> JOGADOR</>}
+                </span>
+                <span className="font-bold text-white">{activeCampaign.name}</span>
+                {isReadOnly && (
+                  <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-200 font-bold flex items-center gap-1">
+                    <Eye className="w-3.5 h-3.5" /> Visualizando ficha de {activeCampaignSheet?.ownerName || 'Jogador'} (Somente Leitura)
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {campaignView === 'sheet' && (
+                  <button
+                    onClick={() => setCampaignView('dashboard')}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-purple-500/40 text-purple-200 text-xs font-bold flex items-center gap-1"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Painel da Mesa
+                  </button>
+                )}
                 <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                    active
-                      ? 'bg-gradient-to-r from-cyan-500/20 to-orange-500/20 text-cyan-300 border border-cyan-400/40'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                  }`}
+                  onClick={() => handleCopyInviteCode(activeCampaign.inviteCode)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs font-mono font-bold flex items-center gap-1"
+                  title="Copiar código de convite"
                 >
-                  <Icon className={`w-4 h-4 ${active ? 'text-orange-400' : ''}`} />
-                  <span className="truncate">{tab.label}</span>
+                  <Copy className="w-3 h-3" /> {activeCampaign.inviteCode}
                 </button>
-              );
-            })}
-          </nav>
+                <button
+                  onClick={() => { setActiveCampaignId(null); setCampaignView('dashboard'); }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold"
+                >
+                  Sair da Mesa
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* PAINEL DA MESA (QUANDO DENTRO DE UMA AVENTURA E NA VISÃO DASHBOARD) */}
+          {activeCampaign && campaignView === 'dashboard' ? (
+            <CampaignDashboard
+              campaign={activeCampaign}
+              isGM={isGM}
+              campaignSheets={campaignSheets}
+              personalSheets={sheets}
+              onCopyCode={handleCopyInviteCode}
+              onOpenSheet={(sheet) => {
+                setActiveCampaignSheetId(sheet.id);
+                setCampaignView('sheet');
+                setActiveTab('tamer');
+              }}
+              onCreateBlank={() => handleCreateCampaignSheet(null)}
+              onImportPersonal={(sh) => handleCreateCampaignSheet(sh)}
+              onDeleteSheet={handleDeleteCampaignSheet}
+            />
+          ) : (
+            <>
+              {/* ABAS */}
+              <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
+                {[
+                  { id: 'tamer', label: 'Domador', icon: User },
+                  { id: 'digimon', label: 'Digimon Parceiro', icon: Flame },
+                  { id: 'inventory', label: 'Inventário & Loja', icon: Backpack },
+                  { id: 'lore', label: 'Personagem & Sessões', icon: BookOpen }
+                ].map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                        active
+                          ? 'bg-gradient-to-r from-cyan-500/20 to-orange-500/20 text-cyan-300 border border-cyan-400/40'
+                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 ${active ? 'text-orange-400' : ''}`} />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
 
           {/* ============================================================== */}
           {/* ABA 1: DOMADOR                                                 */}
@@ -2731,11 +3152,20 @@ export default function App() {
               </section>
             </div>
           )}
+            </>
+          )}
         </main>
 
         {/* PAINEL LATERAL: ROLADOR & LOG */}
         <aside className="hidden lg:flex flex-col w-80 xl:w-96 shrink-0 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 h-[calc(100vh-5.5rem)] sticky top-20">
-          <RollerPanel rollMode={rollMode} setRollMode={setRollMode} rollQuickDie={(d) => { const r = rollDie(d); addLog({ type: 'roll', title: `1d${d}`, total: r, detail: `Resultado: [${r}]` }); }} combatLog={combatLog} clearLog={() => setCombatLog([])} />
+          <RollerPanel
+            rollMode={rollMode}
+            setRollMode={setRollMode}
+            rollQuickDie={(d) => { const r = rollDie(d); addLog({ type: 'roll', title: `1d${d}`, total: r, detail: `Resultado: [${r}]` }); }}
+            combatLog={activeCampaign ? campaignRolls : combatLog}
+            clearLog={() => { if (!activeCampaign) setCombatLog([]); else showToast('O log da mesa é compartilhado em tempo real.', 'info'); }}
+            isCampaignLog={Boolean(activeCampaign)}
+          />
         </aside>
       </div>
 
@@ -2747,7 +3177,14 @@ export default function App() {
               <span className="text-sm font-bold text-cyan-400">Rolador & Log</span>
               <button onClick={() => setMobileRollerOpen(false)} className="p-1.5 rounded-lg bg-slate-800"><X className="w-4 h-4" /></button>
             </div>
-            <RollerPanel rollMode={rollMode} setRollMode={setRollMode} rollQuickDie={(d) => { const r = rollDie(d); addLog({ type: 'roll', title: `1d${d}`, total: r, detail: `Resultado: [${r}]` }); }} combatLog={combatLog} clearLog={() => setCombatLog([])} />
+            <RollerPanel
+              rollMode={rollMode}
+              setRollMode={setRollMode}
+              rollQuickDie={(d) => { const r = rollDie(d); addLog({ type: 'roll', title: `1d${d}`, total: r, detail: `Resultado: [${r}]` }); }}
+              combatLog={activeCampaign ? campaignRolls : combatLog}
+              clearLog={() => { if (!activeCampaign) setCombatLog([]); else showToast('O log da mesa é compartilhado em tempo real.', 'info'); }}
+              isCampaignLog={Boolean(activeCampaign)}
+            />
           </div>
         </div>
       )}
@@ -2982,6 +3419,26 @@ export default function App() {
         </div>
       )}
 
+      {/* MODAL: CENTRAL DE MESAS & AVENTURAS */}
+      {campaignsModalOpen && (
+        <CampaignsModal
+          user={user}
+          campaigns={campaigns}
+          activeCampaignId={activeCampaignId}
+          onClose={() => setCampaignsModalOpen(false)}
+          onOpenLogin={() => { setCampaignsModalOpen(false); setAuthModalOpen(true); }}
+          onCreateCampaign={handleCreateCampaign}
+          onJoinCampaign={handleJoinCampaign}
+          onOpenCampaign={(campId) => {
+            setActiveCampaignId(campId);
+            setCampaignView('dashboard');
+            setCampaignsModalOpen(false);
+          }}
+          onCopyCode={handleCopyInviteCode}
+          onLeaveOrDelete={handleLeaveOrDeleteCampaign}
+        />
+      )}
+
       {/* MODAL DE LOGIN (QUANDO ACESSADO PELO MODO LOCAL) */}
       {authModalOpen && !user && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -3075,14 +3532,21 @@ export default function App() {
 // ============================================================================
 // SUBCOMPONENTE: ROLADOR DE DADOS & LOG DE COMBATE
 // ============================================================================
-function RollerPanel({ rollMode, setRollMode, rollQuickDie, combatLog, clearLog }) {
+function RollerPanel({ rollMode, setRollMode, rollQuickDie, combatLog, clearLog, isCampaignLog = false }) {
   return (
     <div className="flex flex-col h-full space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2">
-          <Dices className="w-4 h-4 text-orange-400" /> Rolador Digital
+          <Dices className="w-4 h-4 text-orange-400" />
+          <span>{isCampaignLog ? 'Rolador da Mesa' : 'Rolador Digital'}</span>
         </h2>
-        <button onClick={clearLog} className="text-[11px] text-slate-400 hover:text-rose-400">Limpar</button>
+        {isCampaignLog ? (
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200">
+            Ao Vivo
+          </span>
+        ) : (
+          <button onClick={clearLog} className="text-[11px] text-slate-400 hover:text-rose-400">Limpar</button>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         {[
@@ -3104,6 +3568,11 @@ function RollerPanel({ rollMode, setRollMode, rollQuickDie, combatLog, clearLog 
         ))}
       </div>
       <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+        {combatLog.length === 0 && isCampaignLog && (
+          <div className="text-center text-xs text-slate-500 py-8 px-3">
+            Nenhuma rolagem nesta mesa ainda. Todas as rolagens do Mestre e jogadores aparecerão aqui ao vivo!
+          </div>
+        )}
         {combatLog.map((item) => (
           <div key={item.id} className={`p-2.5 rounded-xl border text-xs ${
             item.type === 'crit' ? 'bg-cyan-950/60 border-cyan-400' :
@@ -3114,8 +3583,11 @@ function RollerPanel({ rollMode, setRollMode, rollQuickDie, combatLog, clearLog 
           }`}>
             <div className="flex items-center justify-between gap-2">
               <span className="font-bold text-white truncate">{item.title}</span>
-              <span className="text-[10px] text-slate-500">{item.time}</span>
+              <span className="text-[10px] text-slate-500 shrink-0">{item.time}</span>
             </div>
+            {item.actorName && (
+              <div className="text-[10px] font-semibold text-purple-300 mt-0.5">{item.actorName}</div>
+            )}
             {item.total !== undefined && (
               <div className="flex items-center gap-2 mt-1">
                 <span className="text-xl font-black text-cyan-300">{item.total}</span>
@@ -3535,6 +4007,405 @@ function AuthScreen({ isModal = false, onContinueLocal, onAuthSuccess }) {
       <div className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl" />
       <div className="pointer-events-none absolute -bottom-32 -right-32 w-96 h-96 bg-orange-500/10 rounded-full blur-3xl" />
       <div className="relative z-10 w-full flex justify-center">{card}</div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: MODAL DE MESAS & AVENTURAS (CRIAR / ENTRAR / LISTAR)
+// ============================================================================
+function CampaignsModal({
+  user, campaigns, activeCampaignId, onClose, onOpenLogin,
+  onCreateCampaign, onJoinCampaign, onOpenCampaign, onCopyCode, onLeaveOrDelete
+}) {
+  const [newName, setNewName] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [joinCode, setJoinCode] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const gmCampaigns = campaigns.filter((c) => user && c.gmId === user.uid);
+  const playerCampaigns = campaigns.filter((c) => user && c.gmId !== user.uid);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-slate-900 border border-purple-500/40 rounded-2xl max-w-2xl w-full p-5 space-y-4 shadow-2xl max-h-[88vh] flex flex-col">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-bold text-purple-300 flex items-center gap-2">
+              <Users className="w-5 h-5" /> Mesas & Aventuras
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              Crie uma campanha como Mestre ou entre com o código de convite para gerenciar fichas em grupo.
+            </p>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+
+        {!user ? (
+          <div className="bg-slate-950 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
+            <Users className="w-10 h-10 mx-auto text-purple-400/70" />
+            <h3 className="text-sm font-bold text-white">Login necessário para usar Mesas</h3>
+            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+              Entre com sua conta Google ou E-mail para criar aventuras, convidar jogadores e acompanhar fichas ao vivo.
+            </p>
+            <button
+              onClick={onOpenLogin}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-orange-500 text-white text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <LogIn className="w-4 h-4" /> Entrar na Conta
+            </button>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+            {/* Ações: Criar Mesa (Mestre) e Entrar (Jogador) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setBusy(true);
+                  const ok = await onCreateCampaign(newName, newDesc);
+                  if (ok) { setNewName(''); setNewDesc(''); }
+                  setBusy(false);
+                }}
+                className="bg-slate-950/90 border border-amber-500/30 rounded-xl p-3.5 space-y-2.5"
+              >
+                <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Crown className="w-4 h-4" /> Criar Nova Mesa (Mestre)
+                </div>
+                <input
+                  type="text"
+                  required
+                  placeholder="Nome da Aventura (ex.: Crônicas da Rede)"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                />
+                <input
+                  type="text"
+                  placeholder="Descrição curta (opcional)"
+                  value={newDesc}
+                  onChange={(e) => setNewDesc(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold"
+                >
+                  + Criar Aventura
+                </button>
+              </form>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setBusy(true);
+                  const ok = await onJoinCampaign(joinCode);
+                  if (ok) setJoinCode('');
+                  setBusy(false);
+                }}
+                className="bg-slate-950/90 border border-cyan-500/30 rounded-xl p-3.5 space-y-2.5 flex flex-col justify-between"
+              >
+                <div className="space-y-2.5">
+                  <div className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                    <Users className="w-4 h-4" /> Entrar em uma Mesa (Jogador)
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Código de convite (ex.: DIGI-7K9P2A)"
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs font-mono uppercase outline-none"
+                  />
+                  <p className="text-[11px] text-slate-400">
+                    Peça o código ao Mestre. Suas fichas nessa mesa só podem ser editadas por você.
+                  </p>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-bold"
+                >
+                  Entrar na Aventura
+                </button>
+              </form>
+            </div>
+
+            {/* Lista: Mesas que eu Mestro */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
+                <Crown className="w-3.5 h-3.5" /> Mesas que eu Mestro ({gmCampaigns.length})
+              </h3>
+              {gmCampaigns.length === 0 ? (
+                <p className="text-xs text-slate-500 bg-slate-950/50 border border-slate-800 rounded-xl p-3">
+                  Você ainda não criou nenhuma mesa.
+                </p>
+              ) : gmCampaigns.map((c) => (
+                <div key={c.id} className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+                  c.id === activeCampaignId ? 'bg-amber-950/30 border-amber-400' : 'bg-slate-950/80 border-slate-800'
+                }`}>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-white flex items-center gap-2">
+                      <span className="truncate">{c.name}</span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">{c.inviteCode}</span>
+                    </div>
+                    {c.description && <p className="text-[11px] text-slate-400 truncate">{c.description}</p>}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={() => onCopyCode(c.inviteCode)} className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-bold flex items-center gap-1">
+                      <Copy className="w-3 h-3" /> Código
+                    </button>
+                    <button onClick={() => onOpenCampaign(c.id)} className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">
+                      Abrir Painel
+                    </button>
+                    <button onClick={() => onLeaveOrDelete(c)} className="p-1.5 text-rose-400 hover:bg-rose-950 rounded-lg" title="Excluir mesa">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Lista: Mesas que eu Jogo */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase text-cyan-300 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5" /> Mesas que eu Jogo ({playerCampaigns.length})
+              </h3>
+              {playerCampaigns.length === 0 ? (
+                <p className="text-xs text-slate-500 bg-slate-950/50 border border-slate-800 rounded-xl p-3">
+                  Você ainda não entrou em nenhuma mesa como jogador.
+                </p>
+              ) : playerCampaigns.map((c) => (
+                <div key={c.id} className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+                  c.id === activeCampaignId ? 'bg-cyan-950/40 border-cyan-400' : 'bg-slate-950/80 border-slate-800'
+                }`}>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-white truncate">{c.name}</div>
+                    <div className="text-[11px] text-slate-400">Mestre: {c.gmName}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={() => onOpenCampaign(c.id)} className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
+                      Abrir Mesa
+                    </button>
+                    <button onClick={() => onLeaveOrDelete(c)} className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg" title="Sair da mesa">
+                      <LogOut className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: PAINEL DA MESA (VISÃO DO MESTRE & VISÃO DO JOGADOR)
+// ============================================================================
+function CampaignDashboard({
+  campaign, isGM, campaignSheets, personalSheets,
+  onCopyCode, onOpenSheet, onCreateBlank, onImportPersonal, onDeleteSheet
+}) {
+  const [selectedImportId, setSelectedImportId] = useState(personalSheets[0]?.id || '');
+
+  const getQuickSheetSummary = (sh) => {
+    const t = sh.tamer || {};
+    const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
+    const cor = Number(t.attrs?.coragem) || 0;
+    const cora = Number(t.attrs?.coracao) || 0;
+    const hpMax = 10 + cor * 3 + (lvl - 1) * 3;
+    const pvinMax = 20 + cora + Math.floor(lvl / 2);
+    const d0 = sh.digimons?.[0];
+    const digiForm = d0
+      ? (d0.mode === 'normal' ? d0.forms?.[d0.stage] : d0[d0.mode])
+      : null;
+    const digiName = digiForm?.name || 'Sem Digimon';
+    const conds = [...(t.conditions || []), ...(d0?.conditions || [])];
+    return { hpMax, pvinMax, digiName, digiHp: d0?.hpCurrent ?? 0, conds };
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Cabeçalho da Aventura */}
+      <section className="bg-gradient-to-br from-slate-900 via-slate-900 to-purple-950/30 border border-purple-500/30 rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`text-[11px] font-black px-2 py-0.5 rounded-lg ${
+                isGM ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+              }`}>
+                {isGM ? 'PAINEL DO MESTRE (SOMENTE LEITURA)' : 'ÁREA DO JOGADOR'}
+              </span>
+              <span className="text-xs text-slate-400">Mestre: <strong className="text-slate-200">{campaign.gmName}</strong></span>
+            </div>
+            <h2 className="text-xl font-black text-white mt-1.5">{campaign.name}</h2>
+            {campaign.description && <p className="text-xs text-slate-300 mt-1">{campaign.description}</p>}
+          </div>
+
+          <div className="bg-slate-950/90 border border-cyan-500/30 rounded-xl p-3 text-center space-y-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 block">Código de Convite</span>
+            <div className="text-lg font-mono font-black text-cyan-300 tracking-wider">{campaign.inviteCode}</div>
+            <button
+              onClick={() => onCopyCode(campaign.inviteCode)}
+              className="w-full px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold flex items-center justify-center gap-1"
+            >
+              <Copy className="w-3 h-3" /> Copiar Código
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Ações do Jogador: Criar Ficha Nova ou Importar Ficha Pessoal */}
+      {!isGM && (
+        <section className="bg-slate-900/80 border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+          <h3 className="text-sm font-bold uppercase text-cyan-300">Suas Fichas nesta Aventura</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={onCreateBlank}
+              className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> Criar Nova Ficha na Mesa
+            </button>
+
+            {personalSheets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+                <select
+                  value={selectedImportId}
+                  onChange={(e) => setSelectedImportId(e.target.value)}
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none"
+                >
+                  {personalSheets.map((ps) => (
+                    <option key={ps.id} value={ps.id}>
+                      {ps.tamer?.name || 'Domador'} (Nv {ps.tamer?.level || 1})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => {
+                    const found = personalSheets.find((ps) => ps.id === selectedImportId) || personalSheets[0];
+                    if (found) onImportPersonal(found);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/30 text-cyan-200 text-xs font-bold"
+                >
+                  Copiar Ficha Pessoal p/ Mesa
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Grid de Fichas da Mesa (Ao Vivo) */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold uppercase text-slate-300 flex items-center gap-2">
+            <Users className="w-4 h-4 text-purple-400" />
+            {isGM ? `Fichas dos Jogadores (${campaignSheets.length})` : `Minhas Fichas na Mesa (${campaignSheets.length})`}
+          </h3>
+          {isGM && (
+            <span className="text-[11px] text-amber-300/90 flex items-center gap-1">
+              <Eye className="w-3.5 h-3.5" /> Atualização em tempo real • Somente Leitura
+            </span>
+          )}
+        </div>
+
+        {campaignSheets.length === 0 ? (
+          <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+            <Users className="w-10 h-10 mx-auto text-slate-600" />
+            <p className="text-sm font-bold text-slate-300">
+              {isGM ? 'Nenhuma ficha de jogador nesta mesa ainda' : 'Você ainda não criou uma ficha nesta mesa'}
+            </p>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              {isGM
+                ? `Envie o código ${campaign.inviteCode} para seus jogadores. Assim que eles entrarem e criarem ou importarem suas fichas, todas aparecerão aqui ao vivo!`
+                : 'Clique em "Criar Nova Ficha na Mesa" ou copie uma ficha pessoal acima para começar a jogar.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {campaignSheets.map((sh) => {
+              const sum = getQuickSheetSummary(sh);
+              return (
+                <div
+                  key={sh.id}
+                  className="bg-slate-900/90 border border-cyan-500/25 hover:border-cyan-400/60 rounded-2xl p-4 space-y-3 transition"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-12 h-12 rounded-xl bg-slate-950 border border-cyan-500/40 overflow-hidden flex items-center justify-center shrink-0">
+                        {sh.tamer?.photo ? (
+                          <img src={sh.tamer.photo} alt={sh.tamer.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <User className="w-6 h-6 text-cyan-500/60" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-black text-white truncate">{sh.tamer?.name || 'Domador'}</div>
+                        <div className="text-[11px] text-cyan-300 truncate">
+                          Nv {sh.tamer?.level || 1} • {sh.tamer?.archetype || 'Arquétipo'}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          Jogador: <strong className="text-slate-300">{sh.ownerName || 'Domador'}</strong> • Parceiro: <strong className="text-orange-300">{sum.digiName}</strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    {!isGM && (
+                      <button
+                        onClick={() => onDeleteSheet(sh)}
+                        title="Excluir ficha da mesa"
+                        className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Barras rápidas de status */}
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                      <span className="text-[10px] uppercase text-rose-400 block">PV Domador</span>
+                      <span className="text-xs font-black text-white">{sh.tamer?.hpCurrent ?? 0} / {sum.hpMax}</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                      <span className="text-[10px] uppercase text-cyan-400 block">PVin</span>
+                      <span className="text-xs font-black text-cyan-300">{sh.tamer?.pvinCurrent ?? 0} / {sum.pvinMax}</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                      <span className="text-[10px] uppercase text-emerald-400 block">PV Digimon</span>
+                      <span className="text-xs font-black text-emerald-300">{sum.digiHp}</span>
+                    </div>
+                  </div>
+
+                  {sum.conds.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {sum.conds.map((c, idx) => (
+                        <span key={c + idx} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => onOpenSheet(sh)}
+                    className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                      isGM
+                        ? 'bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200'
+                        : 'bg-cyan-600 hover:bg-cyan-500 text-white'
+                    }`}
+                  >
+                    {isGM ? <><Eye className="w-3.5 h-3.5" /> Visualizar Ficha Completa</> : 'Abrir e Editar Minha Ficha'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
