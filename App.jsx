@@ -45,7 +45,8 @@ const DEFAULT_SHEET_URLS = [
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=654967854&single=true&output=csv',
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=767673676&single=true&output=csv',
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=1728275770&single=true&output=csv',
-  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=2106045992&single=true&output=csv'
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=2106045992&single=true&output=csv',
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=462220116&single=true&output=csv'
 ];
 
 // ============================================================================
@@ -154,13 +155,32 @@ const isValidImageUrl = (url) => {
   return u.startsWith('http://') || u.startsWith('https://') || u.startsWith('data:image/');
 };
 
-const classifyAndParseCSV = (csvText) => {
+const classifyAndParseCSV = (csvText, sourceUrl = '') => {
   const rows = parseCSV(csvText);
   if (rows.length === 0) return null;
 
   const firstRowNorm = rows[0].map(normalizeText);
   const headerJoin = firstRowNorm.join(' | ');
   const colCount = Math.max(...rows.slice(0, 5).map((r) => r.length));
+  const effectiveColCount = Math.max(
+    ...rows.slice(0, 5).map((r) => {
+      let last = r.length - 1;
+      while (last >= 0 && r[last] === '') last--;
+      return last + 1;
+    })
+  );
+
+  // 0. DETECÇÃO DIRETA POR GID: CONDIÇÕES (sem linha de cabeçalho — 1ª linha já é dado real)
+  if (String(sourceUrl || '').includes('gid=462220116')) {
+    const firstIsHeader = ['NOME', 'CONDICAO', 'CONDICOES', 'STATUS'].includes(firstRowNorm[0]);
+    const startIdx = firstIsHeader ? 1 : 0;
+    const items = rows.slice(startIdx).filter((r) => r[0]).map((r, i) => ({
+      id: `cond-${i}-${normalizeText(r[0]).slice(0, 16)}`,
+      name: r[0],
+      desc: r[1] || ''
+    }));
+    return { key: 'condicoes', items };
+  }
 
   // 1. JOGRESS: cabeçalho contém FUSAO ou PV MAX
   if (headerJoin.includes('FUSAO') || headerJoin.includes('PV MAX')) {
@@ -298,9 +318,12 @@ const classifyAndParseCSV = (csvText) => {
   }
 
   // 7, 8, 9. TABELAS DE 2 COLUNAS (Arquétipos, Condições ou Passivas)
-  if (colCount === 2 || (rows[0].length >= 2 && rows.every((r) => r.length <= 3))) {
+  if (effectiveColCount === 2 || colCount === 2 || (rows[0].length >= 2 && rows.every((r) => r.length <= 3))) {
     const allNames = rows.map((r) => normalizeText(r[0])).join(' ');
-    const startIdx = (firstRowNorm[0]?.includes('NOME') || firstRowNorm[0]?.includes('ARQUETIPO') || firstRowNorm[0]?.includes('CONDIC') || firstRowNorm[0]?.includes('PASSIV')) ? 1 : 0;
+    const isExplicitHeader = [
+      'NOME', 'ARQUETIPO', 'ARQUETIPOS', 'CONDICAO', 'CONDICOES', 'PASSIVA', 'PASSIVAS'
+    ].includes(firstRowNorm[0]);
+    const startIdx = isExplicitHeader ? 1 : 0;
 
     if (
       allNames.includes('GENIO') || allNames.includes('ATLETA') || allNames.includes('REBELDE') ||
@@ -316,10 +339,12 @@ const classifyAndParseCSV = (csvText) => {
 
     if (
       allNames.includes('QUEIMADO') || allNames.includes('ENVENENADO') || allNames.includes('SANGRANDO') ||
-      allNames.includes('ATORDOADO') || allNames.includes('CORROMPIDO') || allNames.includes('PARALISADO')
+      allNames.includes('ATORDOADO') || allNames.includes('CORROMPIDO') || allNames.includes('PARALISADO') ||
+      allNames.includes('VULNERAVEL') || allNames.includes('CEGO') || allNames.includes('ASSUSTADO') ||
+      allNames.includes('ENRAIZADO') || allNames.includes('CONGELADO')
     ) {
       const items = rows.slice(startIdx).filter((r) => r[0]).map((r, i) => ({
-        id: `cond-${i}-${normalizeText(r[0]).slice(0, 12)}`,
+        id: `cond-${i}-${normalizeText(r[0]).slice(0, 16)}`,
         name: r[0],
         desc: r[1] || ''
       }));
@@ -908,7 +933,7 @@ export default function App() {
         allUrls.map((url) =>
           fetch(url)
             .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
-            .then((text) => classifyAndParseCSV(text))
+            .then((text) => classifyAndParseCSV(text, url))
         )
       );
 
@@ -1856,28 +1881,24 @@ export default function App() {
                   </section>
 
                   {/* Condições Ao Vivo */}
-                  <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-2">
-                    <h2 className="text-xs font-bold uppercase text-slate-400 flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4 text-rose-400" /> Condições Ativas (Domador)
-                    </h2>
-                    <div className="flex flex-wrap gap-1.5">
-                      {catalogs.condicoes.items.map((c) => {
-                        const active = tamer.conditions.includes(c.name);
-                        return (
-                          <button
-                            key={c.id}
-                            title={c.desc}
-                            onClick={() => updateSheet((s) => ({
-                              ...s, tamer: { ...s.tamer, conditions: active ? s.tamer.conditions.filter((x) => x !== c.name) : [...s.tamer.conditions, c.name] }
-                            }))}
-                            className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                              active ? 'bg-rose-500/25 border-rose-400 text-rose-200' : 'bg-slate-950/60 border-slate-800 text-slate-500 hover:text-slate-300'
-                            }`}
-                          >{c.name}</button>
-                        );
-                      })}
-                    </div>
-                  </section>
+                  <ConditionsSection
+                    title="Condições Ativas (Domador)"
+                    activeConditions={tamer.conditions}
+                    allConditions={catalogs.condicoes.items}
+                    isLive={catalogs.condicoes.live}
+                    onToggle={(condName) => {
+                      const active = tamer.conditions.includes(condName);
+                      updateSheet((s) => ({
+                        ...s,
+                        tamer: {
+                          ...s.tamer,
+                          conditions: active
+                            ? s.tamer.conditions.filter((x) => x !== condName)
+                            : [...s.tamer.conditions, condName]
+                        }
+                      }));
+                    }}
+                  />
                 </div>
               </div>
             </div>
@@ -2360,32 +2381,25 @@ export default function App() {
                   </div>
                 </section>
 
-                <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-2">
-                  <h2 className="text-xs font-bold uppercase text-slate-400 flex items-center gap-1.5">
-                    <ShieldAlert className="w-4 h-4 text-rose-400" /> Condições Ativas (Digimon)
-                  </h2>
-                  <div className="flex flex-wrap gap-1.5">
-                    {catalogs.condicoes.items.map((c) => {
-                      const active = digimon.conditions.includes(c.name);
-                      return (
-                        <button
-                          key={c.id}
-                          title={c.desc}
-                          onClick={() => updateSheet((s) => {
-                            const d = [...s.digimons];
-                            d[activeDigimonIdx].conditions = active
-                              ? d[activeDigimonIdx].conditions.filter((x) => x !== c.name)
-                              : [...d[activeDigimonIdx].conditions, c.name];
-                            return { ...s, digimons: d };
-                          })}
-                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                            active ? 'bg-rose-500/25 border-rose-400 text-rose-200' : 'bg-slate-950/60 border-slate-800 text-slate-500 hover:text-slate-300'
-                          }`}
-                        >{c.name}</button>
-                      );
-                    })}
-                  </div>
-                </section>
+                <ConditionsSection
+                  title="Condições Ativas (Digimon)"
+                  activeConditions={digimon.conditions}
+                  allConditions={catalogs.condicoes.items}
+                  isLive={catalogs.condicoes.live}
+                  onToggle={(condName) => {
+                    const active = digimon.conditions.includes(condName);
+                    updateSheet((s) => {
+                      const d = [...s.digimons];
+                      d[activeDigimonIdx] = {
+                        ...d[activeDigimonIdx],
+                        conditions: active
+                          ? d[activeDigimonIdx].conditions.filter((x) => x !== condName)
+                          : [...d[activeDigimonIdx].conditions, condName]
+                      };
+                      return { ...s, digimons: d };
+                    });
+                  }}
+                />
               </div>
             </div>
           )}
@@ -2845,5 +2859,149 @@ function RollerPanel({ rollMode, setRollMode, rollQuickDie, combatLog, clearLog 
         ))}
       </div>
     </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: PAINEL DE CONDIÇÕES AO VIVO (ATIVAS + CONSULTA DE EFEITOS)
+// ============================================================================
+function ConditionsSection({ title, activeConditions, allConditions, isLive, onToggle }) {
+  const [showGuide, setShowGuide] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const findConditionObj = (name) =>
+    allConditions.find((c) => normalizeText(c.name) === normalizeText(name));
+
+  const filteredGuide = useMemo(() => {
+    const q = normalizeText(searchTerm);
+    if (!q) return allConditions;
+    return allConditions.filter(
+      (c) => normalizeText(c.name).includes(q) || normalizeText(c.desc).includes(q)
+    );
+  }, [allConditions, searchTerm]);
+
+  return (
+    <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <h2 className="text-xs font-bold uppercase text-slate-300 flex items-center gap-1.5">
+            <ShieldAlert className="w-4 h-4 text-rose-400" /> {title}
+          </h2>
+          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+            isLive ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+          }`}>
+            {isLive ? 'Ao Vivo' : 'Local'}
+          </span>
+          {activeConditions.length > 0 && (
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
+              {activeConditions.length} ativa{activeConditions.length > 1 ? 's' : ''}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowGuide((prev) => !prev)}
+          className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold flex items-center gap-1 transition"
+        >
+          <Info className="w-3.5 h-3.5" />
+          <span>{showGuide ? 'Ocultar Regras' : 'Consultar Efeitos'}</span>
+        </button>
+      </div>
+
+      {/* Botões rápidos para marcar/desmarcar condições */}
+      <div className="flex flex-wrap gap-1.5">
+        {allConditions.map((c) => {
+          const active = activeConditions.includes(c.name);
+          return (
+            <button
+              key={c.id}
+              type="button"
+              title={c.desc}
+              onClick={() => onToggle(c.name)}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                active
+                  ? 'bg-rose-500/25 border-rose-400 text-rose-200 shadow-sm shadow-rose-500/20'
+                  : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+              }`}
+            >
+              {c.name}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Efeitos completos das condições ativas */}
+      {activeConditions.length > 0 && (
+        <div className="space-y-1.5 pt-2 border-t border-slate-800">
+          {activeConditions.map((condName) => {
+            const condObj = findConditionObj(condName);
+            return (
+              <div
+                key={condName}
+                className="bg-rose-950/35 border border-rose-500/35 rounded-xl px-3 py-2 flex items-start justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-rose-300">{condName}</span>
+                  <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
+                    {condObj?.desc || 'Condição ativa na ficha.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onToggle(condName)}
+                  title="Remover condição"
+                  className="p-1 text-rose-400 hover:text-white hover:bg-rose-900/60 rounded-lg shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Guia consultável de todas as condições do catálogo */}
+      {showGuide && (
+        <div className="pt-2 border-t border-slate-800 space-y-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+            <input
+              type="text"
+              placeholder="Filtrar condição ou efeito..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl pl-8 pr-3 py-1.5 text-xs outline-none"
+            />
+          </div>
+          <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+            {filteredGuide.map((c) => {
+              const active = activeConditions.includes(c.name);
+              return (
+                <div
+                  key={c.id}
+                  className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex items-start justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-cyan-200">{c.name}</span>
+                    <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">{c.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggle(c.name)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 ${
+                      active
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-slate-800 hover:bg-cyan-600 text-slate-200 hover:text-white'
+                    }`}
+                  >
+                    {active ? 'Remover' : 'Ativar'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
