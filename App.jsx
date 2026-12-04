@@ -9,7 +9,8 @@ import {
   LogIn, LogOut, Mail, KeyRound, Users, Crown, Eye, ArrowLeft,
   Send, MessageSquare, Map as MapIcon, LayoutGrid, Ruler, Move,
   Unlock, Maximize2, Minimize2, ZoomIn, ZoomOut, UserPlus,
-  PanelRightClose, PanelRightOpen, FileText, Layers, Pencil
+  PanelRightClose, PanelRightOpen, FileText, Layers, Pencil,
+  EyeOff, Crosshair, BookMarked, Paintbrush, Eraser
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -114,6 +115,18 @@ const DEFAULT_SHEET_URLS = [
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=1728275770&single=true&output=csv',
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=2106045992&single=true&output=csv',
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOM2sRXM7WEJ-YrHE36_oIt2DDO1FeKYujLcQ90p11f7BpZcp1mPwTr91uFbGQRD3XHi17GOIF8zTD/pub?gid=462220116&single=true&output=csv'
+];
+
+// ============================================================================
+// PLANILHA OFICIAL DO BESTIÁRIO (SINCRONIZAÇÃO AO VIVO POR ESTÁGIO)
+// ============================================================================
+const BESTIARY_SPREADSHEET_ID = '1w0BaEP7nBwzkkp-o0OMYQPmbL1na6w1Y3pkIfIDTk2Q';
+const BESTIARY_TABS = [
+  { sheet: 'BEBE', label: 'Bebê', defaultSize: 1 },
+  { sheet: 'ROOKIE', label: 'Rookie', defaultSize: 1 },
+  { sheet: 'CHAMPEON', label: 'Champion', defaultSize: 1 },
+  { sheet: 'ULTIMATE', label: 'Ultimate', defaultSize: 2 },
+  { sheet: 'MEGA', label: 'Mega', defaultSize: 2 }
 ];
 
 // ============================================================================
@@ -427,6 +440,297 @@ const classifyAndParseCSV = (csvText, sourceUrl = '') => {
   }
 
   return null;
+};
+
+// Parser resiliente para os cards do Bestiário Oficial (células mescladas por criatura)
+const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) => {
+  const rows = parseCSV(csvText);
+  if (rows.length === 0) return [];
+
+  // Encontra as linhas de cabeçalho de cada ficha/card de criatura (onde aparece ARMADURA)
+  const cardStarts = [];
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    let hasArmadura = false;
+    for (let c = 8; c < Math.min(row.length, 26); c++) {
+      if (normalizeText(row[c]) === 'ARMADURA') {
+        hasArmadura = true;
+        break;
+      }
+    }
+    if (hasArmadura) cardStarts.push(r);
+  }
+
+  const creatures = [];
+  const nextNonEmptyRight = (row, startCol, maxSpan = 10) => {
+    if (!row) return '';
+    for (let c = startCol + 1; c <= Math.min(row.length - 1, startCol + maxSpan); c++) {
+      const val = String(row[c] || '').trim();
+      if (val) return val;
+    }
+    return '';
+  };
+
+  const firstNonEmptyBelow = (startRow, endRow, colStart, colEnd) => {
+    for (let r = startRow; r <= endRow; r++) {
+      const row = rows[r];
+      if (!row) continue;
+      for (let c = colStart; c <= Math.min(row.length - 1, colEnd); c++) {
+        const val = String(row[c] || '').trim();
+        if (val) return val;
+      }
+    }
+    return '';
+  };
+
+  for (let idx = 0; idx < cardStarts.length; idx++) {
+    const r0 = cardStarts[idx];
+    const rEnd = Math.min(
+      rows.length - 1,
+      idx + 1 < cardStarts.length ? cardStarts[idx + 1] - 1 : r0 + 20
+    );
+
+    // Nome da criatura nas colunas A..J (0..9) da linha r0
+    let name = '';
+    for (let c = 0; c < Math.min(10, rows[r0].length); c++) {
+      const val = String(rows[r0][c] || '').trim();
+      if (val) {
+        name = val;
+        break;
+      }
+    }
+    const nameNorm = normalizeText(name);
+    if (!name || nameNorm === 'NOME' || nameNorm.startsWith('MODELO')) continue;
+
+    // Extrai metadados procurando rótulos dentro do card
+    let element = 'Neutro';
+    let type = 'Vírus';
+    let nd = '1';
+    let proficiency = '+2';
+    let armor = 12;
+    let hpMax = 30;
+    let xp = '';
+    let speed = '9m';
+    let cd = 12;
+    let atkBonus = 2;
+    let skillBonus = 2;
+    const attrs = { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
+
+    // Coluna de ARMADURA
+    let armCol = 19;
+    for (let c = 8; c < Math.min(rows[r0].length, 26); c++) {
+      if (normalizeText(rows[r0][c]) === 'ARMADURA') {
+        armCol = c;
+        break;
+      }
+    }
+    const armRaw = firstNonEmptyBelow(r0 + 1, Math.min(rEnd, r0 + 4), armCol, armCol + 3);
+    if (armRaw) armor = parseNum(armRaw, 12);
+
+    for (let r = r0; r <= rEnd; r++) {
+      const row = rows[r];
+      if (!row) continue;
+      for (let c = 0; c < Math.min(row.length, 23); c++) {
+        const cellNorm = normalizeText(row[c]);
+        if (!cellNorm) continue;
+
+        if (cellNorm.startsWith('ELEMENTO')) {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) element = v;
+        } else if (cellNorm === 'TIPO:' || cellNorm === 'TIPO') {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) type = v;
+        } else if (cellNorm === 'ND:' || cellNorm === 'ND') {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) nd = v;
+        } else if (cellNorm.includes('PROEFICI') || cellNorm.includes('PROFICI')) {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) proficiency = v;
+        } else if (cellNorm === 'FORCA') {
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 2), c, c + 2);
+          if (v !== '') attrs.forca = parseNum(v, 0);
+        } else if (cellNorm === 'ESPIRITO') {
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 2), c, c + 2);
+          if (v !== '') attrs.espirito = parseNum(v, 0);
+        } else if (cellNorm === 'AGILIDADE') {
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 2), c, c + 2);
+          if (v !== '') attrs.agilidade = parseNum(v, 0);
+        } else if (cellNorm === 'RESISTENCIA') {
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 2), c, c + 2);
+          if (v !== '') attrs.resistencia = parseNum(v, 0);
+        } else if (cellNorm.includes('PONTOS DE VIDA')) {
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 3), c, c + 8);
+          if (v !== '') hpMax = Math.max(1, parseNum(v, 30));
+        } else if (cellNorm === 'XP :' || cellNorm === 'XP:' || cellNorm === 'XP') {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) xp = v;
+        } else if (cellNorm.startsWith('DESLOCAMENTO')) {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) speed = v;
+        } else if (cellNorm === 'CD:' || cellNorm === 'CD') {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) cd = parseNum(v, 12);
+        } else if (cellNorm.includes('BONUS DE ATT')) {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) atkBonus = parseNum(v, 0);
+        } else if (cellNorm.includes('BONUS DE HAB')) {
+          const v = nextNonEmptyRight(row, c, 8);
+          if (v) skillBonus = parseNum(v, 0);
+        }
+      }
+    }
+
+    // Extrai Ataques e Passivas das colunas W+ (col >= 22)
+    const attacks = [];
+    const passives = [];
+    const consumedCols = new Set();
+
+    // 1. Procura blocos de ataque marcados por "Rolagem" nas linhas r0+1..r0+2
+    for (let r = r0 + 1; r <= Math.min(rEnd, r0 + 2); r++) {
+      const row = rows[r];
+      if (!row) continue;
+      for (let c = 21; c < row.length; c++) {
+        if (normalizeText(row[c]) !== 'ROLAGEM') continue;
+        consumedCols.add(c);
+
+        // Nome do ataque na linha r0 (ou r-1) na coluna c (ou próxima)
+        let atkName = String(rows[r0]?.[c] || rows[r - 1]?.[c] || '').trim();
+        if (!atkName) {
+          for (let k = Math.max(21, c - 2); k <= Math.min((rows[r0]?.length || 0) - 1, c + 5); k++) {
+            const candidate = String(rows[r0]?.[k] || '').trim();
+            if (candidate) { atkName = candidate; break; }
+          }
+        }
+
+        // Acha colunas de Dano e Ação à direita de Rolagem
+        let danoCol = c + 3;
+        let acaoCol = c + 6;
+        for (let k = c + 1; k <= Math.min(row.length - 1, c + 12); k++) {
+          const h = normalizeText(row[k]);
+          if (h === 'DANO') danoCol = k;
+          else if (h === 'ACAO') acaoCol = k;
+          else if (h === 'ROLAGEM') break;
+        }
+
+        const valRow = rows[r + 1] || [];
+        const rollFormula = String(valRow[c] || '').trim();
+        const damageFormula = String(valRow[danoCol] || '').trim();
+        const action = String(valRow[acaoCol] || 'Padrão').trim();
+
+        // Descrição nas linhas abaixo de valRow
+        let desc = '';
+        for (let dr = r + 2; dr <= Math.min(rEnd, r + 4); dr++) {
+          const dVal = String(rows[dr]?.[c] || '').trim();
+          if (dVal && normalizeText(dVal) !== 'ROLAGEM') {
+            desc = dVal;
+            break;
+          }
+        }
+
+        if (atkName || rollFormula || damageFormula) {
+          attacks.push({
+            id: `batk-${idx}-${c}`,
+            name: atkName || `Ataque ${attacks.length + 1}`,
+            rollFormula: rollFormula || `1d20+${atkBonus}`,
+            damageFormula: damageFormula || '1d6',
+            action: action || 'Padrão',
+            desc
+          });
+        }
+      }
+    }
+
+    // 2. Procura Passivas / Habilidades Especiais no restante do bloco (col >= 22)
+    // (a) Blocos no topo r0 sem "Rolagem" abaixo (ex.: Passiva à direita em Rookie/Champion/Mega)
+    if (rows[r0]) {
+      let lastTitle = '';
+      for (let c = 22; c < rows[r0].length; c++) {
+        const val = String(rows[r0][c] || '').trim();
+        if (!val || val === lastTitle) continue;
+        lastTitle = val;
+        if (consumedCols.has(c)) continue;
+        // Confere se não é continuação de um ataque já capturado
+        let isNearAttack = false;
+        for (const ac of consumedCols) {
+          if (Math.abs(c - ac) <= 8 && normalizeText(rows[r0][ac]) === normalizeText(val)) {
+            isNearAttack = true;
+            break;
+          }
+        }
+        if (isNearAttack) continue;
+        // Procura descrição abaixo desta coluna (r0+1 .. r0+5)
+        let pDesc = '';
+        for (let pr = r0 + 1; pr <= Math.min(rEnd, r0 + 5); pr++) {
+          const pv = String(rows[pr]?.[c] || '').trim();
+          if (pv && !['ROLAGEM', 'DANO', 'ACAO'].includes(normalizeText(pv))) {
+            pDesc = pv;
+            break;
+          }
+        }
+        if (pDesc) {
+          passives.push({ id: `bpas-top-${idx}-${c}`, name: val, desc: pDesc });
+        }
+      }
+    }
+
+    // (b) Blocos de passiva na parte inferior do card (ex.: linha r0+7 / W8 como "Munição Viva")
+    for (let r = r0 + 5; r <= Math.min(rEnd - 1, r0 + 12); r++) {
+      const row = rows[r];
+      if (!row) continue;
+      for (let c = 22; c < row.length; c++) {
+        const title = String(row[c] || '').trim();
+        if (!title || title.length > 65) continue;
+        const nextRowVal = String(rows[r + 1]?.[c] || '').trim();
+        if (nextRowVal && nextRowVal.length > 20 && normalizeText(nextRowVal) !== normalizeText(title)) {
+          const already = passives.some((p) => normalizeText(p.name) === normalizeText(title));
+          if (!already) {
+            passives.push({ id: `bpas-bot-${idx}-${r}-${c}`, name: title, desc: nextRowVal });
+          }
+          break;
+        }
+      }
+    }
+
+    creatures.push({
+      id: `bestiary-${normalizeText(stageLabel)}-${idx}-${normalizeText(name).slice(0, 16)}`,
+      name,
+      stage: stageLabel,
+      defaultSize,
+      element,
+      type,
+      nd,
+      proficiency,
+      armor,
+      hpMax,
+      xp,
+      speed,
+      cd,
+      atkBonus,
+      skillBonus,
+      attrs,
+      attacks,
+      passives
+    });
+  }
+
+  return creatures;
+};
+
+// Rola qualquer fórmula do Bestiário (ex.: "1d20+4", "2d6 + 3", "1d8+2")
+const parseBestiaryRollFormula = (formulaStr) => {
+  const clean = String(formulaStr || '').replace(/\s+/g, '');
+  const m = clean.match(/^(\d*)d(\d+)([+-]\d+)?/i);
+  if (!m) {
+    const flat = parseNum(clean, 0);
+    const r = rollDie(20);
+    return { count: 1, sides: 20, bonus: flat, rolls: [r], total: Math.max(1, r + flat) };
+  }
+  const count = Math.max(1, parseInt(m[1] || '1', 10));
+  const sides = Math.max(2, parseInt(m[2], 10));
+  const bonus = m[3] ? parseInt(m[3], 10) : 0;
+  const rolls = Array.from({ length: count }, () => rollDie(sides));
+  const sum = rolls.reduce((a, b) => a + b, 0);
+  return { count, sides, bonus, rolls, total: Math.max(1, sum + bonus) };
 };
 
 // ============================================================================
@@ -757,9 +1061,15 @@ const createDefaultScene = (overrides = {}) => ({
   showGrid: true,
   cols: 20,
   rows: 14,
+  gridSize: 60,
+  gridOffsetX: 0,
+  gridOffsetY: 0,
   gridColor: '#22d3ee',
   gridOpacity: 0.32,
   cellMeters: 1.5,
+  fogEnabled: false,
+  visionRadius: 4,
+  revealedCells: [],
   createdAt: 0,
   updatedAt: 0,
   ...overrides
@@ -1098,6 +1408,11 @@ export default function App() {
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(null);
 
+  // Bestiário Oficial Ao Vivo (5 abas: Bebê, Rookie, Champion, Ultimate, Mega)
+  const [bestiary, setBestiary] = useState([]);
+  const [isSyncingBestiary, setIsSyncingBestiary] = useState(false);
+  const [bestiaryLastSync, setBestiaryLastSync] = useState(null);
+
   // Navegação e UI
   const [activeTab, setActiveTab] = useState('tamer');
   const [activeDigimonIdx, setActiveDigimonIdx] = useState(0);
@@ -1155,6 +1470,7 @@ export default function App() {
   const latestVttStateDocIdRef = useRef(null);
   const latestSceneMetaDocIdsRef = useRef({});
   const latestSceneMapDocIdsRef = useRef({});
+  const latestSceneFogDocIdsRef = useRef({});
   const activeSceneIdRef = useRef(DEFAULT_SCENE_ID);
   useEffect(() => {
     boardTokensRef.current = boardTokens;
@@ -1269,8 +1585,42 @@ export default function App() {
     }
   }, [extraCsvUrls, addLog]);
 
+  const syncBestiary = useCallback(async (silent = false) => {
+    setIsSyncingBestiary(true);
+    try {
+      const results = await Promise.allSettled(
+        BESTIARY_TABS.map((tab) => {
+          const url = `https://docs.google.com/spreadsheets/d/${BESTIARY_SPREADSHEET_ID}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tab.sheet)}&_t=${Date.now()}`;
+          return fetch(url)
+            .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
+            .then((text) => parseBestiarySheetCSV(text, tab.label, tab.defaultSize));
+        })
+      );
+      const merged = [];
+      results.forEach((res) => {
+        if (res.status === 'fulfilled' && Array.isArray(res.value)) {
+          merged.push(...res.value);
+        }
+      });
+      if (merged.length > 0) {
+        setBestiary(merged);
+        const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        setBestiaryLastSync(now);
+        if (!silent) showToast(`Bestiário sincronizado: ${merged.length} criaturas ao vivo!`, 'success');
+      } else if (!silent) {
+        showToast('Não foi possível ler criaturas do Bestiário agora.', 'error');
+      }
+    } catch (err) {
+      console.error('Erro ao sincronizar Bestiário:', err);
+      if (!silent) showToast('Erro ao conectar ao Bestiário no Google Sheets.', 'error');
+    } finally {
+      setIsSyncingBestiary(false);
+    }
+  }, [showToast]);
+
   useEffect(() => {
     syncAllSheets();
+    syncBestiary(true);
   }, []);
 
   // ============================================================================
@@ -1413,6 +1763,7 @@ export default function App() {
     latestVttStateDocIdRef.current = null;
     latestSceneMetaDocIdsRef.current = {};
     latestSceneMapDocIdsRef.current = {};
+    latestSceneFogDocIdsRef.current = {};
     const rollsCol = collection(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls');
     const unsubRolls = onSnapshot(
       rollsCol,
@@ -1421,6 +1772,7 @@ export default function App() {
         let latestVttState = null;
         const sceneMetaMap = new Map();
         const sceneMapImageMap = new Map();
+        const sceneFogMap = new Map();
         const tokenByKey = new Map();
 
         snapshot.forEach((d) => {
@@ -1443,6 +1795,12 @@ export default function App() {
             const prev = sceneMapImageMap.get(scId);
             if (!prev || ts >= prev._ts) {
               sceneMapImageMap.set(scId, { ...data, sceneId: scId, _docId: docId, _ts: ts });
+            }
+          } else if (data?.type === 'board_scene_fog' || docId.startsWith('__scfog_')) {
+            const scId = data?.sceneId || DEFAULT_SCENE_ID;
+            const prev = sceneFogMap.get(scId);
+            if (!prev || ts >= prev._ts) {
+              sceneFogMap.set(scId, { ...data, sceneId: scId, _docId: docId, _ts: ts });
             }
           } else if (data?.type === 'board_map' || docId.startsWith('__bmap_')) {
             // Retrocompatibilidade com mapa único anterior -> Cena Principal
@@ -1490,28 +1848,39 @@ export default function App() {
         latestVttStateDocIdRef.current = latestVttState?._docId || null;
         const nextMetaDocIds = {};
         const nextMapDocIds = {};
-        const allSceneIds = new Set([DEFAULT_SCENE_ID, ...sceneMetaMap.keys(), ...sceneMapImageMap.keys()]);
+        const nextFogDocIds = {};
+        const allSceneIds = new Set([DEFAULT_SCENE_ID, ...sceneMetaMap.keys(), ...sceneMapImageMap.keys(), ...sceneFogMap.keys()]);
         const assembledScenes = [];
 
         allSceneIds.forEach((scId) => {
           const meta = sceneMetaMap.get(scId);
           const mapEv = sceneMapImageMap.get(scId);
+          const fogEv = sceneFogMap.get(scId);
           if (meta?._docId) nextMetaDocIds[scId] = meta._docId;
           if (mapEv?._docId) nextMapDocIds[scId] = mapEv._docId;
+          if (fogEv?._docId) nextFogDocIds[scId] = fogEv._docId;
           if (meta?.deleted) return;
+          const fallbackCols = meta?.cols ?? 20;
+          const fallbackGridSize = meta?.gridSize ?? Math.max(24, Math.min(180, Math.round(1200 / Math.max(6, fallbackCols))));
           assembledScenes.push(createDefaultScene({
             id: scId,
             name: meta?.name || (scId === DEFAULT_SCENE_ID ? 'Cena Principal' : 'Nova Cena'),
             showGrid: meta?.showGrid !== undefined ? meta.showGrid : true,
-            cols: meta?.cols ?? 20,
+            cols: fallbackCols,
             rows: meta?.rows ?? 14,
+            gridSize: fallbackGridSize,
+            gridOffsetX: Number(meta?.gridOffsetX || 0),
+            gridOffsetY: Number(meta?.gridOffsetY || 0),
             gridColor: meta?.gridColor || '#22d3ee',
             gridOpacity: meta?.gridOpacity ?? 0.32,
             cellMeters: meta?.cellMeters ?? 1.5,
             mapImage: mapEv !== undefined ? (mapEv.mapImage || '') : (meta?.mapImage || ''),
             mapAspect: Number(mapEv?.mapAspect || meta?.mapAspect || 0),
+            fogEnabled: fogEv?.fogEnabled !== undefined ? Boolean(fogEv.fogEnabled) : false,
+            visionRadius: Number(fogEv?.visionRadius ?? 4),
+            revealedCells: Array.isArray(fogEv?.revealedCells) ? fogEv.revealedCells : [],
             createdAt: meta?.createdAt || mapEv?.createdAt || (scId === DEFAULT_SCENE_ID ? 0 : 1),
-            updatedAt: Math.max(meta?._ts || 0, mapEv?._ts || 0)
+            updatedAt: Math.max(meta?._ts || 0, mapEv?._ts || 0, fogEv?._ts || 0)
           }));
         });
 
@@ -1522,6 +1891,7 @@ export default function App() {
 
         latestSceneMetaDocIdsRef.current = nextMetaDocIds;
         latestSceneMapDocIdsRef.current = nextMapDocIds;
+        latestSceneFogDocIdsRef.current = nextFogDocIds;
 
         const targetActiveSceneId =
           latestVttState?.activeSceneId && assembledScenes.some((s) => s.id === latestVttState.activeSceneId)
@@ -2052,6 +2422,9 @@ export default function App() {
           showGrid: baseScene.showGrid,
           cols: baseScene.cols,
           rows: baseScene.rows,
+          gridSize: baseScene.gridSize ?? 60,
+          gridOffsetX: baseScene.gridOffsetX ?? 0,
+          gridOffsetY: baseScene.gridOffsetY ?? 0,
           gridColor: baseScene.gridColor,
           gridOpacity: baseScene.gridOpacity,
           cellMeters: baseScene.cellMeters,
@@ -2178,8 +2551,10 @@ export default function App() {
           deleted: true
         })
       );
+      const prevFogDocId = latestSceneFogDocIdsRef.current[scene.id];
       if (prevMetaDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevMetaDocId)).catch(() => {});
       if (prevMapDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevMapDocId)).catch(() => {});
+      if (prevFogDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevFogDocId)).catch(() => {});
       if (activeScene.id === scene.id) {
         await writeVttState(nextActive, playersCanMove);
       }
@@ -2189,6 +2564,88 @@ export default function App() {
       showToast('Erro ao excluir cena.', 'error');
     }
   }, [activeCampaign, user, isGM, boardScenes, activeScene.id, gmLabel, playersCanMove, writeVttState, showToast]);
+
+  // Atualiza Névoa de Guerra (Create-Only no Firestore — jogadores também podem revelar ao mover o próprio token)
+  const handleUpdateSceneFog = useCallback(async (fogPatch, targetSceneId = null) => {
+    if (!activeCampaign || !user || !db) return false;
+    const scId = targetSceneId || activeScene.id;
+    const baseScene = boardScenes.find((s) => s.id === scId) || activeScene;
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const prevFogDocId = latestSceneFogDocIdsRef.current[scId];
+    const fogDocId = `__scfog_${now}-${Math.floor(Math.random() * 9999)}`;
+
+    const nextFog = {
+      fogEnabled: fogPatch.fogEnabled !== undefined ? Boolean(fogPatch.fogEnabled) : Boolean(baseScene.fogEnabled),
+      visionRadius: fogPatch.visionRadius !== undefined ? Number(fogPatch.visionRadius) : Number(baseScene.visionRadius ?? 4),
+      revealedCells: Array.isArray(fogPatch.revealedCells) ? fogPatch.revealedCells : (baseScene.revealedCells || [])
+    };
+
+    setBoardScenes((prev) =>
+      prev.map((sc) => (sc.id === scId ? { ...sc, ...nextFog, updatedAt: now } : sc))
+    );
+
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', fogDocId),
+        sanitizeForFirestore({
+          id: fogDocId,
+          type: 'board_scene_fog',
+          sceneId: scId,
+          title: `Névoa: ${baseScene.name}`,
+          detail: 'Estado da névoa de guerra',
+          time,
+          createdAt: now,
+          updatedAt: now,
+          userId: user.uid,
+          actorName: currentActorName,
+          ...nextFog
+        })
+      );
+      latestSceneFogDocIdsRef.current[scId] = fogDocId;
+      if (prevFogDocId && prevFogDocId !== fogDocId) {
+        deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevFogDocId)).catch(() => {});
+      }
+      return true;
+    } catch (err) {
+      console.error('Erro ao atualizar névoa:', err);
+      return false;
+    }
+  }, [activeCampaign, user, activeScene, boardScenes, currentActorName]);
+
+  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro
+  const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit') => {
+    if (kind === 'hit') {
+      const parsed = parseBestiaryRollFormula(atk.rollFormula || '1d20+2');
+      const mode = rollMode;
+      const count = mode === 'abs' ? 3 : (mode === 'adv' || mode === 'dis') ? 2 : parsed.count;
+      const rolls = Array.from({ length: count }, () => rollDie(parsed.sides));
+      const chosen = count > 1 && parsed.sides === 20
+        ? (mode === 'dis' ? Math.min(...rolls) : Math.max(...rolls))
+        : rolls.reduce((a, b) => a + b, 0);
+      const total = chosen + parsed.bonus;
+      const isCrit = parsed.sides === 20 && chosen === 20;
+      const isFail = parsed.sides === 20 && chosen === 1;
+      const modeLabel = mode === 'adv' ? 'Vantagem' : mode === 'dis' ? 'Desvantagem' : mode === 'abs' ? 'Sobrecarga' : 'Acerto';
+      addLog({
+        type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
+        title: `${monsterName}: ${atk.name} (Acerto)`,
+        total,
+        detail: `${modeLabel} (${atk.rollFormula}): [${rolls.join(', ')}] ${parsed.bonus >= 0 ? `+ ${parsed.bonus}` : `- ${Math.abs(parsed.bonus)}`}`,
+        dice3d: { sides: parsed.sides, rolls, chosen, bonus: parsed.bonus, mode: count > 1 ? mode : 'quick' }
+      });
+    } else {
+      const parsed = parseBestiaryRollFormula(atk.damageFormula || '1d6');
+      addLog({
+        type: 'damage',
+        title: `${monsterName}: ${atk.name} (Dano)`,
+        total: parsed.total,
+        detail: `${atk.damageFormula} → [${parsed.rolls.join(', ')}]${parsed.bonus ? ` ${parsed.bonus > 0 ? '+' : ''}${parsed.bonus}` : ''} • ${atk.action || 'Padrão'}`,
+        dice3d: { sides: parsed.sides, rolls: parsed.rolls, chosen: parsed.total, bonus: parsed.bonus, mode: 'damage' }
+      });
+    }
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
+  }, [rollMode, addLog]);
 
   const handleUpsertBoardToken = useCallback(async (tokenObj) => {
     if (!activeCampaign || !user || !db) return;
@@ -2954,7 +3411,13 @@ export default function App() {
               campaignSheets={campaignSheets}
               personalSheets={sheets}
               digimonCatalog={catalogs.digimons.items}
+              bestiary={bestiary}
+              isSyncingBestiary={isSyncingBestiary}
+              bestiaryLastSync={bestiaryLastSync}
+              onSyncBestiary={() => syncBestiary(false)}
+              onRollBestiaryAction={handleRollBestiaryAction}
               onUpdateConfig={handleUpdateBoardConfig}
+              onUpdateFog={handleUpdateSceneFog}
               onCreateScene={handleCreateScene}
               onSelectScene={handleSelectScene}
               onRenameScene={handleRenameScene}
@@ -5846,7 +6309,7 @@ function Dice3DOverlay({ roll, onClose }) {
 }
 
 // ============================================================================
-// SUBCOMPONENTE: TABULEIRO / GRID TÁTICO TELA CHEIA + CENAS (1 QD = 1,5M)
+// SUBCOMPONENTE: TABULEIRO TÁTICO VTT PRO (GRID ROLL20/FOUNDRY + NÉVOA + BESTIÁRIO)
 // ============================================================================
 const TOKEN_COLOR_PRESETS = [
   { label: 'Ciano (Domador)', value: '#22d3ee' },
@@ -5877,6 +6340,26 @@ const colIndexToLetters = (idx) => {
     out = String.fromCharCode(65 + (n % 26)) + out;
     n = Math.floor(n / 26) - 1;
   } while (n >= 0);
+  return out;
+};
+
+// Calcula todos os quadrados dentro de um raio circular (para revelação da névoa por proximidade)
+const getCellsInRadius = (centerX, centerY, radius, cols, rows) => {
+  const out = [];
+  const rSq = (radius + 0.45) * (radius + 0.45);
+  const minX = Math.max(0, Math.floor(centerX - radius - 1));
+  const maxX = Math.min(cols - 1, Math.ceil(centerX + radius + 1));
+  const minY = Math.max(0, Math.floor(centerY - radius - 1));
+  const maxY = Math.min(rows - 1, Math.ceil(centerY + radius + 1));
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const dx = x - centerX;
+      const dy = y - centerY;
+      if (dx * dx + dy * dy <= rSq) {
+        out.push(`${x},${y}`);
+      }
+    }
+  }
   return out;
 };
 
@@ -5941,33 +6424,58 @@ function TokenAvatar({ name, photo, isDigimon = false }) {
 function TacticalBoard({
   campaign, user, isGM, boardConfig, scenes = [], activeScene, allTokens = [], tokens,
   campaignSheets, personalSheets, digimonCatalog = [],
-  onUpdateConfig, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
+  bestiary = [], isSyncingBestiary = false, bestiaryLastSync = null,
+  onSyncBestiary, onRollBestiaryAction,
+  onUpdateConfig, onUpdateFog, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
   onUpsertToken, onDeleteToken, onExitBoard, onCopyCode,
   sheetDrawerOpen, onToggleSheetDrawer, chatOpen, onToggleChat, onOpenMobileRoller, showToast
 }) {
-  const [tool, setTool] = useState('move'); // 'move' | 'ruler'
+  // Ferramentas: 'move' | 'ruler' | 'align' | 'fog-reveal' | 'fog-hide'
+  const [tool, setTool] = useState('move');
   const [zoom, setZoom] = useState(1);
   const [selectedTokenId, setSelectedTokenId] = useState(null);
+  const [showTokenStatblock, setShowTokenStatblock] = useState(false);
+
+  // Popovers & Modais do Mestre / Jogador
   const [showMapPanel, setShowMapPanel] = useState(false);
   const [showScenesPanel, setShowScenesPanel] = useState(false);
+  const [showFogPanel, setShowFogPanel] = useState(false);
+  const [fogBrushSize, setFogBrushSize] = useState(3); // 1 | 3 | 5
+  const [showBestiaryModal, setShowBestiaryModal] = useState(false);
+  const [bestiaryStageFilter, setBestiaryStageFilter] = useState('Todos');
+  const [bestiarySearch, setBestiarySearch] = useState('');
+  const [expandedBestiaryId, setExpandedBestiaryId] = useState(null);
+
   const [showAddModal, setShowAddModal] = useState(false);
   const [addTab, setAddTab] = useState('sheets'); // 'sheets' | 'custom'
 
-  // Inputs do painel de Cenas
+  // Inputs de Cenas
   const [newSceneName, setNewSceneName] = useState('');
   const [renamingSceneId, setRenamingSceneId] = useState(null);
   const [renameSceneDraft, setRenameSceneDraft] = useState('');
 
-  // Inputs do painel flutuante de mapa (Mestre)
+  // Inputs de Mapa & Grade (Foundry / Roll20)
   const [mapUrlDraft, setMapUrlDraft] = useState(boardConfig.mapImage?.startsWith('http') ? boardConfig.mapImage : '');
   const [uploadingMap, setUploadingMap] = useState(false);
   const [mapImgError, setMapImgError] = useState(false);
   const [detectedAspect, setDetectedAspect] = useState(0);
+
+  // Rascunho local suave para sliders do Foundry (salva ao soltar para não spammar Firestore)
+  const [localGridSize, setLocalGridSize] = useState(Number(boardConfig.gridSize) || 60);
+  const [localOffsetX, setLocalOffsetX] = useState(Number(boardConfig.gridOffsetX) || 0);
+  const [localOffsetY, setLocalOffsetY] = useState(Number(boardConfig.gridOffsetY) || 0);
+
+  // Preview local da pintura manual de névoa (salva em lote ao soltar o mouse)
+  const [localFogCells, setLocalFogCells] = useState(null);
+  const fogPaintActiveRef = useRef(false);
+  const localFogCellsRef = useRef(null);
+  localFogCellsRef.current = localFogCells;
+
   const mapFileRef = useRef(null);
   const tokenPhotoRef = useRef(null);
   const customPhotoRef = useRef(null);
 
-  // Estado do formulário de token customizado / inimigo
+  // Formulário de token customizado
   const [customToken, setCustomToken] = useState({
     name: '',
     photo: '',
@@ -5983,9 +6491,10 @@ function TacticalBoard({
   });
   const [catalogSearch, setCatalogSearch] = useState('');
 
-  // Referências do Viewport, Grid, Arraste e Régua
+  // Referências de Viewport, Grid, Arraste, Régua, Alinhamento 3x3 e Pan
   const viewportRef = useRef(null);
   const gridRef = useRef(null);
+
   const [dragState, setDragState] = useState(null);
   const dragStateRef = useRef(null);
   dragStateRef.current = dragState;
@@ -5994,23 +6503,20 @@ function TacticalBoard({
   const rulerStateRef = useRef(null);
   rulerStateRef.current = rulerState;
 
+  const [alignBox, setAlignBox] = useState(null);
+  const alignBoxRef = useRef(null);
+  alignBoxRef.current = alignBox;
+
   const [panState, setPanState] = useState(null);
   const panStateRef = useRef(null);
   panStateRef.current = panState;
 
-  const cols = Math.max(6, Math.min(40, Number(boardConfig.cols) || 20));
-  const rows = Math.max(6, Math.min(30, Number(boardConfig.rows) || 14));
-  const cellMeters = Number(boardConfig.cellMeters) || 1.5;
-
-  // PROPORÇÃO TRAVADA DA IMAGEM: alterar Colunas/Linhas NUNCA deforma o mapa!
-  const hasMapImage = Boolean(boardConfig.mapImage && !mapImgError);
-  const effectiveAspect = Number(boardConfig.mapAspect) || detectedAspect || (16 / 9);
-  const baseBoardW = hasMapImage ? 1200 : cols * 56;
-  const baseBoardH = hasMapImage ? Math.round(1200 / effectiveAspect) : rows * 56;
-  const boardWidth = Math.round(baseBoardW * zoom);
-  const boardHeight = Math.round(baseBoardH * zoom);
-  const cellW = boardWidth / cols;
-  const cellH = boardHeight / rows;
+  // Sincroniza sliders locais quando Firestore ou cena mudar
+  useEffect(() => {
+    setLocalGridSize(Math.max(24, Math.min(180, Number(boardConfig.gridSize) || 60)));
+    setLocalOffsetX(Number(boardConfig.gridOffsetX) || 0);
+    setLocalOffsetY(Number(boardConfig.gridOffsetY) || 0);
+  }, [boardConfig.gridSize, boardConfig.gridOffsetX, boardConfig.gridOffsetY, activeScene?.id]);
 
   useEffect(() => {
     setMapImgError(false);
@@ -6018,27 +6524,60 @@ function TacticalBoard({
     setMapUrlDraft(boardConfig.mapImage?.startsWith('http') ? boardConfig.mapImage : '');
   }, [boardConfig.mapImage, activeScene?.id]);
 
-  // Limpa seleção de token ao trocar de cena
   useEffect(() => {
     setSelectedTokenId(null);
+    setShowTokenStatblock(false);
     setRulerState(null);
+    setAlignBox(null);
+    setLocalFogCells(null);
   }, [activeScene?.id]);
 
-  // Ajusta automaticamente o zoom para caber o mapa inteiro confortavelmente na tela
+  // ============================================================================
+  // MATEMÁTICA DA GRADE ESTILO FOUNDRY VTT / ROLL20 (QUADRADOS SEMPRE 1:1!)
+  // ============================================================================
+  const hasMapImage = Boolean(boardConfig.mapImage && !mapImgError);
+  const gridSize = Math.max(24, Math.min(180, Number(localGridSize) || 60));
+  const offsetX = Number(localOffsetX) || 0;
+  const offsetY = Number(localOffsetY) || 0;
+  const cellMeters = Number(boardConfig.cellMeters) || 1.5;
+
+  const effectiveAspect = Number(boardConfig.mapAspect) || detectedAspect || (16 / 9);
+  const emptyCols = Math.max(6, Math.min(40, Number(boardConfig.cols) || 20));
+  const emptyRows = Math.max(6, Math.min(30, Number(boardConfig.rows) || 14));
+
+  const baseBoardW = hasMapImage ? 1200 : emptyCols * gridSize;
+  const baseBoardH = hasMapImage ? Math.round(1200 / effectiveAspect) : emptyRows * gridSize;
+
+  const cols = hasMapImage
+    ? Math.max(4, Math.ceil((baseBoardW - Math.min(0, offsetX)) / gridSize) + 1)
+    : emptyCols;
+  const rows = hasMapImage
+    ? Math.max(4, Math.ceil((baseBoardH - Math.min(0, offsetY)) / gridSize) + 1)
+    : emptyRows;
+
+  const boardWidth = Math.round(baseBoardW * zoom);
+  const boardHeight = Math.round(baseBoardH * zoom);
+  const cellPx = gridSize * zoom; // SEMPRE QUADRADO 1:1 PERFEITO!
+  const ox = offsetX * zoom;
+  const oy = offsetY * zoom;
+
+  // Névoa de Guerra ativa na cena
+  const fogEnabled = Boolean(boardConfig.fogEnabled);
+  const visionRadius = Math.max(1, Math.min(15, Number(boardConfig.visionRadius ?? 4)));
+  const revealedArray = localFogCells !== null ? localFogCells : (boardConfig.revealedCells || []);
+  const revealedSet = useMemo(() => new Set(revealedArray), [revealedArray]);
+
   const handleFitToScreen = useCallback(() => {
     const vp = viewportRef.current;
     if (!vp) return;
-    const padW = 32;
-    const padH = 32;
-    const availW = Math.max(200, vp.clientWidth - padW);
-    const availH = Math.max(200, vp.clientHeight - padH);
+    const availW = Math.max(200, vp.clientWidth - 32);
+    const availH = Math.max(200, vp.clientHeight - 32);
     const fitW = availW / Math.max(1, baseBoardW);
     const fitH = availH / Math.max(1, baseBoardH);
     const ideal = Math.max(0.35, Math.min(1.6, Number(Math.min(fitW, fitH).toFixed(2))));
     setZoom(ideal);
   }, [baseBoardW, baseBoardH]);
 
-  // Auto-fit ao abrir o tabuleiro, trocar de cena ou carregar imagem (NÃO dispara ao só mudar linhas/colunas sobre mapa)
   useEffect(() => {
     const t = setTimeout(() => handleFitToScreen(), 60);
     return () => clearTimeout(t);
@@ -6061,16 +6600,78 @@ function TacticalBoard({
     return true;
   }, [canControlToken, isGM, boardConfig.playersCanMove]);
 
+  const isAllyVisionToken = useCallback((tk) => {
+    if (!tk) return false;
+    if (tk.hasVision === true) return true;
+    if (tk.hasVision === false) return false;
+    if (tk.isEnemy) return false;
+    return Boolean(tk.linkedSheetId || tk.linkedKind === 'tamer' || (tk.ownerId && tk.ownerId !== campaign.gmId));
+  }, [campaign.gmId]);
+
+  const isTokenRevealedInFog = useCallback((tk) => {
+    if (!fogEnabled) return true;
+    if (isAllyVisionToken(tk)) return true;
+    if (user && tk.ownerId === user.uid && !isGM) return true;
+    const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
+    const tx = Number(tk.x) || 0;
+    const ty = Number(tk.y) || 0;
+    for (let dy = 0; dy < sz; dy++) {
+      for (let dx = 0; dx < sz; dx++) {
+        if (revealedSet.has(`${tx + dx},${ty + dy}`)) return true;
+      }
+    }
+    return false;
+  }, [fogEnabled, isAllyVisionToken, user, isGM, revealedSet]);
+
+  const revealAroundToken = useCallback((tk, xOverride = null, yOverride = null) => {
+    if (!fogEnabled || !isAllyVisionToken(tk)) return;
+    const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
+    const tx = xOverride !== null ? xOverride : (Number(tk.x) || 0);
+    const ty = yOverride !== null ? yOverride : (Number(tk.y) || 0);
+    const cx = tx + (sz - 1) / 2;
+    const cy = ty + (sz - 1) / 2;
+    const newCells = getCellsInRadius(cx, cy, visionRadius, cols, rows);
+    const currentSet = new Set(boardConfig.revealedCells || []);
+    let added = false;
+    newCells.forEach((k) => {
+      if (!currentSet.has(k)) {
+        currentSet.add(k);
+        added = true;
+      }
+    });
+    if (added) {
+      onUpdateFog({ revealedCells: Array.from(currentSet) });
+    }
+  }, [fogEnabled, isAllyVisionToken, visionRadius, cols, rows, boardConfig.revealedCells, onUpdateFog]);
+
+  const applyFogBrushAt = useCallback((gx, gy, mode) => {
+    const half = Math.floor(fogBrushSize / 2);
+    setLocalFogCells((prev) => {
+      const nextSet = new Set(prev !== null ? prev : (boardConfig.revealedCells || []));
+      for (let dy = -half; dy <= half; dy++) {
+        for (let dx = -half; dx <= half; dx++) {
+          const cx = gx + dx;
+          const cy = gy + dy;
+          if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+          const key = `${cx},${cy}`;
+          if (mode === 'fog-reveal') nextSet.add(key);
+          else nextSet.delete(key);
+        }
+      }
+      return Array.from(nextSet);
+    });
+  }, [fogBrushSize, boardConfig.revealedCells, cols, rows]);
+
   const findFreeSpot = useCallback((size = 1) => {
     const taken = new Set(tokens.map((t) => `${t.x},${t.y}`));
-    const maxC = Math.max(0, cols - size);
-    const maxR = Math.max(0, rows - size);
+    const maxC = Math.max(0, cols - size - 1);
+    const maxR = Math.max(0, rows - size - 1);
     for (let y = 1; y <= maxR; y++) {
       for (let x = 1; x <= maxC; x++) {
         if (!taken.has(`${x},${y}`)) return { x, y };
       }
     }
-    return { x: 0, y: 0 };
+    return { x: 1, y: 1 };
   }, [tokens, cols, rows]);
 
   const clientToGrid = useCallback((clientX, clientY) => {
@@ -6078,14 +6679,30 @@ function TacticalBoard({
     if (!rect) return { gx: 0, gy: 0, px: 0, py: 0 };
     const px = clientX - rect.left;
     const py = clientY - rect.top;
-    const gx = Math.max(0, Math.min(cols - 1, Math.floor(px / Math.max(1, cellW))));
-    const gy = Math.max(0, Math.min(rows - 1, Math.floor(py / Math.max(1, cellH))));
+    const gx = Math.max(0, Math.min(cols - 1, Math.floor((px - ox) / Math.max(1, cellPx))));
+    const gy = Math.max(0, Math.min(rows - 1, Math.floor((py - oy) / Math.max(1, cellPx))));
     return { gx, gy, px, py };
-  }, [cols, rows, cellW, cellH]);
+  }, [cols, rows, ox, oy, cellPx]);
 
-  // Listeners globais de Arraste de Token, Régua e Pan (arrastar mapa)
+  // Listeners globais de Arraste de Token, Régua, Alinhar 3x3 (Roll20), Pincel de Névoa e Pan
   useEffect(() => {
     const handlePointerMove = (e) => {
+      // 1. Pincel manual de névoa (Mestre)
+      if (fogPaintActiveRef.current && (tool === 'fog-reveal' || tool === 'fog-hide')) {
+        const { gx, gy } = clientToGrid(e.clientX, e.clientY);
+        applyFogBrushAt(gx, gy, tool);
+        return;
+      }
+
+      // 2. Ferramenta Alinhar 3x3 (Roll20)
+      const ab = alignBoxRef.current;
+      if (ab && ab.active) {
+        const { px, py } = clientToGrid(e.clientX, e.clientY);
+        setAlignBox((prev) => (prev ? { ...prev, endPx: px, endPy: py } : null));
+        return;
+      }
+
+      // 3. Pan do mapa
       const ps = panStateRef.current;
       if (ps && viewportRef.current) {
         viewportRef.current.scrollLeft = ps.scrollLeft - (e.clientX - ps.startX);
@@ -6093,6 +6710,7 @@ function TacticalBoard({
         return;
       }
 
+      // 4. Arraste de token
       const ds = dragStateRef.current;
       if (ds) {
         const { gx, gy, px, py } = clientToGrid(e.clientX, e.clientY);
@@ -6107,6 +6725,7 @@ function TacticalBoard({
         return;
       }
 
+      // 5. Régua
       const rs = rulerStateRef.current;
       if (rs && rs.active) {
         const { gx, gy } = clientToGrid(e.clientX, e.clientY);
@@ -6115,6 +6734,40 @@ function TacticalBoard({
     };
 
     const handlePointerUp = () => {
+      if (fogPaintActiveRef.current) {
+        fogPaintActiveRef.current = false;
+        if (localFogCellsRef.current !== null) {
+          onUpdateFog({ revealedCells: localFogCellsRef.current });
+          setLocalFogCells(null);
+        }
+        return;
+      }
+
+      const ab = alignBoxRef.current;
+      if (ab && ab.active) {
+        setAlignBox(null);
+        const x1 = Math.min(ab.startPx, ab.endPx) / zoom;
+        const y1 = Math.min(ab.startPy, ab.endPy) / zoom;
+        const w = Math.abs(ab.endPx - ab.startPx) / zoom;
+        const h = Math.abs(ab.endPy - ab.startPy) / zoom;
+        if (w >= 45 && h >= 45) {
+          const newSize = Math.max(24, Math.min(180, Math.round(((w + h) / 2) / 3)));
+          let newOx = Math.round(((x1 % newSize) + newSize) % newSize);
+          let newOy = Math.round(((y1 % newSize) + newSize) % newSize);
+          if (newOx >= newSize) newOx = 0;
+          if (newOy >= newSize) newOy = 0;
+          setLocalGridSize(newSize);
+          setLocalOffsetX(newOx);
+          setLocalOffsetY(newOy);
+          onUpdateConfig({ gridSize: newSize, gridOffsetX: newOx, gridOffsetY: newOy, showGrid: true });
+          setTool('move');
+          showToast(`Grade alinhada perfeitamente! Quadrado = ${newSize}px.`, 'success');
+        } else {
+          showToast('Desenhe um retângulo maior cobrindo exatamente 3×3 quadrados do mapa.', 'info');
+        }
+        return;
+      }
+
       if (panStateRef.current) {
         setPanState(null);
         return;
@@ -6127,6 +6780,7 @@ function TacticalBoard({
           const tk = tokens.find((t) => (t.tokenId || t.id) === ds.tokenId);
           if (tk) {
             onUpsertToken({ ...tk, x: ds.curX, y: ds.curY });
+            revealAroundToken(tk, ds.curX, ds.curY);
           }
         } else {
           setSelectedTokenId(ds.tokenId);
@@ -6148,19 +6802,21 @@ function TacticalBoard({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [clientToGrid, cols, rows, tokens, onUpsertToken]);
+  }, [clientToGrid, cols, rows, tokens, zoom, tool, applyFogBrushAt, onUpsertToken, onUpdateFog, onUpdateConfig, revealAroundToken, showToast]);
 
   const handleImportSheetToken = (sh, kind, digimonIdx = 0) => {
     if (!user) return;
     const stats = computeSheetTokenStats(sh, kind, digimonIdx);
     const spot = findFreeSpot(1);
-    onUpsertToken({
+    const newTk = {
       sceneId: activeScene?.id || DEFAULT_SCENE_ID,
       ownerId: sh.ownerId || user.uid,
       ownerName: sh.ownerName || user.displayName || 'Domador',
       linkedSheetId: sh.campaignId === campaign.id ? sh.id : null,
       linkedKind: kind,
       linkedDigimonIdx: digimonIdx,
+      hasVision: true,
+      isEnemy: false,
       name: stats.name,
       photo: stats.photo,
       color: stats.color,
@@ -6174,8 +6830,60 @@ function TacticalBoard({
       pvinMax: stats.pvinMax,
       showPvin: true,
       isDigimon: kind === 'digimon'
-    });
+    };
+    onUpsertToken(newTk);
+    revealAroundToken(newTk, spot.x, spot.y);
     showToast(`Token "${stats.name}" adicionado à cena "${activeScene?.name || 'Cena'}"!`, 'success');
+  };
+
+  const handleSpawnBestiaryCreature = (creature) => {
+    const sz = Math.max(1, Math.min(3, Number(creature.defaultSize) || 1));
+    const spot = findFreeSpot(sz);
+    const stageColors = {
+      Bebê: '#38bdf8',
+      Rookie: '#f43f5e',
+      Champion: '#f97316',
+      Ultimate: '#a855f7',
+      Mega: '#dc2626'
+    };
+    onUpsertToken({
+      sceneId: activeScene?.id || DEFAULT_SCENE_ID,
+      ownerId: user?.uid || 'gm',
+      ownerName: 'Bestiário (Mestre)',
+      linkedSheetId: null,
+      linkedKind: 'bestiary',
+      hasVision: false,
+      isEnemy: true,
+      name: creature.name,
+      photo: '',
+      color: stageColors[creature.stage] || '#f43f5e',
+      x: spot.x,
+      y: spot.y,
+      size: sz,
+      hp: creature.hpMax || 30,
+      hpMax: creature.hpMax || 30,
+      hpTemp: 0,
+      pvin: 0,
+      pvinMax: 0,
+      showPvin: false,
+      isDigimon: true,
+      bestiaryData: {
+        stage: creature.stage,
+        element: creature.element,
+        type: creature.type,
+        nd: creature.nd,
+        armor: creature.armor,
+        speed: creature.speed,
+        xp: creature.xp,
+        cd: creature.cd,
+        atkBonus: creature.atkBonus,
+        skillBonus: creature.skillBonus,
+        attrs: creature.attrs,
+        attacks: creature.attacks || [],
+        passives: creature.passives || []
+      }
+    });
+    showToast(`${creature.name} (${creature.stage} • PV ${creature.hpMax} • CA ${creature.armor}) colocado no mapa!`, 'success');
   };
 
   const handleCreateCustomToken = (e) => {
@@ -6192,12 +6900,14 @@ function TacticalBoard({
     const pvinMax = Math.max(0, Number(customToken.pvinMax) || 0);
     const pvin = Math.max(0, Math.min(pvinMax, Number(customToken.pvin) || 0));
 
-    onUpsertToken({
+    const newTk = {
       sceneId: activeScene?.id || DEFAULT_SCENE_ID,
       ownerId: user?.uid || 'gm',
       ownerName: user?.displayName || 'Mestre',
       linkedSheetId: null,
       linkedKind: customToken.isDigimon ? 'digimon' : 'npc',
+      hasVision: !isGM,
+      isEnemy: isGM,
       name: cleanName,
       photo: customToken.photo || '',
       color: customToken.color,
@@ -6211,10 +6921,46 @@ function TacticalBoard({
       pvinMax,
       showPvin: Boolean(customToken.showPvin && pvinMax > 0),
       isDigimon: Boolean(customToken.isDigimon)
-    });
+    };
+    onUpsertToken(newTk);
+    if (newTk.hasVision) revealAroundToken(newTk, spot.x, spot.y);
     setCustomToken((prev) => ({ ...prev, name: '', photo: '' }));
     setShowAddModal(false);
     showToast(`Token "${cleanName}" colocado no tabuleiro!`, 'success');
+  };
+
+  const handleToggleFogEnabled = async (enable) => {
+    if (!enable) {
+      await onUpdateFog({ fogEnabled: false });
+      if (tool === 'fog-reveal' || tool === 'fog-hide') setTool('move');
+      showToast('Névoa de Guerra desativada nesta cena.', 'info');
+      return;
+    }
+    // Ao ativar a névoa, revela automaticamente ao redor dos tokens aliados já posicionados no mapa
+    const initialRevealed = new Set(boardConfig.revealedCells || []);
+    tokens.forEach((tk) => {
+      if (!isAllyVisionToken(tk)) return;
+      const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
+      const cx = (Number(tk.x) || 0) + (sz - 1) / 2;
+      const cy = (Number(tk.y) || 0) + (sz - 1) / 2;
+      getCellsInRadius(cx, cy, visionRadius, cols, rows).forEach((k) => initialRevealed.add(k));
+    });
+    await onUpdateFog({ fogEnabled: true, revealedCells: Array.from(initialRevealed) });
+    showToast('Névoa de Guerra ativada! Aproximar tokens revela automaticamente.', 'success');
+  };
+
+  const handleRevealAllFog = async () => {
+    const all = [];
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) all.push(`${x},${y}`);
+    }
+    await onUpdateFog({ revealedCells: all });
+    showToast('Toda a cena foi revelada!', 'success');
+  };
+
+  const handleResetAllFog = async () => {
+    await onUpdateFog({ revealedCells: [] });
+    showToast('Mapa totalmente coberto pela névoa!', 'info');
   };
 
   const availableSheetsForImport = useMemo(() => {
@@ -6230,31 +6976,45 @@ function TacticalBoard({
       .slice(0, 18);
   }, [digimonCatalog, catalogSearch]);
 
+  const filteredBestiary = useMemo(() => {
+    const q = normalizeText(bestiarySearch);
+    return bestiary.filter((c) => {
+      if (bestiaryStageFilter !== 'Todos' && c.stage !== bestiaryStageFilter) return false;
+      if (!q) return true;
+      return (
+        normalizeText(c.name).includes(q) ||
+        normalizeText(c.element).includes(q) ||
+        normalizeText(c.type).includes(q) ||
+        normalizeText(c.nd).includes(q)
+      );
+    });
+  }, [bestiary, bestiaryStageFilter, bestiarySearch]);
+
   const rulerSquares = rulerState
     ? Math.max(Math.abs(rulerState.endX - rulerState.startX), Math.abs(rulerState.endY - rulerState.startY))
     : 0;
 
   return (
     <div className="h-full w-full flex flex-col bg-[#050811] overflow-hidden relative">
-      {/* BARRA SUPERIOR ULTRA-COMPACTA DO VTT (TELA CHEIA) */}
-      <div className="shrink-0 z-20 bg-[#070b14]/95 border-b border-cyan-500/25 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
-        {/* Esquerda: Voltar + Ficha Rápida + Cenas + Ferramentas */}
+      {/* BARRA SUPERIOR ULTRA-COMPACTA DO VTT */}
+      <div className="shrink-0 z-20 bg-[#070b14]/95 border-b border-cyan-500/25 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-1.5">
+        {/* Esquerda */}
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={onExitBoard}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1"
+            className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1"
             title="Voltar ao Painel da Mesa"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Mesa</span>
           </button>
 
-          {/* BOTÃO DE ACESSO RÁPIDO À FICHA */}
+          {/* FICHA RÁPIDA */}
           <button
             type="button"
             onClick={onToggleSheetDrawer}
-            className={`px-3 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition shadow ${
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition shadow ${
               sheetDrawerOpen
                 ? 'bg-orange-600 border-orange-400 text-white'
                 : 'bg-gradient-to-r from-cyan-600 to-sky-600 hover:from-cyan-500 hover:to-sky-500 border-cyan-400/50 text-white'
@@ -6264,20 +7024,20 @@ function TacticalBoard({
             <span>{isGM ? 'Fichas' : 'Minha Ficha'}</span>
           </button>
 
-          {/* SELETOR DE CENAS (MESTRE) OU INDICADOR DE CENA ATIVA (JOGADOR) */}
+          {/* CENAS */}
           {isGM ? (
             <button
               type="button"
-              onClick={() => { setShowScenesPanel((prev) => !prev); setShowMapPanel(false); }}
+              onClick={() => { setShowScenesPanel((p) => !p); setShowMapPanel(false); setShowFogPanel(false); }}
               className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition ${
                 showScenesPanel
                   ? 'bg-purple-600 border-purple-400 text-white shadow'
                   : 'bg-purple-950/60 hover:bg-purple-900/60 border-purple-500/40 text-purple-200'
               }`}
-              title="Gerenciar e alternar Cenas (mapas) da Mesa"
+              title="Gerenciar Cenas da Mesa"
             >
               <Layers className="w-3.5 h-3.5 text-purple-300" />
-              <span className="max-w-[110px] sm:max-w-[140px] truncate">{activeScene?.name || 'Cena'}</span>
+              <span className="max-w-[95px] sm:max-w-[130px] truncate">{activeScene?.name || 'Cena'}</span>
               <span className="bg-black/30 px-1.5 rounded text-[10px]">{scenes.length}</span>
             </button>
           ) : (
@@ -6287,33 +7047,31 @@ function TacticalBoard({
             </div>
           )}
 
-          <div className="h-5 w-px bg-slate-800 mx-0.5 hidden sm:block" />
-
-          {/* Ferramentas: Mover vs Régua */}
+          {/* MOVER / RÉGUA */}
           <div className="inline-flex bg-slate-950 p-0.5 rounded-lg border border-slate-800">
             <button
               type="button"
-              onClick={() => { setTool('move'); setRulerState(null); }}
+              onClick={() => { setTool('move'); setRulerState(null); setAlignBox(null); }}
               className={`px-2 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition ${
                 tool === 'move' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
               title="Mover tokens e arrastar o mapa"
             >
-              <Move className="w-3.5 h-3.5" /> <span className="hidden md:inline">Mover</span>
+              <Move className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Mover</span>
             </button>
             <button
               type="button"
-              onClick={() => { setTool('ruler'); setSelectedTokenId(null); }}
+              onClick={() => { setTool('ruler'); setSelectedTokenId(null); setAlignBox(null); }}
               className={`px-2 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition ${
                 tool === 'ruler' ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
               title="Régua tática (1 quadrado = 1,5m)"
             >
-              <Ruler className="w-3.5 h-3.5" /> <span className="hidden md:inline">Régua</span>
+              <Ruler className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Régua</span>
             </button>
           </div>
 
-          {/* Botão Tokens */}
+          {/* TOKENS */}
           <button
             type="button"
             onClick={() => { setShowAddModal(true); setAddTab('sheets'); }}
@@ -6323,44 +7081,72 @@ function TacticalBoard({
             <span className="hidden sm:inline">{isGM ? 'Tokens' : 'Meu Token'}</span>
           </button>
 
-          {/* Controles do Mestre */}
+          {/* FERRAMENTAS EXCLUSIVAS DO MESTRE: BESTIÁRIO, MAPA & GRADE, NÉVOA, TRAVA */}
           {isGM && (
             <>
               <button
                 type="button"
+                onClick={() => { setShowBestiaryModal(true); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
+                className="px-2.5 py-1.5 rounded-lg bg-rose-950/75 hover:bg-rose-800/80 border border-rose-500/50 text-rose-200 text-xs font-extrabold flex items-center gap-1.5 shadow"
+                title="Abrir Bestiário Oficial (Google Sheets Ao Vivo)"
+              >
+                <BookMarked className="w-3.5 h-3.5 text-rose-400" />
+                <span className="hidden sm:inline">Bestiário</span>
+                <span className="bg-black/35 px-1.5 rounded text-[10px]">{bestiary.length}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
-                  setShowMapPanel((prev) => !prev);
+                  setShowMapPanel((p) => !p);
                   setShowScenesPanel(false);
+                  setShowFogPanel(false);
                   if (boardConfig.mapImage?.startsWith('http')) setMapUrlDraft(boardConfig.mapImage);
                 }}
                 className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
-                  showMapPanel
+                  showMapPanel || tool === 'align'
                     ? 'bg-amber-600 border-amber-400 text-white'
                     : 'bg-slate-900 hover:bg-slate-800 border-amber-500/40 text-amber-300'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Mapa & Grade</span>
+                <span className="hidden md:inline">Grade</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setShowFogPanel((p) => !p); setShowMapPanel(false); setShowScenesPanel(false); }}
+                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
+                  showFogPanel || tool === 'fog-reveal' || tool === 'fog-hide'
+                    ? 'bg-indigo-600 border-indigo-400 text-white shadow'
+                    : fogEnabled
+                      ? 'bg-indigo-950/80 border-indigo-400/70 text-indigo-200'
+                      : 'bg-slate-900 hover:bg-slate-800 border-indigo-500/40 text-indigo-300'
+                }`}
+                title="Névoa de Guerra (revela ao se aproximar)"
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Névoa</span>
+                {fogEnabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
               </button>
 
               <button
                 type="button"
                 onClick={() => onUpdateConfig({ playersCanMove: !boardConfig.playersCanMove })}
-                title={boardConfig.playersCanMove ? 'Jogadores podem mover seus tokens. Clique para travar.' : 'Movimento dos jogadores travado. Clique para liberar.'}
-                className={`p-1.5 sm:px-2.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
+                title={boardConfig.playersCanMove ? 'Jogadores livres para mover seus tokens. Clique para travar.' : 'Movimento dos jogadores travado. Clique para liberar.'}
+                className={`p-1.5 rounded-lg border text-xs font-bold flex items-center transition ${
                   boardConfig.playersCanMove
                     ? 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/40'
                     : 'bg-rose-950/70 border-rose-500/50 text-rose-200'
                 }`}
               >
                 {boardConfig.playersCanMove ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-                <span className="hidden xl:inline">{boardConfig.playersCanMove ? 'Livres' : 'Travado'}</span>
               </button>
             </>
           )}
         </div>
 
-        {/* Direita: Zoom + Ajustar + Recolher/Mostrar Chat */}
+        {/* Direita: Zoom + Ajustar + Chat */}
         <div className="flex items-center gap-1.5">
           <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
             <button
@@ -6391,27 +7177,8 @@ function TacticalBoard({
 
           <button
             type="button"
-            onClick={handleFitToScreen}
-            className="hidden sm:inline-flex px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300 hover:text-white"
-            title="Encaixar o mapa na tela"
-          >
-            Ajustar
-          </button>
-
-          <button
-            type="button"
-            onClick={onCopyCode}
-            title={`Copiar código da mesa: ${campaign.inviteCode}`}
-            className="hidden 2xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-bold text-cyan-300"
-          >
-            <Copy className="w-3 h-3" /> {campaign.inviteCode}
-          </button>
-
-          {/* Toggle Chat Desktop */}
-          <button
-            type="button"
             onClick={onToggleChat}
-            className={`hidden lg:flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition ${
+            className={`hidden lg:flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs font-bold transition ${
               chatOpen
                 ? 'bg-purple-600/25 border-purple-400/50 text-purple-200'
                 : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
@@ -6419,10 +7186,8 @@ function TacticalBoard({
             title={chatOpen ? 'Recolher Rolador & Chat' : 'Mostrar Rolador & Chat'}
           >
             {chatOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
-            <span className="hidden xl:inline">{chatOpen ? 'Ocultar Chat' : 'Abrir Chat'}</span>
           </button>
 
-          {/* Botão Chat/Dados Mobile */}
           <button
             type="button"
             onClick={onOpenMobileRoller}
@@ -6435,7 +7200,7 @@ function TacticalBoard({
 
       {/* ÁREA DO MAPA EM TELA CHEIA */}
       <div className="flex-1 relative min-h-0 overflow-hidden">
-        {/* POPOVER FLUTUANTE DE CENAS (MÚLTIPLOS MAPAS DO MESTRE) */}
+        {/* POPOVER FLUTUANTE DE CENAS */}
         {isGM && showScenesPanel && (
           <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-purple-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[82%] flex flex-col">
             <div className="flex items-center justify-between">
@@ -6475,7 +7240,6 @@ function TacticalBoard({
                 const isLiveScene = sc.id === activeScene?.id;
                 const scTokenCount = allTokens.filter((t) => (t.sceneId || DEFAULT_SCENE_ID) === sc.id).length;
                 const isRenaming = renamingSceneId === sc.id;
-
                 return (
                   <div
                     key={sc.id}
@@ -6485,12 +7249,10 @@ function TacticalBoard({
                         : 'bg-slate-950/85 border-slate-800 hover:border-slate-600'
                     }`}
                   >
-                    {/* Miniatura da Cena */}
                     <button
                       type="button"
                       onClick={() => { if (!isLiveScene) onSelectScene(sc.id); }}
                       className="w-16 h-11 rounded-lg bg-slate-900 border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center"
-                      title="Ativar esta cena para a mesa"
                     >
                       {sc.mapImage ? (
                         <img src={sc.mapImage} alt={sc.name} className="w-full h-full object-cover" />
@@ -6499,7 +7261,6 @@ function TacticalBoard({
                       )}
                     </button>
 
-                    {/* Info / Renomear */}
                     <div className="flex-1 min-w-0">
                       {isRenaming ? (
                         <form
@@ -6534,13 +7295,12 @@ function TacticalBoard({
                             )}
                           </div>
                           <div className="text-[10px] text-slate-400">
-                            {sc.cols}×{sc.rows} • {scTokenCount} token{scTokenCount === 1 ? '' : 's'}
+                            {sc.gridSize || 60}px • {scTokenCount} token{scTokenCount === 1 ? '' : 's'}{sc.fogEnabled ? ' • Névoa' : ''}
                           </div>
                         </button>
                       )}
                     </div>
 
-                    {/* Ações da Cena */}
                     <div className="flex items-center gap-1 shrink-0">
                       {!isLiveScene && (
                         <button
@@ -6553,11 +7313,7 @@ function TacticalBoard({
                       )}
                       <button
                         type="button"
-                        onClick={() => {
-                          setRenamingSceneId(sc.id);
-                          setRenameSceneDraft(sc.name);
-                        }}
-                        title="Renomear cena"
+                        onClick={() => { setRenamingSceneId(sc.id); setRenameSceneDraft(sc.name); }}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800"
                       >
                         <Pencil className="w-3.5 h-3.5" />
@@ -6566,7 +7322,6 @@ function TacticalBoard({
                         <button
                           type="button"
                           onClick={() => onDeleteScene(sc)}
-                          title="Excluir cena"
                           className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/60"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -6577,18 +7332,15 @@ function TacticalBoard({
                 );
               })}
             </div>
-            <p className="text-[10px] text-slate-400">
-              Cada cena guarda seu próprio mapa, grade e tokens. Ao clicar em <strong>Ativar</strong>, todos os jogadores mudam de cena ao vivo.
-            </p>
           </div>
         )}
 
-        {/* POPOVER FLUTUANTE DE MAPA & GRADE (NÃO DEFORMA A IMAGEM!) */}
+        {/* POPOVER FLUTUANTE DE MAPA & GRADE ESTILO FOUNDRY VTT + ROLL20 */}
         {isGM && showMapPanel && (
-          <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-amber-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[82%] overflow-y-auto">
+          <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-amber-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[84%] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
-                <ImageIcon className="w-4 h-4" /> Mapa & Grade — {activeScene?.name}
+                <LayoutGrid className="w-4 h-4" /> Mapa & Grade (Foundry / Roll20)
               </h3>
               <button onClick={() => setShowMapPanel(false)} className="p-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white">
                 <X className="w-3.5 h-3.5" />
@@ -6596,14 +7348,14 @@ function TacticalBoard({
             </div>
 
             {/* Imagem de Mapa */}
-            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
-              <div className="text-[11px] font-bold uppercase text-cyan-300">Imagem de Cenário desta Cena</div>
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div className="text-[11px] font-bold uppercase text-cyan-300">Imagem de Cenário — {activeScene?.name}</div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={uploadingMap}
                   onClick={() => mapFileRef.current?.click()}
-                  className="flex-1 px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  className="flex-1 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>{uploadingMap ? 'Enviando...' : 'Enviar Imagem do PC'}</span>
@@ -6616,7 +7368,7 @@ function TacticalBoard({
                       await onUpdateConfig({ mapImage: '', mapAspect: 0 });
                       showToast('Mapa removido desta cena.', 'info');
                     }}
-                    className="px-3 py-2 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Limpar
                   </button>
@@ -6633,13 +7385,8 @@ function TacticalBoard({
                     try {
                       const { dataUrl, width, height } = await compressMapImageFile(f);
                       const aspect = Number((width / Math.max(1, height)).toFixed(4));
-                      const targetCols = Math.max(8, Math.min(40, Number(boardConfig.cols) || 20));
-                      const autoRows = Math.max(6, Math.min(30, Math.round(targetCols / Math.max(0.2, aspect))));
-                      const ok = await onUpdateConfig({ mapImage: dataUrl, mapAspect: aspect, cols: targetCols, rows: autoRows });
-                      if (ok) {
-                        setShowMapPanel(false);
-                        showToast(`Mapa salvo na cena "${activeScene?.name}"!`, 'success');
-                      }
+                      const ok = await onUpdateConfig({ mapImage: dataUrl, mapAspect: aspect });
+                      if (ok) showToast(`Mapa salvo na cena "${activeScene?.name}"!`, 'success');
                     } catch {
                       showToast('Não foi possível ler essa imagem.', 'error');
                     } finally {
@@ -6655,7 +7402,7 @@ function TacticalBoard({
                   type="text"
                   value={mapUrlDraft}
                   onChange={(e) => setMapUrlDraft(e.target.value)}
-                  placeholder="Ou cole URL direta da imagem (.jpg/.png)..."
+                  placeholder="Ou cole URL direta da imagem..."
                   className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs outline-none"
                 />
                 <button
@@ -6663,27 +7410,19 @@ function TacticalBoard({
                   onClick={async () => {
                     if (!mapUrlDraft.trim()) return;
                     const ok = await onUpdateConfig({ mapImage: mapUrlDraft.trim(), mapAspect: 0 });
-                    if (ok) {
-                      setShowMapPanel(false);
-                      showToast('URL do mapa aplicada!', 'success');
-                    }
+                    if (ok) showToast('URL do mapa aplicada!', 'success');
                   }}
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-cyan-200 hover:text-white text-xs font-bold shrink-0"
                 >
                   Aplicar
                 </button>
               </div>
-              {mapImgError && (
-                <p className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-500/40 rounded-lg p-2">
-                  Não foi possível carregar essa URL. Baixe a imagem e use <strong>Enviar Imagem do PC</strong>.
-                </p>
-              )}
             </div>
 
-            {/* Grade (mexe apenas nas linhas, mantendo a imagem intacta) */}
-            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            {/* AJUSTE DE GRADE ESTILO FOUNDRY VTT + ROLL20 */}
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase text-cyan-300">Linhas da Grade (1 qd = 1,5m)</span>
+                <span className="text-[11px] font-bold uppercase text-cyan-300">Grade 1:1 (1 qd = 1,5m)</span>
                 <label className="flex items-center gap-1.5 text-xs text-slate-200 font-semibold cursor-pointer">
                   <input
                     type="checkbox"
@@ -6691,47 +7430,158 @@ function TacticalBoard({
                     onChange={(e) => onUpdateConfig({ showGrid: e.target.checked })}
                     className="accent-cyan-400"
                   />
-                  Mostrar
+                  Mostrar Grade
                 </label>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <label className="space-y-1">
-                  <span className="text-[10px] uppercase text-slate-400 block">Colunas</span>
-                  <input
-                    type="number"
-                    min={6}
-                    max={40}
-                    value={cols}
-                    onChange={(e) => onUpdateConfig({ cols: Math.max(6, Math.min(40, Number(e.target.value) || 20)) })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[10px] uppercase text-slate-400 block">Linhas</span>
-                  <input
-                    type="number"
-                    min={6}
-                    max={30}
-                    value={rows}
-                    onChange={(e) => onUpdateConfig({ rows: Math.max(6, Math.min(30, Number(e.target.value) || 14)) })}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[10px] uppercase text-slate-400 block">Opacidade</span>
-                  <input
-                    type="range"
-                    min={10}
-                    max={90}
-                    value={Math.round((boardConfig.gridOpacity ?? 0.32) * 100)}
-                    onChange={(e) => onUpdateConfig({ gridOpacity: Number(e.target.value) / 100 })}
-                    className="w-full accent-cyan-400 mt-1.5"
-                  />
-                </label>
+              {/* Botão Mágico Estilo Roll20: Alinhar 3x3 */}
+              {hasMapImage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTool((prev) => (prev === 'align' ? 'move' : 'align'));
+                    setShowMapPanel(false);
+                    showToast('Clique e arraste um retângulo cobrindo exatamente 3×3 quadrados do mapa!', 'info');
+                  }}
+                  className={`w-full py-2 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-2 transition ${
+                    tool === 'align'
+                      ? 'bg-amber-600 border-amber-300 text-white shadow-lg'
+                      : 'bg-gradient-to-r from-amber-600/25 to-orange-600/25 hover:from-amber-600/40 hover:to-orange-600/40 border-amber-400/60 text-amber-200'
+                  }`}
+                >
+                  <Crosshair className="w-4 h-4" />
+                  <span>Alinhar à Grade 3×3 (Estilo Roll20)</span>
+                </button>
+              )}
+
+              {/* Tamanho do Quadrado (Foundry VTT) */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Tamanho do Quadrado</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const v = Math.max(24, localGridSize - 1);
+                        setLocalGridSize(v);
+                        onUpdateConfig({ gridSize: v });
+                      }}
+                      className="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold flex items-center justify-center"
+                    >-</button>
+                    <span className="font-mono font-black text-cyan-300 w-12 text-center">{localGridSize}px</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const v = Math.min(180, localGridSize + 1);
+                        setLocalGridSize(v);
+                        onUpdateConfig({ gridSize: v });
+                      }}
+                      className="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold flex items-center justify-center"
+                    >+</button>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={24}
+                  max={160}
+                  value={localGridSize}
+                  onChange={(e) => setLocalGridSize(Number(e.target.value))}
+                  onMouseUp={() => onUpdateConfig({ gridSize: localGridSize })}
+                  onTouchEnd={() => onUpdateConfig({ gridSize: localGridSize })}
+                  className="w-full accent-cyan-400"
+                />
               </div>
 
-              <div className="flex items-center justify-between gap-2 flex-wrap">
+              {/* Deslocamento Fino X / Y (Foundry VTT) */}
+              {hasMapImage ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="uppercase font-bold">Deslocar X</span>
+                      <span className="font-mono text-amber-300 font-bold">{localOffsetX}px</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => { const v = localOffsetX - 1; setLocalOffsetX(v); onUpdateConfig({ gridOffsetX: v }); }}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold"
+                      >←</button>
+                      <input
+                        type="range"
+                        min={-localGridSize}
+                        max={localGridSize}
+                        value={localOffsetX}
+                        onChange={(e) => setLocalOffsetX(Number(e.target.value))}
+                        onMouseUp={() => onUpdateConfig({ gridOffsetX: localOffsetX })}
+                        onTouchEnd={() => onUpdateConfig({ gridOffsetX: localOffsetX })}
+                        className="flex-1 min-w-0 accent-amber-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => { const v = localOffsetX + 1; setLocalOffsetX(v); onUpdateConfig({ gridOffsetX: v }); }}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold"
+                      >→</button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="uppercase font-bold">Deslocar Y</span>
+                      <span className="font-mono text-amber-300 font-bold">{localOffsetY}px</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => { const v = localOffsetY - 1; setLocalOffsetY(v); onUpdateConfig({ gridOffsetY: v }); }}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold"
+                      >↑</button>
+                      <input
+                        type="range"
+                        min={-localGridSize}
+                        max={localGridSize}
+                        value={localOffsetY}
+                        onChange={(e) => setLocalOffsetY(Number(e.target.value))}
+                        onMouseUp={() => onUpdateConfig({ gridOffsetY: localOffsetY })}
+                        onTouchEnd={() => onUpdateConfig({ gridOffsetY: localOffsetY })}
+                        className="flex-1 min-w-0 accent-amber-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => { const v = localOffsetY + 1; setLocalOffsetY(v); onUpdateConfig({ gridOffsetY: v }); }}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold"
+                      >↓</button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <label className="space-y-1">
+                    <span className="text-[10px] uppercase text-slate-400 block">Colunas (Mapa Vazio)</span>
+                    <input
+                      type="number"
+                      min={6}
+                      max={40}
+                      value={emptyCols}
+                      onChange={(e) => onUpdateConfig({ cols: Math.max(6, Math.min(40, Number(e.target.value) || 20)) })}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[10px] uppercase text-slate-400 block">Linhas (Mapa Vazio)</span>
+                    <input
+                      type="number"
+                      min={6}
+                      max={30}
+                      value={emptyRows}
+                      onChange={(e) => onUpdateConfig({ rows: Math.max(6, Math.min(30, Number(e.target.value) || 14)) })}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* Cor & Opacidade */}
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800 flex-wrap">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10px] uppercase text-slate-400">Cor:</span>
                   {GRID_COLOR_PRESETS.map((c) => (
@@ -6740,48 +7590,166 @@ function TacticalBoard({
                       type="button"
                       title={c.label}
                       onClick={() => onUpdateConfig({ gridColor: c.value })}
-                      className={`w-5 h-5 rounded-full border-2 transition ${
+                      className={`w-4 h-4 rounded-full border-2 transition ${
                         boardConfig.gridColor === c.value ? 'border-amber-400 scale-110' : 'border-slate-600'
                       }`}
                       style={{ backgroundColor: c.value }}
                     />
                   ))}
                 </div>
-
-                {hasMapImage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const squareRows = Math.max(6, Math.min(30, Math.round(cols / Math.max(0.2, effectiveAspect))));
-                      onUpdateConfig({ rows: squareRows });
-                    }}
-                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-cyan-600 text-cyan-200 hover:text-white text-[10px] font-bold"
-                    title="Calcula as linhas automaticamente para deixar os quadrados 1:1 sem deformar a imagem"
-                  >
-                    Quadrados 1:1
-                  </button>
-                )}
+                <label className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                  <span>Opacidade</span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={90}
+                    value={Math.round((boardConfig.gridOpacity ?? 0.32) * 100)}
+                    onChange={(e) => onUpdateConfig({ gridOpacity: Number(e.target.value) / 100 })}
+                    className="w-20 accent-cyan-400"
+                  />
+                </label>
               </div>
-              <p className="text-[10px] text-slate-400">
-                A imagem fica travada na proporção original — alterar colunas ou linhas move apenas a grade.
-              </p>
             </div>
           </div>
         )}
 
-        {/* ETIQUETA DISCRETA DE MODO ATIVO NO CANTO SUPERIOR DIREITO DO MAPA */}
-        {tool === 'ruler' && (
-          <div className="pointer-events-none absolute top-3 right-3 z-20 px-3 py-1 rounded-full bg-orange-950/90 border border-orange-400/60 text-[11px] font-bold text-orange-200 shadow-lg flex items-center gap-1.5">
-            <Ruler className="w-3.5 h-3.5" /> Modo Régua: clique e arraste (1 qd = 1,5m)
-          </div>
-        )}
-        {!isGM && boardConfig.playersCanMove === false && (
-          <div className="pointer-events-none absolute top-3 right-3 z-20 px-3 py-1 rounded-full bg-rose-950/90 border border-rose-500/60 text-[11px] font-bold text-rose-200 shadow-lg flex items-center gap-1.5">
-            <Lock className="w-3 h-3" /> Movimento travado pelo Mestre
+        {/* POPOVER FLUTUANTE DE NÉVOA DE GUERRA (FOG OF WAR) */}
+        {isGM && showFogPanel && (
+          <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-sm bg-slate-900/95 backdrop-blur-xl border border-indigo-500/50 rounded-2xl p-4 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase text-indigo-300 flex items-center gap-1.5">
+                <EyeOff className="w-4 h-4" /> Névoa de Guerra — {activeScene?.name}
+              </h3>
+              <button onClick={() => setShowFogPanel(false)} className="p-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Ligar/Desligar Névoa */}
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-white">Ativar Névoa nesta Cena</div>
+                <div className="text-[10px] text-slate-400">Tampa o mapa e revela ao se aproximar</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleFogEnabled(!fogEnabled)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black transition ${
+                  fogEnabled
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'bg-slate-800 hover:bg-indigo-600 text-slate-300 hover:text-white'
+                }`}
+              >
+                {fogEnabled ? 'ATIVADA' : 'DESATIVADA'}
+              </button>
+            </div>
+
+            {/* Raio de Visão por Proximidade */}
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-cyan-300">Raio de Visão (Proximidade)</span>
+                <span className="font-mono font-black text-white">
+                  {visionRadius} qd ({formatMeters(visionRadius, cellMeters)})
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={12}
+                value={visionRadius}
+                onChange={(e) => onUpdateFog({ visionRadius: Number(e.target.value) })}
+                className="w-full accent-indigo-400"
+              />
+              <p className="text-[10px] text-slate-400">
+                Quando um Domador ou Digimon aliado se move, tudo nesse raio é revelado e inimigos ocultos aparecem!
+              </p>
+            </div>
+
+            {/* Pincéis Manuais do Mestre */}
+            {fogEnabled && (
+              <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Pincel Manual do Mestre</span>
+                  <div className="inline-flex bg-slate-900 rounded-lg p-0.5 border border-slate-800">
+                    {[1, 3, 5].map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => setFogBrushSize(b)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          fogBrushSize === b ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {b}×{b}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => { setTool(tool === 'fog-reveal' ? 'move' : 'fog-reveal'); setShowFogPanel(false); }}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
+                      tool === 'fog-reveal'
+                        ? 'bg-emerald-600 border-emerald-400 text-white'
+                        : 'bg-slate-900 hover:bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                    }`}
+                  >
+                    <Eraser className="w-3.5 h-3.5" /> Revelar Área
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setTool(tool === 'fog-hide' ? 'move' : 'fog-hide'); setShowFogPanel(false); }}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
+                      tool === 'fog-hide'
+                        ? 'bg-indigo-600 border-indigo-400 text-white'
+                        : 'bg-slate-900 hover:bg-indigo-950/60 border-indigo-500/40 text-indigo-300'
+                    }`}
+                  >
+                    <Paintbrush className="w-3.5 h-3.5" /> Cobrir Área
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={handleResetAllFog}
+                    className="py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300"
+                  >
+                    Cobrir Tudo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRevealAllFog}
+                    className="py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-cyan-300"
+                  >
+                    Revelar Tudo
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* VIEWPORT COM SCROLL, ZOOM E PAN (ARRASTAR MAPA) */}
+        {/* BANNER DE FERRAMENTA ATIVA (ALINHAR 3X3 / PINCEL NÉVOA / RÉGUA) */}
+        {tool !== 'move' && (
+          <div className="absolute top-3 right-3 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/95 border border-amber-400/70 text-[11px] font-bold text-amber-200 shadow-xl">
+            {tool === 'align' && <><Crosshair className="w-3.5 h-3.5 text-amber-400" /> Arraste um quadrado cobrindo 3×3 células do mapa</>}
+            {tool === 'ruler' && <><Ruler className="w-3.5 h-3.5 text-orange-400" /> Modo Régua (1 qd = 1,5m)</>}
+            {tool === 'fog-reveal' && <><Eraser className="w-3.5 h-3.5 text-emerald-400" /> Pincel Revelar Névoa ({fogBrushSize}×{fogBrushSize})</>}
+            {tool === 'fog-hide' && <><Paintbrush className="w-3.5 h-3.5 text-indigo-400" /> Pincel Cobrir Névoa ({fogBrushSize}×{fogBrushSize})</>}
+            <button
+              type="button"
+              onClick={() => { setTool('move'); setRulerState(null); setAlignBox(null); }}
+              className="ml-1 px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-white text-[10px]"
+            >
+              Sair
+            </button>
+          </div>
+        )}
+
+        {/* VIEWPORT COM SCROLL, ZOOM E PAN */}
         <div
           ref={viewportRef}
           onWheel={(e) => {
@@ -6798,12 +7766,28 @@ function TacticalBoard({
           <div
             ref={gridRef}
             onPointerDown={(e) => {
+              if (tool === 'align' && isGM) {
+                e.preventDefault();
+                const { px, py } = clientToGrid(e.clientX, e.clientY);
+                setAlignBox({ active: true, startPx: px, startPy: py, endPx: px, endPy: py });
+                return;
+              }
+              if ((tool === 'fog-reveal' || tool === 'fog-hide') && isGM) {
+                e.preventDefault();
+                fogPaintActiveRef.current = true;
+                const { gx, gy } = clientToGrid(e.clientX, e.clientY);
+                applyFogBrushAt(gx, gy, tool);
+                return;
+              }
               if (tool === 'ruler') {
                 e.preventDefault();
                 const { gx, gy } = clientToGrid(e.clientX, e.clientY);
                 setRulerState({ active: true, startX: gx, startY: gy, endX: gx, endY: gy });
-              } else if (e.target === e.currentTarget || e.target.dataset?.boardBg === 'true') {
+                return;
+              }
+              if (e.target === e.currentTarget || e.target.dataset?.boardBg === 'true') {
                 setSelectedTokenId(null);
+                setShowTokenStatblock(false);
                 if (viewportRef.current) {
                   setPanState({
                     startX: e.clientX,
@@ -6815,7 +7799,7 @@ function TacticalBoard({
               }
             }}
             className={`relative shrink-0 rounded-xl overflow-hidden border border-slate-700/80 shadow-2xl select-none ${
-              tool === 'ruler' ? 'cursor-crosshair' : panState ? 'cursor-grabbing' : 'cursor-grab'
+              tool === 'move' ? (panState ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'
             }`}
             style={{
               width: `${boardWidth}px`,
@@ -6823,10 +7807,10 @@ function TacticalBoard({
               background: hasMapImage
                 ? '#050811'
                 : 'radial-gradient(circle at center, #0e1a30 0%, #060a14 100%)',
-              touchAction: tool === 'ruler' ? 'none' : 'pan-x pan-y'
+              touchAction: tool === 'move' ? 'pan-x pan-y' : 'none'
             }}
           >
-            {/* IMAGEM DO MAPA DE FUNDO (PROPORÇÃO REAL TRAVADA — NUNCA DEFORMA!) */}
+            {/* IMAGEM DO MAPA (PROPORÇÃO ORIGINAL TRAVADA) */}
             {boardConfig.mapImage && !mapImgError && (
               <img
                 src={boardConfig.mapImage}
@@ -6836,9 +7820,7 @@ function TacticalBoard({
                 onLoad={(e) => {
                   const nw = e.currentTarget.naturalWidth;
                   const nh = e.currentTarget.naturalHeight;
-                  if (nw > 0 && nh > 0) {
-                    setDetectedAspect(Number((nw / nh).toFixed(4)));
-                  }
+                  if (nw > 0 && nh > 0) setDetectedAspect(Number((nw / nh).toFixed(4)));
                 }}
                 onError={() => {
                   setMapImgError(true);
@@ -6848,67 +7830,109 @@ function TacticalBoard({
               />
             )}
 
-            {/* GRADE QUADRICULADA SVG INDEPENDENTE DA IMAGEM */}
+            {/* GRADE QUADRICULADA 1:1 (ESTILO FOUNDRY / ROLL20 COM OFFSET X/Y) */}
             {boardConfig.showGrid && (
               <svg
                 data-board-bg="true"
                 width={boardWidth}
                 height={boardHeight}
-                className="absolute inset-0 pointer-events-none"
+                className="absolute inset-0 pointer-events-none z-10"
               >
-                {Array.from({ length: cols + 1 }).map((_, i) => (
-                  <line
-                    key={`v-${i}`}
-                    x1={i * cellW}
-                    y1={0}
-                    x2={i * cellW}
-                    y2={boardHeight}
-                    stroke={boardConfig.gridColor || '#22d3ee'}
-                    strokeOpacity={boardConfig.gridOpacity ?? 0.32}
-                    strokeWidth={1}
-                  />
-                ))}
-                {Array.from({ length: rows + 1 }).map((_, j) => (
-                  <line
-                    key={`h-${j}`}
-                    x1={0}
-                    y1={j * cellH}
-                    x2={boardWidth}
-                    y2={j * cellH}
-                    stroke={boardConfig.gridColor || '#22d3ee'}
-                    strokeOpacity={boardConfig.gridOpacity ?? 0.32}
-                    strokeWidth={1}
-                  />
-                ))}
-                {Array.from({ length: cols }).map((_, i) => (
-                  <text
-                    key={`col-lbl-${i}`}
-                    x={i * cellW + 4}
-                    y={11}
-                    fill={boardConfig.gridColor || '#22d3ee'}
-                    fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
-                    fontSize="9"
-                    fontWeight="700"
-                    fontFamily="ui-monospace, monospace"
-                  >
-                    {colIndexToLetters(i)}
-                  </text>
-                ))}
-                {Array.from({ length: rows }).map((_, j) => (
-                  <text
-                    key={`row-lbl-${j}`}
-                    x={4}
-                    y={j * cellH + cellH - 4}
-                    fill={boardConfig.gridColor || '#22d3ee'}
-                    fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
-                    fontSize="9"
-                    fontWeight="700"
-                    fontFamily="ui-monospace, monospace"
-                  >
-                    {j + 1}
-                  </text>
-                ))}
+                {Array.from({ length: cols + 2 }).map((_, i) => {
+                  const x = ox + i * cellPx;
+                  if (x < -1 || x > boardWidth + 1) return null;
+                  return (
+                    <line
+                      key={`v-${i}`}
+                      x1={x}
+                      y1={0}
+                      x2={x}
+                      y2={boardHeight}
+                      stroke={boardConfig.gridColor || '#22d3ee'}
+                      strokeOpacity={boardConfig.gridOpacity ?? 0.32}
+                      strokeWidth={1}
+                    />
+                  );
+                })}
+                {Array.from({ length: rows + 2 }).map((_, j) => {
+                  const y = oy + j * cellPx;
+                  if (y < -1 || y > boardHeight + 1) return null;
+                  return (
+                    <line
+                      key={`h-${j}`}
+                      x1={0}
+                      y1={y}
+                      x2={boardWidth}
+                      y2={y}
+                      stroke={boardConfig.gridColor || '#22d3ee'}
+                      strokeOpacity={boardConfig.gridOpacity ?? 0.32}
+                      strokeWidth={1}
+                    />
+                  );
+                })}
+                {Array.from({ length: cols }).map((_, i) => {
+                  const x = ox + i * cellPx + 4;
+                  if (x < 0 || x > boardWidth - 8) return null;
+                  return (
+                    <text
+                      key={`col-lbl-${i}`}
+                      x={x}
+                      y={11}
+                      fill={boardConfig.gridColor || '#22d3ee'}
+                      fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
+                      fontSize="9"
+                      fontWeight="700"
+                      fontFamily="ui-monospace, monospace"
+                    >
+                      {colIndexToLetters(i)}
+                    </text>
+                  );
+                })}
+                {Array.from({ length: rows }).map((_, j) => {
+                  const y = oy + (j + 1) * cellPx - 4;
+                  if (y < 10 || y > boardHeight) return null;
+                  return (
+                    <text
+                      key={`row-lbl-${j}`}
+                      x={4}
+                      y={y}
+                      fill={boardConfig.gridColor || '#22d3ee'}
+                      fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
+                      fontSize="9"
+                      fontWeight="700"
+                      fontFamily="ui-monospace, monospace"
+                    >
+                      {j + 1}
+                    </text>
+                  );
+                })}
               </svg>
+            )}
+
+            {/* CAIXA DE ALINHAMENTO 3×3 (ROLL20) */}
+            {alignBox && (
+              (() => {
+                const bx = Math.min(alignBox.startPx, alignBox.endPx);
+                const by = Math.min(alignBox.startPy, alignBox.endPy);
+                const bw = Math.abs(alignBox.endPx - alignBox.startPx);
+                const bh = Math.abs(alignBox.endPy - alignBox.startPy);
+                return (
+                  <div
+                    className="absolute z-40 pointer-events-none border-2 border-amber-400 bg-amber-400/15"
+                    style={{ left: `${bx}px`, top: `${by}px`, width: `${bw}px`, height: `${bh}px` }}
+                  >
+                    {/* Subdivisões internas 3×3 */}
+                    <div className="w-full h-full grid grid-cols-3 grid-rows-3">
+                      {Array.from({ length: 9 }).map((_, idx) => (
+                        <div key={idx} className="border border-amber-300/60" />
+                      ))}
+                    </div>
+                    <div className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-black whitespace-nowrap">
+                      3×3 ({Math.round(((bw + bh) / 2) / 3 / zoom)}px/qd)
+                    </div>
+                  </div>
+                );
+              })()
             )}
 
             {/* DESTAQUE DE DESTINO + MEDIDOR AO ARRASTAR TOKEN */}
@@ -6917,22 +7941,18 @@ function TacticalBoard({
                 <div
                   className="absolute pointer-events-none rounded-lg border-2 border-cyan-400 bg-cyan-400/20 shadow-[0_0_16px_rgba(34,211,238,0.4)] z-10"
                   style={{
-                    left: `${dragState.curX * cellW}px`,
-                    top: `${dragState.curY * cellH}px`,
-                    width: `${dragState.size * cellW}px`,
-                    height: `${dragState.size * cellH}px`
+                    left: `${ox + dragState.curX * cellPx}px`,
+                    top: `${oy + dragState.curY * cellPx}px`,
+                    width: `${dragState.size * cellPx}px`,
+                    height: `${dragState.size * cellPx}px`
                   }}
                 />
-                <svg
-                  width={boardWidth}
-                  height={boardHeight}
-                  className="absolute inset-0 pointer-events-none z-20"
-                >
+                <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-20">
                   <line
-                    x1={(dragState.origX + dragState.size / 2) * cellW}
-                    y1={(dragState.origY + dragState.size / 2) * cellH}
-                    x2={(dragState.curX + dragState.size / 2) * cellW}
-                    y2={(dragState.curY + dragState.size / 2) * cellH}
+                    x1={ox + (dragState.origX + dragState.size / 2) * cellPx}
+                    y1={oy + (dragState.origY + dragState.size / 2) * cellPx}
+                    x2={ox + (dragState.curX + dragState.size / 2) * cellPx}
+                    y2={oy + (dragState.curY + dragState.size / 2) * cellPx}
                     stroke="#22d3ee"
                     strokeWidth="2.5"
                     strokeDasharray="6 4"
@@ -6945,8 +7965,8 @@ function TacticalBoard({
                     <div
                       className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg bg-slate-950/95 border border-cyan-400 text-[11px] font-black text-cyan-200 shadow-lg whitespace-nowrap"
                       style={{
-                        left: `${(dragState.curX + dragState.size / 2) * cellW}px`,
-                        top: `${Math.max(24, dragState.curY * cellH - 6)}px`
+                        left: `${ox + (dragState.curX + dragState.size / 2) * cellPx}px`,
+                        top: `${Math.max(24, oy + dragState.curY * cellPx - 6)}px`
                       }}
                     >
                       {formatMeters(sq, cellMeters)} ({sq} qd)
@@ -6959,28 +7979,24 @@ function TacticalBoard({
             {/* RÉGUA TÁTICA ATIVA */}
             {rulerState && (
               <>
-                <svg
-                  width={boardWidth}
-                  height={boardHeight}
-                  className="absolute inset-0 pointer-events-none z-30"
-                >
+                <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-30">
                   <line
-                    x1={(rulerState.startX + 0.5) * cellW}
-                    y1={(rulerState.startY + 0.5) * cellH}
-                    x2={(rulerState.endX + 0.5) * cellW}
-                    y2={(rulerState.endY + 0.5) * cellH}
+                    x1={ox + (rulerState.startX + 0.5) * cellPx}
+                    y1={oy + (rulerState.startY + 0.5) * cellPx}
+                    x2={ox + (rulerState.endX + 0.5) * cellPx}
+                    y2={oy + (rulerState.endY + 0.5) * cellPx}
                     stroke="#fb923c"
                     strokeWidth="3"
                     strokeDasharray="7 5"
                   />
-                  <circle cx={(rulerState.startX + 0.5) * cellW} cy={(rulerState.startY + 0.5) * cellH} r="5" fill="#22d3ee" />
-                  <circle cx={(rulerState.endX + 0.5) * cellW} cy={(rulerState.endY + 0.5) * cellH} r="5" fill="#fb923c" />
+                  <circle cx={ox + (rulerState.startX + 0.5) * cellPx} cy={oy + (rulerState.startY + 0.5) * cellPx} r="5" fill="#22d3ee" />
+                  <circle cx={ox + (rulerState.endX + 0.5) * cellPx} cy={oy + (rulerState.endY + 0.5) * cellPx} r="5" fill="#fb923c" />
                 </svg>
                 <div
                   className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-xl bg-slate-950/95 border border-orange-400 text-xs font-black text-orange-200 shadow-xl whitespace-nowrap"
                   style={{
-                    left: `${((rulerState.startX + rulerState.endX) / 2 + 0.5) * cellW}px`,
-                    top: `${((rulerState.startY + rulerState.endY) / 2 + 0.5) * cellH}px`
+                    left: `${ox + ((rulerState.startX + rulerState.endX) / 2 + 0.5) * cellPx}px`,
+                    top: `${oy + ((rulerState.startY + rulerState.endY) / 2 + 0.5) * cellPx}px`
                   }}
                 >
                   {formatMeters(rulerSquares, cellMeters)} • {rulerSquares} qd
@@ -6988,8 +8004,52 @@ function TacticalBoard({
               </>
             )}
 
-            {/* TOKENS DA CENA ATIVA (COM BARRA DE PV E PVIN) */}
+            {/* CAMADA DE NÉVOA DE GUERRA (FOG OF WAR — SVG MASK ULTRA-RÁPIDA) */}
+            {fogEnabled && (
+              <svg
+                width={boardWidth}
+                height={boardHeight}
+                className="absolute inset-0 pointer-events-none z-[22]"
+              >
+                <defs>
+                  <mask id={`fog-mask-${activeScene?.id || 'main'}`}>
+                    <rect x="0" y="0" width={boardWidth} height={boardHeight} fill="white" />
+                    {revealedArray.map((cellKey) => {
+                      const [cxStr, cyStr] = String(cellKey).split(',');
+                      const cx = Number(cxStr);
+                      const cy = Number(cyStr);
+                      if (Number.isNaN(cx) || Number.isNaN(cy)) return null;
+                      return (
+                        <rect
+                          key={cellKey}
+                          x={ox + cx * cellPx - 1}
+                          y={oy + cy * cellPx - 1}
+                          width={cellPx + 2}
+                          height={cellPx + 2}
+                          rx={Math.max(2, cellPx * 0.14)}
+                          fill="black"
+                        />
+                      );
+                    })}
+                  </mask>
+                </defs>
+                <rect
+                  x="0"
+                  y="0"
+                  width={boardWidth}
+                  height={boardHeight}
+                  fill={isGM ? 'rgba(5, 8, 20, 0.54)' : 'rgba(4, 7, 15, 0.98)'}
+                  mask={`url(#fog-mask-${activeScene?.id || 'main'})`}
+                />
+              </svg>
+            )}
+
+            {/* TOKENS DA CENA ATIVA */}
             {tokens.map((tk) => {
+              const revealed = isTokenRevealedInFog(tk);
+              // Para jogadores, inimigos dentro da névoa ficam completamente ocultos!
+              if (!isGM && !revealed) return null;
+
               const tkKey = tk.tokenId || tk.id;
               const size = Math.max(1, Math.min(3, Number(tk.size) || 1));
               const isDragging = dragState?.tokenId === tkKey && dragState.moved;
@@ -7005,16 +8065,15 @@ function TacticalBoard({
               const pvinCur = Math.max(0, Number(tk.pvin ?? 0));
               const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
 
-              const tokenW = size * cellW;
-              const tokenH = size * cellH;
-              const avatarPx = Math.max(20, Math.round(Math.min(tokenW, tokenH) * 0.7));
+              const tokenPx = size * cellPx;
+              const avatarPx = Math.max(20, Math.round(tokenPx * 0.7));
 
               const leftPx = isDragging
-                ? dragState.px - tokenW / 2
-                : Math.min(cols - size, Math.max(0, Number(tk.x) || 0)) * cellW;
+                ? dragState.px - tokenPx / 2
+                : ox + (Number(tk.x) || 0) * cellPx;
               const topPx = isDragging
-                ? dragState.py - tokenH / 2
-                : Math.min(rows - size, Math.max(0, Number(tk.y) || 0)) * cellH;
+                ? dragState.py - tokenPx / 2
+                : oy + (Number(tk.y) || 0) * cellPx;
 
               return (
                 <div
@@ -7048,14 +8107,14 @@ function TacticalBoard({
                   style={{
                     left: `${leftPx}px`,
                     top: `${topPx}px`,
-                    width: `${tokenW}px`,
-                    height: `${tokenH}px`,
+                    width: `${tokenPx}px`,
+                    height: `${tokenPx}px`,
                     touchAction: draggable ? 'none' : 'auto',
-                    zIndex: isDragging ? 40 : isSelected ? 25 : 15
+                    zIndex: isDragging ? 40 : isSelected ? 28 : 24
                   }}
                   className={`absolute p-1 flex flex-col items-center justify-center transition-shadow ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                  } ${isDragging ? 'scale-105 opacity-95' : ''}`}
+                  } ${isDragging ? 'scale-105 opacity-95' : ''} ${isGM && fogEnabled && !revealed ? 'opacity-65' : ''}`}
                 >
                   {/* BARRAS DE PV E PVIN */}
                   <div className="w-[94%] -mt-2 mb-0.5 space-y-[2px] pointer-events-none z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
@@ -7078,7 +8137,7 @@ function TacticalBoard({
                     )}
                   </div>
 
-                  {/* AVATAR CIRCULAR PERFEITO DO TOKEN */}
+                  {/* AVATAR CIRCULAR */}
                   <div
                     className={`relative rounded-full overflow-hidden flex items-center justify-center bg-slate-900 shadow-lg shrink-0 ${
                       isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''
@@ -7086,7 +8145,7 @@ function TacticalBoard({
                     style={{
                       width: `${avatarPx}px`,
                       height: `${avatarPx}px`,
-                      border: `3px solid ${tk.color || '#22d3ee'}`,
+                      border: `3px ${isGM && fogEnabled && !revealed ? 'dashed' : 'solid'} ${tk.color || '#22d3ee'}`,
                       boxShadow: `0 0 12px ${(tk.color || '#22d3ee')}66`
                     }}
                   >
@@ -7094,6 +8153,11 @@ function TacticalBoard({
                     {hpCur === 0 && (
                       <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
                         <Skull className="w-4 h-4 text-rose-400" />
+                      </div>
+                    )}
+                    {isGM && fogEnabled && !revealed && (
+                      <div title="Oculto dos jogadores pela névoa" className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-indigo-950/90 border border-indigo-400 text-indigo-200">
+                        <EyeOff className="w-2.5 h-2.5" />
                       </div>
                     )}
                   </div>
@@ -7108,9 +8172,9 @@ function TacticalBoard({
           </div>
         </div>
 
-        {/* BARRA FLUTUANTE DO TOKEN SELECIONADO */}
+        {/* BARRA FLUTUANTE DO TOKEN SELECIONADO (+ ATAQUES DO BESTIÁRIO COM ROLAGEM 1-CLIQUE!) */}
         {selectedToken && (
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-cyan-500/50 rounded-2xl p-3 shadow-2xl space-y-2.5">
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-cyan-500/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-h-[65%] overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div
@@ -7120,22 +8184,43 @@ function TacticalBoard({
                   <TokenAvatar name={selectedToken.name} photo={selectedToken.photo} isDigimon={Boolean(selectedToken.isDigimon)} />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs sm:text-sm font-black text-white truncate">{selectedToken.name}</span>
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
                       {colIndexToLetters(Number(selectedToken.x) || 0)}{(Number(selectedToken.y) || 0) + 1}
                     </span>
-                    <span className="text-[10px] text-slate-400">
-                      Dono: <strong className="text-slate-200">{selectedToken.ownerName || 'Mesa'}</strong>
-                    </span>
+                    {selectedToken.bestiaryData && (
+                      <>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 font-bold">
+                          CA {selectedToken.bestiaryData.armor}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
+                          ND {selectedToken.bestiaryData.nd}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-bold">
+                          {selectedToken.bestiaryData.speed}
+                        </span>
+                      </>
+                    )}
                   </div>
-                  {!canControlToken(selectedToken) && (
-                    <p className="text-[10px] text-amber-300">Somente o dono deste token ou o Mestre podem editá-lo.</p>
-                  )}
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
+                {isGM && selectedToken.bestiaryData && (
+                  <button
+                    type="button"
+                    onClick={() => setShowTokenStatblock((p) => !p)}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 ${
+                      showTokenStatblock
+                        ? 'bg-orange-600 border-orange-400 text-white'
+                        : 'bg-orange-950/60 hover:bg-orange-900/70 border-orange-500/40 text-orange-200'
+                    }`}
+                  >
+                    <Swords className="w-3.5 h-3.5" /> Ataques ({selectedToken.bestiaryData.attacks?.length || 0})
+                  </button>
+                )}
+
                 {canControlToken(selectedToken) && (
                   <>
                     <div className="inline-flex bg-slate-950 border border-slate-800 rounded-lg p-0.5">
@@ -7143,12 +8228,7 @@ function TacticalBoard({
                         <button
                           key={sz}
                           type="button"
-                          onClick={() => onUpsertToken({
-                            ...selectedToken,
-                            size: sz,
-                            x: Math.min(cols - sz, Number(selectedToken.x) || 0),
-                            y: Math.min(rows - sz, Number(selectedToken.y) || 0)
-                          })}
+                          onClick={() => onUpsertToken({ ...selectedToken, size: sz })}
                           className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                             (selectedToken.size || 1) === sz ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
                           }`}
@@ -7157,6 +8237,25 @@ function TacticalBoard({
                         </button>
                       ))}
                     </div>
+
+                    {isGM && fogEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextVision = !isAllyVisionToken(selectedToken);
+                          onUpsertToken({ ...selectedToken, hasVision: nextVision });
+                          if (nextVision) revealAroundToken({ ...selectedToken, hasVision: true });
+                        }}
+                        title="Define se este token revela névoa ao se mover"
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 ${
+                          isAllyVisionToken(selectedToken)
+                            ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200'
+                            : 'bg-slate-800 border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        <Eye className="w-3 h-3" /> Visão
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -7185,13 +8284,10 @@ function TacticalBoard({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        onDeleteToken(selectedToken);
-                        setSelectedTokenId(null);
-                      }}
+                      onClick={() => { onDeleteToken(selectedToken); setSelectedTokenId(null); }}
                       className="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-800 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1"
                     >
-                      <Trash2 className="w-3.5 h-3.5" /> Remover
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </>
                 )}
@@ -7200,6 +8296,64 @@ function TacticalBoard({
                 </button>
               </div>
             </div>
+
+            {/* STATBLOCK & ROLAGEM DIRETA DO INIMIGO DO BESTIÁRIO */}
+            {isGM && showTokenStatblock && selectedToken.bestiaryData && (
+              <div className="bg-slate-950/95 border border-orange-500/35 rounded-xl p-2.5 space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-bold">{selectedToken.bestiaryData.type}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200 font-bold">{selectedToken.bestiaryData.element}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
+                    FOR {selectedToken.bestiaryData.attrs?.forca ?? 0} • ESP {selectedToken.bestiaryData.attrs?.espirito ?? 0} • AGI {selectedToken.bestiaryData.attrs?.agilidade ?? 0} • RES {selectedToken.bestiaryData.attrs?.resistencia ?? 0}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">CD {selectedToken.bestiaryData.cd}</span>
+                </div>
+
+                {(selectedToken.bestiaryData.attacks || []).length > 0 && (
+                  <div className="space-y-1.5">
+                    {selectedToken.bestiaryData.attacks.map((atk) => (
+                      <div key={atk.id} className="bg-slate-900/90 border border-slate-800 rounded-lg p-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-bold text-white">{atk.name}</span>
+                            <span className="text-[10px] font-mono text-cyan-300">{atk.rollFormula}</span>
+                            <span className="text-[10px] font-mono text-orange-300">{atk.damageFormula}</span>
+                            <span className="text-[10px] text-slate-400">({atk.action})</span>
+                          </div>
+                          {atk.desc && <p className="text-[10px] text-slate-400 mt-0.5 line-clamp-2">{atk.desc}</p>}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'hit')}
+                            className="px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
+                          >
+                            Acerto
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage')}
+                            className="px-2 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
+                          >
+                            Dano
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {(selectedToken.bestiaryData.passives || []).length > 0 && (
+                  <div className="space-y-1 pt-1 border-t border-slate-800">
+                    {selectedToken.bestiaryData.passives.map((p) => (
+                      <div key={p.id} className="text-[10px] text-slate-300">
+                        <strong className="text-amber-300">{p.name}:</strong> {p.desc}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {canControlToken(selectedToken) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-800">
@@ -7337,7 +8491,174 @@ function TacticalBoard({
         )}
       </div>
 
-      {/* MODAL: IMPORTAR TOKENS DAS FICHAS OU CRIAR INIMIGO/NPC */}
+      {/* ================================================================== */}
+      {/* MODAL: BESTIÁRIO OFICIAL AO VIVO (MESTRE PUXA DIRETO PARA O MAPA)  */}
+      {/* ================================================================== */}
+      {isGM && showBestiaryModal && (
+        <div className="fixed inset-0 z-[55] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-rose-500/50 rounded-2xl max-w-3xl w-full p-5 space-y-3.5 shadow-2xl max-h-[88vh] flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-black text-rose-300 flex items-center gap-2">
+                  <BookMarked className="w-5 h-5 text-rose-400" /> Bestiário Oficial (Google Sheets Ao Vivo)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  {bestiary.length} criaturas sincronizadas{bestiaryLastSync ? ` às ${bestiaryLastSync}` : ''} • Atualiza automaticamente ao adicionar novas fichas na planilha
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSyncingBestiary}
+                  onClick={onSyncBestiary}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBestiary ? 'animate-spin' : ''}`} />
+                  {isSyncingBestiary ? 'Atualizando...' : 'Atualizar Agora'}
+                </button>
+                <button onClick={() => setShowBestiaryModal(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Filtros de Estágio + Busca */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['Todos', 'Bebê', 'Rookie', 'Champion', 'Ultimate', 'Mega'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setBestiaryStageFilter(st)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition ${
+                    bestiaryStageFilter === st
+                      ? 'bg-rose-600 border-rose-400 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {st}
+                  {st !== 'Todos' && (
+                    <span className="ml-1 text-[10px] opacity-75">
+                      ({bestiary.filter((b) => b.stage === st).length})
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                autoFocus
+                value={bestiarySearch}
+                onChange={(e) => setBestiarySearch(e.target.value)}
+                placeholder="Pesquisar criatura por nome, elemento, tipo ou ND..."
+                className="w-full bg-slate-950 border border-slate-700 focus:border-rose-400 rounded-xl pl-9 pr-3 py-2 text-xs outline-none"
+              />
+            </div>
+
+            {/* Lista de Criaturas */}
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {isSyncingBestiary && bestiary.length === 0 ? (
+                <div className="text-center py-10 text-xs text-slate-400 flex flex-col items-center gap-2">
+                  <RefreshCw className="w-6 h-6 text-rose-400 animate-spin" />
+                  <span>Carregando criaturas da planilha do Bestiário...</span>
+                </div>
+              ) : filteredBestiary.length === 0 ? (
+                <div className="text-center py-10 text-xs text-slate-500">
+                  Nenhuma criatura encontrada com esse filtro.
+                </div>
+              ) : (
+                filteredBestiary.map((cr) => {
+                  const isExp = expandedBestiaryId === cr.id;
+                  return (
+                    <div key={cr.id} className="bg-slate-950/90 border border-slate-800 hover:border-rose-500/40 rounded-xl p-3 space-y-2 transition">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-900 border-2 border-rose-500/60 flex items-center justify-center shrink-0">
+                            <TokenAvatar name={cr.name} photo="" isDigimon />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-sm font-black text-white">{cr.name}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">{cr.stage}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">ND {cr.nd}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200">{cr.type}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200">{cr.element}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                              <span><strong className="text-emerald-400">PV {cr.hpMax}</strong></span>
+                              <span><strong className="text-cyan-300">CA {cr.armor}</strong></span>
+                              <span>Desl. {cr.speed}</span>
+                              <span>CD {cr.cd}</span>
+                              {cr.xp && <span className="text-amber-300">{cr.xp}</span>}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedBestiaryId(isExp ? null : cr.id)}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold"
+                          >
+                            {isExp ? 'Ocultar' : 'Detalhes'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSpawnBestiaryCreature(cr)}
+                            className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white text-xs font-extrabold shadow"
+                          >
+                            + Colocar no Mapa
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExp && (
+                        <div className="pt-2 border-t border-slate-800 space-y-2 text-[11px]">
+                          <div className="flex flex-wrap gap-2 text-slate-300">
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">FOR {cr.attrs?.forca ?? 0}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">ESP {cr.attrs?.espirito ?? 0}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">AGI {cr.attrs?.agilidade ?? 0}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">RES {cr.attrs?.resistencia ?? 0}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">Prof. {cr.proficiency}</span>
+                          </div>
+                          {cr.attacks.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] uppercase font-bold text-orange-300">Ataques</div>
+                              {cr.attacks.map((atk) => (
+                                <div key={atk.id} className="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
+                                  <span className="font-bold text-white">{atk.name}</span>
+                                  <span className="ml-2 font-mono text-cyan-300">{atk.rollFormula}</span>
+                                  <span className="ml-2 font-mono text-orange-300">{atk.damageFormula}</span>
+                                  <span className="ml-2 text-slate-400">({atk.action})</span>
+                                  {atk.desc && <p className="text-[10px] text-slate-400 mt-0.5">{atk.desc}</p>}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {cr.passives.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] uppercase font-bold text-amber-300">Passivas & Especiais</div>
+                              {cr.passives.map((p) => (
+                                <div key={p.id} className="text-[10px] text-slate-300">
+                                  <strong className="text-amber-200">{p.name}:</strong> {p.desc}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: IMPORTAR TOKENS DAS FICHAS OU CRIAR TOKEN PERSONALIZADO */}
       {showAddModal && (
         <div className="fixed inset-0 z-[55] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[88vh] flex flex-col">
@@ -7367,7 +8688,7 @@ function TacticalBoard({
                   addTab === 'custom' ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {isGM ? 'Criar Inimigo / NPC / Chefe' : 'Token Personalizado'}
+                {isGM ? 'Criar NPC / Customizado' : 'Token Personalizado'}
               </button>
             </div>
 
