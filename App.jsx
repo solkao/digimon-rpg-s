@@ -9,7 +9,7 @@ import {
   LogIn, LogOut, Mail, KeyRound, Users, Crown, Eye, ArrowLeft,
   Send, MessageSquare, Map as MapIcon, LayoutGrid, Ruler, Move,
   Unlock, Maximize2, Minimize2, ZoomIn, ZoomOut, UserPlus,
-  PanelRightClose, PanelRightOpen, FileText
+  PanelRightClose, PanelRightOpen, FileText, Layers, Pencil
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -747,15 +747,27 @@ const compressMapImageFile = (file) =>
     reader.readAsDataURL(file);
   });
 
-const DEFAULT_BOARD_CONFIG = {
+const DEFAULT_SCENE_ID = 'scene-default';
+
+const createDefaultScene = (overrides = {}) => ({
+  id: DEFAULT_SCENE_ID,
+  name: 'Cena Principal',
   mapImage: '',
+  mapAspect: 0,
   showGrid: true,
   cols: 20,
   rows: 14,
   gridColor: '#22d3ee',
   gridOpacity: 0.32,
-  playersCanMove: true,
-  cellMeters: 1.5
+  cellMeters: 1.5,
+  createdAt: 0,
+  updatedAt: 0,
+  ...overrides
+});
+
+const DEFAULT_BOARD_CONFIG = {
+  ...createDefaultScene(),
+  playersCanMove: true
 };
 
 const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
@@ -1062,7 +1074,9 @@ export default function App() {
   const [campaignSheets, setCampaignSheets] = useState([]);
   const [activeCampaignSheetId, setActiveCampaignSheetId] = useState(null);
   const [campaignRolls, setCampaignRolls] = useState([]);
-  const [boardConfig, setBoardConfig] = useState(DEFAULT_BOARD_CONFIG);
+  const [boardScenes, setBoardScenes] = useState(() => [createDefaultScene()]);
+  const [activeSceneId, setActiveSceneId] = useState(DEFAULT_SCENE_ID);
+  const [playersCanMove, setPlayersCanMove] = useState(true);
   const [boardTokens, setBoardTokens] = useState([]);
   const [boardSheetDrawerOpen, setBoardSheetDrawerOpen] = useState(false);
   const [boardChatOpen, setBoardChatOpen] = useState(true);
@@ -1138,11 +1152,16 @@ export default function App() {
   const animatedRollIdsRef = useRef(new Set());
   const rollsInitializedRef = useRef(false);
   const boardTokensRef = useRef([]);
-  const latestMapDocIdRef = useRef(null);
-  const latestGridDocIdRef = useRef(null);
+  const latestVttStateDocIdRef = useRef(null);
+  const latestSceneMetaDocIdsRef = useRef({});
+  const latestSceneMapDocIdsRef = useRef({});
+  const activeSceneIdRef = useRef(DEFAULT_SCENE_ID);
   useEffect(() => {
     boardTokensRef.current = boardTokens;
   }, [boardTokens]);
+  useEffect(() => {
+    activeSceneIdRef.current = activeSceneId;
+  }, [activeSceneId]);
 
   useEffect(() => {
     dice3dEnabledRef.current = dice3dEnabled;
@@ -1362,7 +1381,9 @@ export default function App() {
     if (!activeCampaign || !user || !db) {
       setCampaignSheets([]);
       setCampaignRolls([]);
-      setBoardConfig(DEFAULT_BOARD_CONFIG);
+      setBoardScenes([createDefaultScene()]);
+      setActiveSceneId(DEFAULT_SCENE_ID);
+      setPlayersCanMove(true);
       setBoardTokens([]);
       return;
     }
@@ -1389,15 +1410,17 @@ export default function App() {
     );
 
     rollsInitializedRef.current = false;
-    latestMapDocIdRef.current = null;
-    latestGridDocIdRef.current = null;
+    latestVttStateDocIdRef.current = null;
+    latestSceneMetaDocIdsRef.current = {};
+    latestSceneMapDocIdsRef.current = {};
     const rollsCol = collection(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls');
     const unsubRolls = onSnapshot(
       rollsCol,
       (snapshot) => {
         const list = [];
-        let latestMapEvent = null;
-        let latestGridEvent = null;
+        let latestVttState = null;
+        const sceneMetaMap = new Map();
+        const sceneMapImageMap = new Map();
         const tokenByKey = new Map();
 
         snapshot.forEach((d) => {
@@ -1405,42 +1428,105 @@ export default function App() {
           const docId = d.id;
           const ts = Number(data?.updatedAt || data?.createdAt || 0);
 
-          if (data?.type === 'board_map' || docId.startsWith('__bmap_')) {
-            if (!latestMapEvent || ts >= latestMapEvent._ts) {
-              latestMapEvent = { ...data, _docId: docId, _ts: ts };
+          if (data?.type === 'board_vtt_state' || docId.startsWith('__vttst_')) {
+            if (!latestVttState || ts >= latestVttState._ts) {
+              latestVttState = { ...data, _docId: docId, _ts: ts };
+            }
+          } else if (data?.type === 'board_scene_meta' || docId.startsWith('__scmeta_')) {
+            const scId = data?.sceneId || DEFAULT_SCENE_ID;
+            const prev = sceneMetaMap.get(scId);
+            if (!prev || ts >= prev._ts) {
+              sceneMetaMap.set(scId, { ...data, sceneId: scId, _docId: docId, _ts: ts });
+            }
+          } else if (data?.type === 'board_scene_map' || docId.startsWith('__scmap_')) {
+            const scId = data?.sceneId || DEFAULT_SCENE_ID;
+            const prev = sceneMapImageMap.get(scId);
+            if (!prev || ts >= prev._ts) {
+              sceneMapImageMap.set(scId, { ...data, sceneId: scId, _docId: docId, _ts: ts });
+            }
+          } else if (data?.type === 'board_map' || docId.startsWith('__bmap_')) {
+            // Retrocompatibilidade com mapa único anterior -> Cena Principal
+            const prev = sceneMapImageMap.get(DEFAULT_SCENE_ID);
+            if (!prev || ts >= prev._ts) {
+              sceneMapImageMap.set(DEFAULT_SCENE_ID, { ...data, sceneId: DEFAULT_SCENE_ID, _docId: docId, _ts: ts });
             }
           } else if (data?.type === 'board_grid' || docId.startsWith('__bgrid_')) {
-            if (!latestGridEvent || ts >= latestGridEvent._ts) {
-              latestGridEvent = { ...data, _docId: docId, _ts: ts };
+            const prev = sceneMetaMap.get(DEFAULT_SCENE_ID);
+            if (!prev || ts >= prev._ts) {
+              sceneMetaMap.set(DEFAULT_SCENE_ID, { name: 'Cena Principal', ...data, sceneId: DEFAULT_SCENE_ID, _docId: docId, _ts: ts });
+            }
+            if (data?.playersCanMove !== undefined && (!latestVttState || ts >= latestVttState._ts)) {
+              latestVttState = { ...(latestVttState || {}), playersCanMove: data.playersCanMove, _docId: latestVttState?._docId || null, _ts: ts };
             }
           } else if (docId === '__board_map__' || data?.type === 'board_config') {
-            if (!latestGridEvent || ts >= latestGridEvent._ts) {
-              latestGridEvent = { ...data, _docId: docId, _ts: ts };
+            const prevMeta = sceneMetaMap.get(DEFAULT_SCENE_ID);
+            if (!prevMeta || ts >= prevMeta._ts) {
+              sceneMetaMap.set(DEFAULT_SCENE_ID, { name: 'Cena Principal', ...data, sceneId: DEFAULT_SCENE_ID, _docId: docId, _ts: ts });
             }
-            if (data?.mapImage !== undefined && (!latestMapEvent || ts >= latestMapEvent._ts)) {
-              latestMapEvent = { mapImage: data.mapImage, _docId: docId, _ts: ts };
+            if (data?.mapImage !== undefined) {
+              const prevMap = sceneMapImageMap.get(DEFAULT_SCENE_ID);
+              if (!prevMap || ts >= prevMap._ts) {
+                sceneMapImageMap.set(DEFAULT_SCENE_ID, { mapImage: data.mapImage, sceneId: DEFAULT_SCENE_ID, _docId: docId, _ts: ts });
+              }
             }
           } else if (data?.type === 'board_token' || docId.startsWith('__token_') || docId.startsWith('__tkev_')) {
             const logicalId = data?.tokenId || docId;
             const prev = tokenByKey.get(logicalId);
             if (!prev || ts >= prev._ts) {
-              tokenByKey.set(logicalId, { ...data, id: logicalId, tokenId: logicalId, _docId: docId, _ts: ts });
+              tokenByKey.set(logicalId, {
+                ...data,
+                id: logicalId,
+                tokenId: logicalId,
+                sceneId: data?.sceneId || DEFAULT_SCENE_ID,
+                _docId: docId,
+                _ts: ts
+              });
             }
           } else {
             list.push({ ...data, id: docId });
           }
         });
 
-        latestMapDocIdRef.current = latestMapEvent?._docId || null;
-        latestGridDocIdRef.current = latestGridEvent?._docId || null;
+        latestVttStateDocIdRef.current = latestVttState?._docId || null;
+        const nextMetaDocIds = {};
+        const nextMapDocIds = {};
+        const allSceneIds = new Set([DEFAULT_SCENE_ID, ...sceneMetaMap.keys(), ...sceneMapImageMap.keys()]);
+        const assembledScenes = [];
 
-        const mergedBoard = {
-          ...DEFAULT_BOARD_CONFIG,
-          ...(latestGridEvent || {}),
-          mapImage: latestMapEvent !== null
-            ? (latestMapEvent.mapImage || '')
-            : (latestGridEvent?.mapImage || '')
-        };
+        allSceneIds.forEach((scId) => {
+          const meta = sceneMetaMap.get(scId);
+          const mapEv = sceneMapImageMap.get(scId);
+          if (meta?._docId) nextMetaDocIds[scId] = meta._docId;
+          if (mapEv?._docId) nextMapDocIds[scId] = mapEv._docId;
+          if (meta?.deleted) return;
+          assembledScenes.push(createDefaultScene({
+            id: scId,
+            name: meta?.name || (scId === DEFAULT_SCENE_ID ? 'Cena Principal' : 'Nova Cena'),
+            showGrid: meta?.showGrid !== undefined ? meta.showGrid : true,
+            cols: meta?.cols ?? 20,
+            rows: meta?.rows ?? 14,
+            gridColor: meta?.gridColor || '#22d3ee',
+            gridOpacity: meta?.gridOpacity ?? 0.32,
+            cellMeters: meta?.cellMeters ?? 1.5,
+            mapImage: mapEv !== undefined ? (mapEv.mapImage || '') : (meta?.mapImage || ''),
+            mapAspect: Number(mapEv?.mapAspect || meta?.mapAspect || 0),
+            createdAt: meta?.createdAt || mapEv?.createdAt || (scId === DEFAULT_SCENE_ID ? 0 : 1),
+            updatedAt: Math.max(meta?._ts || 0, mapEv?._ts || 0)
+          }));
+        });
+
+        if (assembledScenes.length === 0) {
+          assembledScenes.push(createDefaultScene());
+        }
+        assembledScenes.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+        latestSceneMetaDocIdsRef.current = nextMetaDocIds;
+        latestSceneMapDocIdsRef.current = nextMapDocIds;
+
+        const targetActiveSceneId =
+          latestVttState?.activeSceneId && assembledScenes.some((s) => s.id === latestVttState.activeSceneId)
+            ? latestVttState.activeSceneId
+            : assembledScenes[0].id;
 
         const activeTokens = Array.from(tokenByKey.values())
           .filter((tk) => !tk.deleted)
@@ -1448,7 +1534,9 @@ export default function App() {
 
         list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-        setBoardConfig(mergedBoard);
+        setBoardScenes(assembledScenes);
+        setActiveSceneId(targetActiveSceneId);
+        setPlayersCanMove(latestVttState?.playersCanMove !== undefined ? Boolean(latestVttState.playersCanMove) : true);
         setBoardTokens(activeTokens);
 
         if (!rollsInitializedRef.current) {
@@ -1846,91 +1934,261 @@ export default function App() {
   }, [showToast]);
 
   // ============================================================================
-  // AÇÕES DO TABULEIRO / GRID TÁTICO (CREATE-ONLY NO FIRESTORE — 100% ESTÁVEL)
+  // AÇÕES DO TABULEIRO / CENAS / GRID TÁTICO (CREATE-ONLY — 100% ESTÁVEL)
   // ============================================================================
-  const handleUpdateBoardConfig = useCallback(async (patch) => {
-    if (!activeCampaign || !user || !db) return;
-    if (!isGM) {
-      showToast('Apenas o Mestre pode alterar o mapa e a grade.', 'info');
-      return false;
-    }
+  const activeScene = useMemo(
+    () => boardScenes.find((s) => s.id === activeSceneId) || boardScenes[0] || createDefaultScene(),
+    [boardScenes, activeSceneId]
+  );
 
+  const boardConfig = useMemo(
+    () => ({ ...activeScene, playersCanMove }),
+    [activeScene, playersCanMove]
+  );
+
+  const activeSceneTokens = useMemo(
+    () => boardTokens.filter((tk) => (tk.sceneId || DEFAULT_SCENE_ID) === activeScene.id),
+    [boardTokens, activeScene.id]
+  );
+
+  const writeVttState = useCallback(async (nextActiveSceneId, nextPlayersCanMove) => {
+    if (!activeCampaign || !user || !db || !isGM) return false;
     const now = Date.now();
     const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const hasMapChange = Object.prototype.hasOwnProperty.call(patch, 'mapImage');
-    const gridPatch = { ...patch };
-    delete gridPatch.mapImage;
-    const hasGridChange = Object.keys(gridPatch).length > 0;
-
-    setBoardConfig((prev) => ({ ...prev, ...patch }));
-
+    const prevDocId = latestVttStateDocIdRef.current;
+    const docId = `__vttst_${now}-${Math.floor(Math.random() * 9999)}`;
+    setActiveSceneId(nextActiveSceneId);
+    setPlayersCanMove(Boolean(nextPlayersCanMove));
     try {
-      if (hasMapChange) {
-        const prevMapDocId = latestMapDocIdRef.current;
-        const mapDocId = `__bmap_${now}-${Math.floor(Math.random() * 9999)}`;
-        const mapPayload = {
-          id: mapDocId,
-          type: 'board_map',
-          title: 'Mapa Tático',
-          detail: 'Atualização do mapa da mesa',
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', docId),
+        sanitizeForFirestore({
+          id: docId,
+          type: 'board_vtt_state',
+          title: 'Estado da Mesa',
+          detail: 'Cena ativa / Permissões',
           time,
           createdAt: now,
           updatedAt: now,
           userId: user.uid,
           actorName: gmLabel,
-          mapImage: patch.mapImage || ''
-        };
+          activeSceneId: nextActiveSceneId,
+          playersCanMove: Boolean(nextPlayersCanMove)
+        })
+      );
+      latestVttStateDocIdRef.current = docId;
+      if (prevDocId && prevDocId !== docId) {
+        deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevDocId)).catch(() => {});
+      }
+      return true;
+    } catch (err) {
+      console.error('Erro ao atualizar estado da mesa:', err);
+      showToast('Erro ao sincronizar estado da mesa.', 'error');
+      return false;
+    }
+  }, [activeCampaign, user, isGM, gmLabel, showToast]);
+
+  const handleUpdateBoardConfig = useCallback(async (patch, targetSceneId = null) => {
+    if (!activeCampaign || !user || !db) return false;
+    if (!isGM) {
+      showToast('Apenas o Mestre pode alterar o mapa e a grade.', 'info');
+      return false;
+    }
+
+    const scId = targetSceneId || activeScene.id;
+    const baseScene = boardScenes.find((s) => s.id === scId) || activeScene;
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+    const hasPlayersCanMove = Object.prototype.hasOwnProperty.call(patch, 'playersCanMove');
+    const hasMapChange = Object.prototype.hasOwnProperty.call(patch, 'mapImage');
+    const metaPatch = { ...patch };
+    delete metaPatch.mapImage;
+    delete metaPatch.playersCanMove;
+    const hasMetaChange = Object.keys(metaPatch).length > 0;
+
+    if (hasMapChange || hasMetaChange) {
+      setBoardScenes((prev) =>
+        prev.map((sc) => (sc.id === scId ? { ...sc, ...patch, updatedAt: now } : sc))
+      );
+    }
+
+    try {
+      if (hasPlayersCanMove) {
+        await writeVttState(activeScene.id, patch.playersCanMove);
+      }
+
+      if (hasMapChange) {
+        const prevMapDocId = latestSceneMapDocIdsRef.current[scId];
+        const mapDocId = `__scmap_${now}-${Math.floor(Math.random() * 9999)}`;
         await setDoc(
           doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', mapDocId),
-          sanitizeForFirestore(mapPayload)
+          sanitizeForFirestore({
+            id: mapDocId,
+            type: 'board_scene_map',
+            sceneId: scId,
+            title: `Mapa: ${baseScene.name}`,
+            detail: 'Atualização do mapa da cena',
+            time,
+            createdAt: now,
+            updatedAt: now,
+            userId: user.uid,
+            actorName: gmLabel,
+            mapImage: patch.mapImage || '',
+            mapAspect: Number(patch.mapAspect ?? baseScene.mapAspect ?? 0)
+          })
         );
-        latestMapDocIdRef.current = mapDocId;
+        latestSceneMapDocIdsRef.current[scId] = mapDocId;
         if (prevMapDocId && prevMapDocId !== mapDocId) {
           deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevMapDocId)).catch(() => {});
         }
       }
 
-      if (hasGridChange) {
-        const prevGridDocId = latestGridDocIdRef.current;
-        const gridDocId = `__bgrid_${now + 1}-${Math.floor(Math.random() * 9999)}`;
-        const nextGrid = {
-          showGrid: boardConfig.showGrid,
-          cols: boardConfig.cols,
-          rows: boardConfig.rows,
-          gridColor: boardConfig.gridColor,
-          gridOpacity: boardConfig.gridOpacity,
-          playersCanMove: boardConfig.playersCanMove,
-          cellMeters: boardConfig.cellMeters,
-          ...gridPatch
-        };
-        const gridPayload = {
-          id: gridDocId,
-          type: 'board_grid',
-          title: 'Grade Tática',
-          detail: 'Configuração da grade',
-          time,
-          createdAt: now + 1,
-          updatedAt: now + 1,
-          userId: user.uid,
-          actorName: gmLabel,
-          ...nextGrid
+      if (hasMetaChange) {
+        const prevMetaDocId = latestSceneMetaDocIdsRef.current[scId];
+        const metaDocId = `__scmeta_${now + 1}-${Math.floor(Math.random() * 9999)}`;
+        const nextMeta = {
+          name: baseScene.name,
+          showGrid: baseScene.showGrid,
+          cols: baseScene.cols,
+          rows: baseScene.rows,
+          gridColor: baseScene.gridColor,
+          gridOpacity: baseScene.gridOpacity,
+          cellMeters: baseScene.cellMeters,
+          mapAspect: baseScene.mapAspect || 0,
+          ...metaPatch
         };
         await setDoc(
-          doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', gridDocId),
-          sanitizeForFirestore(gridPayload)
+          doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', metaDocId),
+          sanitizeForFirestore({
+            id: metaDocId,
+            type: 'board_scene_meta',
+            sceneId: scId,
+            title: `Cena: ${nextMeta.name}`,
+            detail: 'Configuração da cena/grade',
+            time,
+            createdAt: baseScene.createdAt || now,
+            updatedAt: now + 1,
+            userId: user.uid,
+            actorName: gmLabel,
+            deleted: false,
+            ...nextMeta
+          })
         );
-        latestGridDocIdRef.current = gridDocId;
-        if (prevGridDocId && prevGridDocId !== gridDocId) {
-          deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevGridDocId)).catch(() => {});
+        latestSceneMetaDocIdsRef.current[scId] = metaDocId;
+        if (prevMetaDocId && prevMetaDocId !== metaDocId) {
+          deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevMetaDocId)).catch(() => {});
         }
       }
       return true;
     } catch (err) {
-      console.error('Erro ao salvar configuração do tabuleiro:', err);
+      console.error('Erro ao salvar cena/tabuleiro:', err);
       showToast(`Erro ao salvar no Firebase (${err?.code || 'tamanho/permissão'}). Tente outra imagem ou URL.`, 'error');
       return false;
     }
-  }, [activeCampaign, user, isGM, boardConfig, gmLabel, showToast]);
+  }, [activeCampaign, user, isGM, activeScene, boardScenes, gmLabel, writeVttState, showToast]);
+
+  const handleCreateScene = useCallback(async (sceneName) => {
+    if (!activeCampaign || !user || !db || !isGM) return false;
+    const cleanName = String(sceneName || '').trim() || `Cena ${boardScenes.length + 1}`;
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const newSceneId = `scene-${now}-${Math.floor(Math.random() * 999)}`;
+    const newScene = createDefaultScene({
+      id: newSceneId,
+      name: cleanName,
+      createdAt: now,
+      updatedAt: now
+    });
+
+    setBoardScenes((prev) => [...prev, newScene]);
+    try {
+      const metaDocId = `__scmeta_${now}-${Math.floor(Math.random() * 9999)}`;
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', metaDocId),
+        sanitizeForFirestore({
+          id: metaDocId,
+          type: 'board_scene_meta',
+          sceneId: newSceneId,
+          title: `Nova Cena: ${cleanName}`,
+          detail: 'Cena criada',
+          time,
+          userId: user.uid,
+          actorName: gmLabel,
+          deleted: false,
+          ...newScene
+        })
+      );
+      latestSceneMetaDocIdsRef.current[newSceneId] = metaDocId;
+      await writeVttState(newSceneId, playersCanMove);
+      showToast(`Cena "${cleanName}" criada e ativada para a mesa!`, 'success');
+      return true;
+    } catch (err) {
+      console.error('Erro ao criar cena:', err);
+      showToast('Não foi possível criar a cena.', 'error');
+      return false;
+    }
+  }, [activeCampaign, user, isGM, boardScenes.length, gmLabel, playersCanMove, writeVttState, showToast]);
+
+  const handleSelectScene = useCallback(async (sceneId) => {
+    if (!isGM) return;
+    const found = boardScenes.find((s) => s.id === sceneId);
+    if (!found) return;
+    const ok = await writeVttState(sceneId, playersCanMove);
+    if (ok) showToast(`Cena "${found.name}" agora está AO VIVO para toda a mesa!`, 'success');
+  }, [isGM, boardScenes, playersCanMove, writeVttState, showToast]);
+
+  const handleRenameScene = useCallback(async (sceneId, newName) => {
+    const clean = String(newName || '').trim();
+    if (!clean) return;
+    await handleUpdateBoardConfig({ name: clean }, sceneId);
+    showToast(`Cena renomeada para "${clean}".`, 'success');
+  }, [handleUpdateBoardConfig, showToast]);
+
+  const handleDeleteScene = useCallback(async (scene) => {
+    if (!activeCampaign || !user || !db || !isGM || !scene) return;
+    if (boardScenes.length <= 1) {
+      showToast('A mesa precisa ter pelo menos 1 cena.', 'info');
+      return;
+    }
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const remaining = boardScenes.filter((s) => s.id !== scene.id);
+    const nextActive = activeScene.id === scene.id ? remaining[0].id : activeScene.id;
+    const prevMetaDocId = latestSceneMetaDocIdsRef.current[scene.id];
+    const prevMapDocId = latestSceneMapDocIdsRef.current[scene.id];
+
+    setBoardScenes(remaining);
+    try {
+      const delDocId = `__scmeta_${now}-${Math.floor(Math.random() * 9999)}`;
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', delDocId),
+        sanitizeForFirestore({
+          id: delDocId,
+          type: 'board_scene_meta',
+          sceneId: scene.id,
+          name: scene.name,
+          title: `Cena removida: ${scene.name}`,
+          detail: 'Cena excluída',
+          time,
+          createdAt: scene.createdAt || now,
+          updatedAt: now,
+          userId: user.uid,
+          actorName: gmLabel,
+          deleted: true
+        })
+      );
+      if (prevMetaDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevMetaDocId)).catch(() => {});
+      if (prevMapDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevMapDocId)).catch(() => {});
+      if (activeScene.id === scene.id) {
+        await writeVttState(nextActive, playersCanMove);
+      }
+      showToast(`Cena "${scene.name}" excluída.`, 'info');
+    } catch (err) {
+      console.error('Erro ao excluir cena:', err);
+      showToast('Erro ao excluir cena.', 'error');
+    }
+  }, [activeCampaign, user, isGM, boardScenes, activeScene.id, gmLabel, playersCanMove, writeVttState, showToast]);
 
   const handleUpsertBoardToken = useCallback(async (tokenObj) => {
     if (!activeCampaign || !user || !db) return;
@@ -1948,6 +2206,7 @@ export default function App() {
       ...cleanToken,
       id: logicalId,
       tokenId: logicalId,
+      sceneId: cleanToken.sceneId || activeSceneIdRef.current || DEFAULT_SCENE_ID,
       type: 'board_token',
       title: cleanToken.name || 'Token',
       detail: 'Token no tabuleiro',
@@ -2174,17 +2433,25 @@ export default function App() {
   };
 
   const handleRollQuickDie = useCallback((sides) => {
-    const r = rollDie(sides);
-    const isCrit = sides === 20 && r === 20;
-    const isFail = sides === 20 && r === 1;
+    const mode = rollMode;
+    const count = mode === 'abs' ? 3 : (mode === 'adv' || mode === 'dis') ? 2 : 1;
+    const rolls = Array.from({ length: count }, () => rollDie(sides));
+    const chosen = mode === 'dis' ? Math.min(...rolls) : Math.max(...rolls);
+    const isCrit = sides === 20 && chosen === 20;
+    const isFail = sides === 20 && chosen === 1;
+    const modeText =
+      mode === 'adv' ? 'Vantagem' :
+      mode === 'dis' ? 'Desvantagem' :
+      mode === 'abs' ? 'Sobrecarga' : '';
+
     addLog({
       type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
-      title: `1d${sides}`,
-      total: r,
-      detail: `Resultado: [${r}]`,
-      dice3d: { sides, rolls: [r], chosen: r, bonus: 0, mode: 'quick' }
+      title: count > 1 ? `${count}d${sides} (${modeText})` : `1d${sides}`,
+      total: chosen,
+      detail: count > 1 ? `${modeText} ${count}d${sides}: [${rolls.join(', ')}] → ${chosen}` : `Resultado: [${chosen}]`,
+      dice3d: { sides, rolls, chosen, bonus: 0, mode: count > 1 ? mode : 'quick' }
     });
-  }, [addLog]);
+  }, [addLog, rollMode]);
 
   const handleRollAttackHit = (atk) => {
     const attrVal = digiStats.eff[atk.attr] || 0;
@@ -2680,11 +2947,18 @@ export default function App() {
               user={user}
               isGM={isGM}
               boardConfig={boardConfig}
-              tokens={boardTokens}
+              scenes={boardScenes}
+              activeScene={activeScene}
+              allTokens={boardTokens}
+              tokens={activeSceneTokens}
               campaignSheets={campaignSheets}
               personalSheets={sheets}
               digimonCatalog={catalogs.digimons.items}
               onUpdateConfig={handleUpdateBoardConfig}
+              onCreateScene={handleCreateScene}
+              onSelectScene={handleSelectScene}
+              onRenameScene={handleRenameScene}
+              onDeleteScene={handleDeleteScene}
               onUpsertToken={handleUpsertBoardToken}
               onDeleteToken={handleDeleteBoardToken}
               onExitBoard={() => { setBoardSheetDrawerOpen(false); setCampaignView('dashboard'); }}
@@ -2705,7 +2979,7 @@ export default function App() {
               isGM={isGM}
               campaignSheets={campaignSheets}
               personalSheets={sheets}
-              tokenCount={boardTokens.length}
+              tokenCount={activeSceneTokens.length}
               onOpenBoard={() => setCampaignView('board')}
               onCopyCode={handleCopyInviteCode}
               onOpenSheet={(sheet) => {
@@ -4244,10 +4518,10 @@ function RollerPanel({
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         {[
-          { id: 'normal', label: 'Normal (1d20)' },
-          { id: 'adv', label: 'Vantagem (2d20)' },
-          { id: 'dis', label: 'Desvantagem' },
-          { id: 'abs', label: 'Sobrecarga (3d20)' }
+          { id: 'normal', label: 'Normal (1d)' },
+          { id: 'adv', label: 'Vantagem (2d)' },
+          { id: 'dis', label: 'Desvantagem (2d)' },
+          { id: 'abs', label: 'Sobrecarga (3d)' }
         ].map((m) => (
           <button key={m.id} onClick={() => setRollMode(m.id)} className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border ${rollMode === m.id ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200' : 'bg-slate-950 border-slate-800 text-slate-400'}`}>
             {m.label}
@@ -5572,7 +5846,7 @@ function Dice3DOverlay({ roll, onClose }) {
 }
 
 // ============================================================================
-// SUBCOMPONENTE: TABULEIRO / GRID TÁTICO TELA CHEIA (1 QUADRADO = 1,5M)
+// SUBCOMPONENTE: TABULEIRO / GRID TÁTICO TELA CHEIA + CENAS (1 QD = 1,5M)
 // ============================================================================
 const TOKEN_COLOR_PRESETS = [
   { label: 'Ciano (Domador)', value: '#22d3ee' },
@@ -5665,22 +5939,30 @@ function TokenAvatar({ name, photo, isDigimon = false }) {
 }
 
 function TacticalBoard({
-  campaign, user, isGM, boardConfig, tokens, campaignSheets, personalSheets,
-  digimonCatalog = [], onUpdateConfig, onUpsertToken, onDeleteToken,
-  onExitBoard, onCopyCode, sheetDrawerOpen, onToggleSheetDrawer,
-  chatOpen, onToggleChat, onOpenMobileRoller, showToast
+  campaign, user, isGM, boardConfig, scenes = [], activeScene, allTokens = [], tokens,
+  campaignSheets, personalSheets, digimonCatalog = [],
+  onUpdateConfig, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
+  onUpsertToken, onDeleteToken, onExitBoard, onCopyCode,
+  sheetDrawerOpen, onToggleSheetDrawer, chatOpen, onToggleChat, onOpenMobileRoller, showToast
 }) {
   const [tool, setTool] = useState('move'); // 'move' | 'ruler'
   const [zoom, setZoom] = useState(1);
   const [selectedTokenId, setSelectedTokenId] = useState(null);
   const [showMapPanel, setShowMapPanel] = useState(false);
+  const [showScenesPanel, setShowScenesPanel] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [addTab, setAddTab] = useState('sheets'); // 'sheets' | 'custom'
+
+  // Inputs do painel de Cenas
+  const [newSceneName, setNewSceneName] = useState('');
+  const [renamingSceneId, setRenamingSceneId] = useState(null);
+  const [renameSceneDraft, setRenameSceneDraft] = useState('');
 
   // Inputs do painel flutuante de mapa (Mestre)
   const [mapUrlDraft, setMapUrlDraft] = useState(boardConfig.mapImage?.startsWith('http') ? boardConfig.mapImage : '');
   const [uploadingMap, setUploadingMap] = useState(false);
   const [mapImgError, setMapImgError] = useState(false);
+  const [detectedAspect, setDetectedAspect] = useState(0);
   const mapFileRef = useRef(null);
   const tokenPhotoRef = useRef(null);
   const customPhotoRef = useRef(null);
@@ -5719,34 +6001,48 @@ function TacticalBoard({
   const cols = Math.max(6, Math.min(40, Number(boardConfig.cols) || 20));
   const rows = Math.max(6, Math.min(30, Number(boardConfig.rows) || 14));
   const cellMeters = Number(boardConfig.cellMeters) || 1.5;
-  const baseCellPx = 56;
-  const cellPx = Math.round(baseCellPx * zoom);
-  const boardWidth = cols * cellPx;
-  const boardHeight = rows * cellPx;
+
+  // PROPORÇÃO TRAVADA DA IMAGEM: alterar Colunas/Linhas NUNCA deforma o mapa!
+  const hasMapImage = Boolean(boardConfig.mapImage && !mapImgError);
+  const effectiveAspect = Number(boardConfig.mapAspect) || detectedAspect || (16 / 9);
+  const baseBoardW = hasMapImage ? 1200 : cols * 56;
+  const baseBoardH = hasMapImage ? Math.round(1200 / effectiveAspect) : rows * 56;
+  const boardWidth = Math.round(baseBoardW * zoom);
+  const boardHeight = Math.round(baseBoardH * zoom);
+  const cellW = boardWidth / cols;
+  const cellH = boardHeight / rows;
 
   useEffect(() => {
     setMapImgError(false);
-  }, [boardConfig.mapImage]);
+    setDetectedAspect(0);
+    setMapUrlDraft(boardConfig.mapImage?.startsWith('http') ? boardConfig.mapImage : '');
+  }, [boardConfig.mapImage, activeScene?.id]);
+
+  // Limpa seleção de token ao trocar de cena
+  useEffect(() => {
+    setSelectedTokenId(null);
+    setRulerState(null);
+  }, [activeScene?.id]);
 
   // Ajusta automaticamente o zoom para caber o mapa inteiro confortavelmente na tela
   const handleFitToScreen = useCallback(() => {
     const vp = viewportRef.current;
     if (!vp) return;
-    const padW = 36;
-    const padH = 36;
+    const padW = 32;
+    const padH = 32;
     const availW = Math.max(200, vp.clientWidth - padW);
     const availH = Math.max(200, vp.clientHeight - padH);
-    const fitW = availW / (cols * baseCellPx);
-    const fitH = availH / (rows * baseCellPx);
-    const ideal = Math.max(0.45, Math.min(1.6, Number(Math.min(fitW, fitH).toFixed(2))));
+    const fitW = availW / Math.max(1, baseBoardW);
+    const fitH = availH / Math.max(1, baseBoardH);
+    const ideal = Math.max(0.35, Math.min(1.6, Number(Math.min(fitW, fitH).toFixed(2))));
     setZoom(ideal);
-  }, [cols, rows]);
+  }, [baseBoardW, baseBoardH]);
 
-  // Auto-fit ao abrir o tabuleiro pela primeira vez ou trocar o tamanho da grade
+  // Auto-fit ao abrir o tabuleiro, trocar de cena ou carregar imagem (NÃO dispara ao só mudar linhas/colunas sobre mapa)
   useEffect(() => {
     const t = setTimeout(() => handleFitToScreen(), 60);
     return () => clearTimeout(t);
-  }, [handleFitToScreen]);
+  }, [activeScene?.id, hasMapImage, effectiveAspect, handleFitToScreen]);
 
   const selectedToken = useMemo(
     () => tokens.find((t) => (t.tokenId || t.id) === selectedTokenId) || null,
@@ -5765,7 +6061,6 @@ function TacticalBoard({
     return true;
   }, [canControlToken, isGM, boardConfig.playersCanMove]);
 
-  // Encontra um quadrado livre para novos tokens
   const findFreeSpot = useCallback((size = 1) => {
     const taken = new Set(tokens.map((t) => `${t.x},${t.y}`));
     const maxC = Math.max(0, cols - size);
@@ -5783,10 +6078,10 @@ function TacticalBoard({
     if (!rect) return { gx: 0, gy: 0, px: 0, py: 0 };
     const px = clientX - rect.left;
     const py = clientY - rect.top;
-    const gx = Math.max(0, Math.min(cols - 1, Math.floor(px / cellPx)));
-    const gy = Math.max(0, Math.min(rows - 1, Math.floor(py / cellPx)));
+    const gx = Math.max(0, Math.min(cols - 1, Math.floor(px / Math.max(1, cellW))));
+    const gy = Math.max(0, Math.min(rows - 1, Math.floor(py / Math.max(1, cellH))));
     return { gx, gy, px, py };
-  }, [cols, rows, cellPx]);
+  }, [cols, rows, cellW, cellH]);
 
   // Listeners globais de Arraste de Token, Régua e Pan (arrastar mapa)
   useEffect(() => {
@@ -5860,6 +6155,7 @@ function TacticalBoard({
     const stats = computeSheetTokenStats(sh, kind, digimonIdx);
     const spot = findFreeSpot(1);
     onUpsertToken({
+      sceneId: activeScene?.id || DEFAULT_SCENE_ID,
       ownerId: sh.ownerId || user.uid,
       ownerName: sh.ownerName || user.displayName || 'Domador',
       linkedSheetId: sh.campaignId === campaign.id ? sh.id : null,
@@ -5879,7 +6175,7 @@ function TacticalBoard({
       showPvin: true,
       isDigimon: kind === 'digimon'
     });
-    showToast(`Token "${stats.name}" adicionado ao tabuleiro!`, 'success');
+    showToast(`Token "${stats.name}" adicionado à cena "${activeScene?.name || 'Cena'}"!`, 'success');
   };
 
   const handleCreateCustomToken = (e) => {
@@ -5897,6 +6193,7 @@ function TacticalBoard({
     const pvin = Math.max(0, Math.min(pvinMax, Number(customToken.pvin) || 0));
 
     onUpsertToken({
+      sceneId: activeScene?.id || DEFAULT_SCENE_ID,
       ownerId: user?.uid || 'gm',
       ownerName: user?.displayName || 'Mestre',
       linkedSheetId: null,
@@ -5941,7 +6238,7 @@ function TacticalBoard({
     <div className="h-full w-full flex flex-col bg-[#050811] overflow-hidden relative">
       {/* BARRA SUPERIOR ULTRA-COMPACTA DO VTT (TELA CHEIA) */}
       <div className="shrink-0 z-20 bg-[#070b14]/95 border-b border-cyan-500/25 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
-        {/* Esquerda: Voltar + Mesa + Ficha Rápida */}
+        {/* Esquerda: Voltar + Ficha Rápida + Cenas + Ferramentas */}
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
@@ -5951,17 +6248,6 @@ function TacticalBoard({
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Mesa</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onCopyCode}
-            title={`Copiar código ${campaign.inviteCode}`}
-            className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-purple-950/50 hover:bg-purple-900/50 border border-purple-500/35 text-xs"
-          >
-            {isGM ? <Crown className="w-3.5 h-3.5 text-amber-400" /> : <Users className="w-3.5 h-3.5 text-purple-300" />}
-            <span className="font-bold text-white max-w-[140px] truncate">{campaign.name}</span>
-            <span className="font-mono text-[10px] text-cyan-300">{campaign.inviteCode}</span>
           </button>
 
           {/* BOTÃO DE ACESSO RÁPIDO À FICHA */}
@@ -5977,6 +6263,29 @@ function TacticalBoard({
             <FileText className="w-3.5 h-3.5" />
             <span>{isGM ? 'Fichas' : 'Minha Ficha'}</span>
           </button>
+
+          {/* SELETOR DE CENAS (MESTRE) OU INDICADOR DE CENA ATIVA (JOGADOR) */}
+          {isGM ? (
+            <button
+              type="button"
+              onClick={() => { setShowScenesPanel((prev) => !prev); setShowMapPanel(false); }}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition ${
+                showScenesPanel
+                  ? 'bg-purple-600 border-purple-400 text-white shadow'
+                  : 'bg-purple-950/60 hover:bg-purple-900/60 border-purple-500/40 text-purple-200'
+              }`}
+              title="Gerenciar e alternar Cenas (mapas) da Mesa"
+            >
+              <Layers className="w-3.5 h-3.5 text-purple-300" />
+              <span className="max-w-[110px] sm:max-w-[140px] truncate">{activeScene?.name || 'Cena'}</span>
+              <span className="bg-black/30 px-1.5 rounded text-[10px]">{scenes.length}</span>
+            </button>
+          ) : (
+            <div className="px-2.5 py-1.5 rounded-lg bg-purple-950/50 border border-purple-500/35 text-xs font-bold text-purple-200 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-purple-300" />
+              <span className="max-w-[130px] truncate">{activeScene?.name || 'Cena Principal'}</span>
+            </div>
+          )}
 
           <div className="h-5 w-px bg-slate-800 mx-0.5 hidden sm:block" />
 
@@ -6021,6 +6330,7 @@ function TacticalBoard({
                 type="button"
                 onClick={() => {
                   setShowMapPanel((prev) => !prev);
+                  setShowScenesPanel(false);
                   if (boardConfig.mapImage?.startsWith('http')) setMapUrlDraft(boardConfig.mapImage);
                 }}
                 className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
@@ -6055,7 +6365,7 @@ function TacticalBoard({
           <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.4, Number((z - 0.15).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}
               className="p-1 text-slate-300 hover:text-cyan-300"
               title="Diminuir zoom"
             >
@@ -6088,6 +6398,15 @@ function TacticalBoard({
             Ajustar
           </button>
 
+          <button
+            type="button"
+            onClick={onCopyCode}
+            title={`Copiar código da mesa: ${campaign.inviteCode}`}
+            className="hidden 2xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-bold text-cyan-300"
+          >
+            <Copy className="w-3 h-3" /> {campaign.inviteCode}
+          </button>
+
           {/* Toggle Chat Desktop */}
           <button
             type="button"
@@ -6116,12 +6435,160 @@ function TacticalBoard({
 
       {/* ÁREA DO MAPA EM TELA CHEIA */}
       <div className="flex-1 relative min-h-0 overflow-hidden">
-        {/* POPOVER FLUTUANTE DE MAPA & GRADE (NÃO ESMAGA O MAPA!) */}
+        {/* POPOVER FLUTUANTE DE CENAS (MÚLTIPLOS MAPAS DO MESTRE) */}
+        {isGM && showScenesPanel && (
+          <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-purple-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[82%] flex flex-col">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase text-purple-300 flex items-center gap-1.5">
+                <Layers className="w-4 h-4" /> Cenas da Aventura ({scenes.length})
+              </h3>
+              <button onClick={() => setShowScenesPanel(false)} className="p-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const ok = await onCreateScene(newSceneName);
+                if (ok) setNewSceneName('');
+              }}
+              className="flex gap-1.5"
+            >
+              <input
+                type="text"
+                value={newSceneName}
+                onChange={(e) => setNewSceneName(e.target.value)}
+                placeholder="Nome da nova cena (ex.: Floresta, Chefe...)"
+                className="flex-1 min-w-0 bg-slate-950 border border-slate-700 focus:border-purple-400 rounded-xl px-3 py-1.5 text-xs outline-none"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shrink-0 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Nova Cena
+              </button>
+            </form>
+
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {scenes.map((sc) => {
+                const isLiveScene = sc.id === activeScene?.id;
+                const scTokenCount = allTokens.filter((t) => (t.sceneId || DEFAULT_SCENE_ID) === sc.id).length;
+                const isRenaming = renamingSceneId === sc.id;
+
+                return (
+                  <div
+                    key={sc.id}
+                    className={`rounded-xl border p-2.5 flex items-center gap-2.5 transition ${
+                      isLiveScene
+                        ? 'bg-purple-950/50 border-purple-400 shadow-lg shadow-purple-950/40'
+                        : 'bg-slate-950/85 border-slate-800 hover:border-slate-600'
+                    }`}
+                  >
+                    {/* Miniatura da Cena */}
+                    <button
+                      type="button"
+                      onClick={() => { if (!isLiveScene) onSelectScene(sc.id); }}
+                      className="w-16 h-11 rounded-lg bg-slate-900 border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center"
+                      title="Ativar esta cena para a mesa"
+                    >
+                      {sc.mapImage ? (
+                        <img src={sc.mapImage} alt={sc.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <LayoutGrid className="w-5 h-5 text-cyan-500/40" />
+                      )}
+                    </button>
+
+                    {/* Info / Renomear */}
+                    <div className="flex-1 min-w-0">
+                      {isRenaming ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            await onRenameScene(sc.id, renameSceneDraft);
+                            setRenamingSceneId(null);
+                          }}
+                          className="flex gap-1"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={renameSceneDraft}
+                            onChange={(e) => setRenameSceneDraft(e.target.value)}
+                            className="flex-1 min-w-0 bg-slate-900 border border-cyan-400 rounded px-2 py-0.5 text-xs outline-none"
+                          />
+                          <button type="submit" className="px-2 py-0.5 rounded bg-cyan-600 text-white text-[10px] font-bold">OK</button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => { if (!isLiveScene) onSelectScene(sc.id); }}
+                          className="text-left w-full"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-black text-white truncate">{sc.name}</span>
+                            {isLiveScene && (
+                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
+                                AO VIVO
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {sc.cols}×{sc.rows} • {scTokenCount} token{scTokenCount === 1 ? '' : 's'}
+                          </div>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Ações da Cena */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {!isLiveScene && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectScene(sc.id)}
+                          className="px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-bold"
+                        >
+                          Ativar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenamingSceneId(sc.id);
+                          setRenameSceneDraft(sc.name);
+                        }}
+                        title="Renomear cena"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      {scenes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteScene(sc)}
+                          title="Excluir cena"
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/60"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-[10px] text-slate-400">
+              Cada cena guarda seu próprio mapa, grade e tokens. Ao clicar em <strong>Ativar</strong>, todos os jogadores mudam de cena ao vivo.
+            </p>
+          </div>
+        )}
+
+        {/* POPOVER FLUTUANTE DE MAPA & GRADE (NÃO DEFORMA A IMAGEM!) */}
         {isGM && showMapPanel && (
           <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-amber-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[82%] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
-                <ImageIcon className="w-4 h-4" /> Mapa & Grade (Ao Vivo)
+                <ImageIcon className="w-4 h-4" /> Mapa & Grade — {activeScene?.name}
               </h3>
               <button onClick={() => setShowMapPanel(false)} className="p-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white">
                 <X className="w-3.5 h-3.5" />
@@ -6130,7 +6597,7 @@ function TacticalBoard({
 
             {/* Imagem de Mapa */}
             <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
-              <div className="text-[11px] font-bold uppercase text-cyan-300">Imagem de Cenário / Mapa</div>
+              <div className="text-[11px] font-bold uppercase text-cyan-300">Imagem de Cenário desta Cena</div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -6146,8 +6613,8 @@ function TacticalBoard({
                     type="button"
                     onClick={async () => {
                       setMapUrlDraft('');
-                      await onUpdateConfig({ mapImage: '' });
-                      showToast('Mapa removido.', 'info');
+                      await onUpdateConfig({ mapImage: '', mapAspect: 0 });
+                      showToast('Mapa removido desta cena.', 'info');
                     }}
                     className="px-3 py-2 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1"
                   >
@@ -6165,13 +6632,13 @@ function TacticalBoard({
                     setUploadingMap(true);
                     try {
                       const { dataUrl, width, height } = await compressMapImageFile(f);
-                      // Ajusta linhas proporcionalmente à imagem para nunca esticar o mapa
+                      const aspect = Number((width / Math.max(1, height)).toFixed(4));
                       const targetCols = Math.max(8, Math.min(40, Number(boardConfig.cols) || 20));
-                      const autoRows = Math.max(6, Math.min(30, Math.round(targetCols * (height / Math.max(1, width)))));
-                      const ok = await onUpdateConfig({ mapImage: dataUrl, cols: targetCols, rows: autoRows });
+                      const autoRows = Math.max(6, Math.min(30, Math.round(targetCols / Math.max(0.2, aspect))));
+                      const ok = await onUpdateConfig({ mapImage: dataUrl, mapAspect: aspect, cols: targetCols, rows: autoRows });
                       if (ok) {
                         setShowMapPanel(false);
-                        showToast('Mapa salvo e sincronizado para toda a mesa!', 'success');
+                        showToast(`Mapa salvo na cena "${activeScene?.name}"!`, 'success');
                       }
                     } catch {
                       showToast('Não foi possível ler essa imagem.', 'error');
@@ -6195,7 +6662,7 @@ function TacticalBoard({
                   type="button"
                   onClick={async () => {
                     if (!mapUrlDraft.trim()) return;
-                    const ok = await onUpdateConfig({ mapImage: mapUrlDraft.trim() });
+                    const ok = await onUpdateConfig({ mapImage: mapUrlDraft.trim(), mapAspect: 0 });
                     if (ok) {
                       setShowMapPanel(false);
                       showToast('URL do mapa aplicada!', 'success');
@@ -6208,15 +6675,15 @@ function TacticalBoard({
               </div>
               {mapImgError && (
                 <p className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-500/40 rounded-lg p-2">
-                  Não foi possível carregar essa URL (o site bloqueia exibição externa ou não é link direto). Baixe a imagem e use <strong>Enviar Imagem do PC</strong>.
+                  Não foi possível carregar essa URL. Baixe a imagem e use <strong>Enviar Imagem do PC</strong>.
                 </p>
               )}
             </div>
 
-            {/* Grade */}
+            {/* Grade (mexe apenas nas linhas, mantendo a imagem intacta) */}
             <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase text-cyan-300">Grade (1 qd = 1,5m)</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase text-cyan-300">Linhas da Grade (1 qd = 1,5m)</span>
                 <label className="flex items-center gap-1.5 text-xs text-slate-200 font-semibold cursor-pointer">
                   <input
                     type="checkbox"
@@ -6224,7 +6691,7 @@ function TacticalBoard({
                     onChange={(e) => onUpdateConfig({ showGrid: e.target.checked })}
                     className="accent-cyan-400"
                   />
-                  Mostrar Grade
+                  Mostrar
                 </label>
               </div>
 
@@ -6233,10 +6700,10 @@ function TacticalBoard({
                   <span className="text-[10px] uppercase text-slate-400 block">Colunas</span>
                   <input
                     type="number"
-                    min={8}
+                    min={6}
                     max={40}
                     value={cols}
-                    onChange={(e) => onUpdateConfig({ cols: Math.max(8, Math.min(40, Number(e.target.value) || 20)) })}
+                    onChange={(e) => onUpdateConfig({ cols: Math.max(6, Math.min(40, Number(e.target.value) || 20)) })}
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none"
                   />
                 </label>
@@ -6264,21 +6731,40 @@ function TacticalBoard({
                 </label>
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] uppercase text-slate-400">Cor:</span>
-                {GRID_COLOR_PRESETS.map((c) => (
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] uppercase text-slate-400">Cor:</span>
+                  {GRID_COLOR_PRESETS.map((c) => (
+                    <button
+                      key={c.value}
+                      type="button"
+                      title={c.label}
+                      onClick={() => onUpdateConfig({ gridColor: c.value })}
+                      className={`w-5 h-5 rounded-full border-2 transition ${
+                        boardConfig.gridColor === c.value ? 'border-amber-400 scale-110' : 'border-slate-600'
+                      }`}
+                      style={{ backgroundColor: c.value }}
+                    />
+                  ))}
+                </div>
+
+                {hasMapImage && (
                   <button
-                    key={c.value}
                     type="button"
-                    title={c.label}
-                    onClick={() => onUpdateConfig({ gridColor: c.value })}
-                    className={`w-5 h-5 rounded-full border-2 transition ${
-                      boardConfig.gridColor === c.value ? 'border-amber-400 scale-110' : 'border-slate-600'
-                    }`}
-                    style={{ backgroundColor: c.value }}
-                  />
-                ))}
+                    onClick={() => {
+                      const squareRows = Math.max(6, Math.min(30, Math.round(cols / Math.max(0.2, effectiveAspect))));
+                      onUpdateConfig({ rows: squareRows });
+                    }}
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-cyan-600 text-cyan-200 hover:text-white text-[10px] font-bold"
+                    title="Calcula as linhas automaticamente para deixar os quadrados 1:1 sem deformar a imagem"
+                  >
+                    Quadrados 1:1
+                  </button>
+                )}
               </div>
+              <p className="text-[10px] text-slate-400">
+                A imagem fica travada na proporção original — alterar colunas ou linhas move apenas a grade.
+              </p>
             </div>
           </div>
         )}
@@ -6303,7 +6789,7 @@ function TacticalBoard({
               e.preventDefault();
               setZoom((z) => {
                 const delta = e.deltaY < 0 ? 0.1 : -0.1;
-                return Math.max(0.4, Math.min(2.2, Number((z + delta).toFixed(2))));
+                return Math.max(0.35, Math.min(2.2, Number((z + delta).toFixed(2))));
               });
             }
           }}
@@ -6334,28 +6820,35 @@ function TacticalBoard({
             style={{
               width: `${boardWidth}px`,
               height: `${boardHeight}px`,
-              background: boardConfig.mapImage
+              background: hasMapImage
                 ? '#050811'
                 : 'radial-gradient(circle at center, #0e1a30 0%, #060a14 100%)',
               touchAction: tool === 'ruler' ? 'none' : 'pan-x pan-y'
             }}
           >
-            {/* IMAGEM DO MAPA DE FUNDO */}
+            {/* IMAGEM DO MAPA DE FUNDO (PROPORÇÃO REAL TRAVADA — NUNCA DEFORMA!) */}
             {boardConfig.mapImage && !mapImgError && (
               <img
                 src={boardConfig.mapImage}
-                alt="Mapa Tático"
+                alt={activeScene?.name || 'Mapa Tático'}
                 data-board-bg="true"
                 draggable={false}
+                onLoad={(e) => {
+                  const nw = e.currentTarget.naturalWidth;
+                  const nh = e.currentTarget.naturalHeight;
+                  if (nw > 0 && nh > 0) {
+                    setDetectedAspect(Number((nw / nh).toFixed(4)));
+                  }
+                }}
                 onError={() => {
                   setMapImgError(true);
                   showToast('A URL do mapa bloqueou exibição. Use "Enviar Imagem do PC".', 'error');
                 }}
-                className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+                className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
               />
             )}
 
-            {/* GRADE QUADRICULADA SVG + COORDENADAS */}
+            {/* GRADE QUADRICULADA SVG INDEPENDENTE DA IMAGEM */}
             {boardConfig.showGrid && (
               <svg
                 data-board-bg="true"
@@ -6366,9 +6859,9 @@ function TacticalBoard({
                 {Array.from({ length: cols + 1 }).map((_, i) => (
                   <line
                     key={`v-${i}`}
-                    x1={i * cellPx}
+                    x1={i * cellW}
                     y1={0}
-                    x2={i * cellPx}
+                    x2={i * cellW}
                     y2={boardHeight}
                     stroke={boardConfig.gridColor || '#22d3ee'}
                     strokeOpacity={boardConfig.gridOpacity ?? 0.32}
@@ -6379,9 +6872,9 @@ function TacticalBoard({
                   <line
                     key={`h-${j}`}
                     x1={0}
-                    y1={j * cellPx}
+                    y1={j * cellH}
                     x2={boardWidth}
-                    y2={j * cellPx}
+                    y2={j * cellH}
                     stroke={boardConfig.gridColor || '#22d3ee'}
                     strokeOpacity={boardConfig.gridOpacity ?? 0.32}
                     strokeWidth={1}
@@ -6390,7 +6883,7 @@ function TacticalBoard({
                 {Array.from({ length: cols }).map((_, i) => (
                   <text
                     key={`col-lbl-${i}`}
-                    x={i * cellPx + 4}
+                    x={i * cellW + 4}
                     y={11}
                     fill={boardConfig.gridColor || '#22d3ee'}
                     fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
@@ -6405,7 +6898,7 @@ function TacticalBoard({
                   <text
                     key={`row-lbl-${j}`}
                     x={4}
-                    y={j * cellPx + cellPx - 4}
+                    y={j * cellH + cellH - 4}
                     fill={boardConfig.gridColor || '#22d3ee'}
                     fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
                     fontSize="9"
@@ -6424,10 +6917,10 @@ function TacticalBoard({
                 <div
                   className="absolute pointer-events-none rounded-lg border-2 border-cyan-400 bg-cyan-400/20 shadow-[0_0_16px_rgba(34,211,238,0.4)] z-10"
                   style={{
-                    left: `${dragState.curX * cellPx}px`,
-                    top: `${dragState.curY * cellPx}px`,
-                    width: `${dragState.size * cellPx}px`,
-                    height: `${dragState.size * cellPx}px`
+                    left: `${dragState.curX * cellW}px`,
+                    top: `${dragState.curY * cellH}px`,
+                    width: `${dragState.size * cellW}px`,
+                    height: `${dragState.size * cellH}px`
                   }}
                 />
                 <svg
@@ -6436,10 +6929,10 @@ function TacticalBoard({
                   className="absolute inset-0 pointer-events-none z-20"
                 >
                   <line
-                    x1={(dragState.origX + dragState.size / 2) * cellPx}
-                    y1={(dragState.origY + dragState.size / 2) * cellPx}
-                    x2={(dragState.curX + dragState.size / 2) * cellPx}
-                    y2={(dragState.curY + dragState.size / 2) * cellPx}
+                    x1={(dragState.origX + dragState.size / 2) * cellW}
+                    y1={(dragState.origY + dragState.size / 2) * cellH}
+                    x2={(dragState.curX + dragState.size / 2) * cellW}
+                    y2={(dragState.curY + dragState.size / 2) * cellH}
                     stroke="#22d3ee"
                     strokeWidth="2.5"
                     strokeDasharray="6 4"
@@ -6452,8 +6945,8 @@ function TacticalBoard({
                     <div
                       className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg bg-slate-950/95 border border-cyan-400 text-[11px] font-black text-cyan-200 shadow-lg whitespace-nowrap"
                       style={{
-                        left: `${(dragState.curX + dragState.size / 2) * cellPx}px`,
-                        top: `${Math.max(24, dragState.curY * cellPx - 6)}px`
+                        left: `${(dragState.curX + dragState.size / 2) * cellW}px`,
+                        top: `${Math.max(24, dragState.curY * cellH - 6)}px`
                       }}
                     >
                       {formatMeters(sq, cellMeters)} ({sq} qd)
@@ -6472,22 +6965,22 @@ function TacticalBoard({
                   className="absolute inset-0 pointer-events-none z-30"
                 >
                   <line
-                    x1={(rulerState.startX + 0.5) * cellPx}
-                    y1={(rulerState.startY + 0.5) * cellPx}
-                    x2={(rulerState.endX + 0.5) * cellPx}
-                    y2={(rulerState.endY + 0.5) * cellPx}
+                    x1={(rulerState.startX + 0.5) * cellW}
+                    y1={(rulerState.startY + 0.5) * cellH}
+                    x2={(rulerState.endX + 0.5) * cellW}
+                    y2={(rulerState.endY + 0.5) * cellH}
                     stroke="#fb923c"
                     strokeWidth="3"
                     strokeDasharray="7 5"
                   />
-                  <circle cx={(rulerState.startX + 0.5) * cellPx} cy={(rulerState.startY + 0.5) * cellPx} r="5" fill="#22d3ee" />
-                  <circle cx={(rulerState.endX + 0.5) * cellPx} cy={(rulerState.endY + 0.5) * cellPx} r="5" fill="#fb923c" />
+                  <circle cx={(rulerState.startX + 0.5) * cellW} cy={(rulerState.startY + 0.5) * cellH} r="5" fill="#22d3ee" />
+                  <circle cx={(rulerState.endX + 0.5) * cellW} cy={(rulerState.endY + 0.5) * cellH} r="5" fill="#fb923c" />
                 </svg>
                 <div
                   className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-xl bg-slate-950/95 border border-orange-400 text-xs font-black text-orange-200 shadow-xl whitespace-nowrap"
                   style={{
-                    left: `${((rulerState.startX + rulerState.endX) / 2 + 0.5) * cellPx}px`,
-                    top: `${((rulerState.startY + rulerState.endY) / 2 + 0.5) * cellPx}px`
+                    left: `${((rulerState.startX + rulerState.endX) / 2 + 0.5) * cellW}px`,
+                    top: `${((rulerState.startY + rulerState.endY) / 2 + 0.5) * cellH}px`
                   }}
                 >
                   {formatMeters(rulerSquares, cellMeters)} • {rulerSquares} qd
@@ -6495,7 +6988,7 @@ function TacticalBoard({
               </>
             )}
 
-            {/* TOKENS NO TABULEIRO (COM BARRA DE PV E PVIN) */}
+            {/* TOKENS DA CENA ATIVA (COM BARRA DE PV E PVIN) */}
             {tokens.map((tk) => {
               const tkKey = tk.tokenId || tk.id;
               const size = Math.max(1, Math.min(3, Number(tk.size) || 1));
@@ -6512,15 +7005,16 @@ function TacticalBoard({
               const pvinCur = Math.max(0, Number(tk.pvin ?? 0));
               const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
 
-              const leftPx = isDragging
-                ? dragState.px - (size * cellPx) / 2
-                : Math.min(cols - size, Math.max(0, Number(tk.x) || 0)) * cellPx;
-              const topPx = isDragging
-                ? dragState.py - (size * cellPx) / 2
-                : Math.min(rows - size, Math.max(0, Number(tk.y) || 0)) * cellPx;
+              const tokenW = size * cellW;
+              const tokenH = size * cellH;
+              const avatarPx = Math.max(20, Math.round(Math.min(tokenW, tokenH) * 0.7));
 
-              const tokenW = size * cellPx;
-              const tokenH = size * cellPx;
+              const leftPx = isDragging
+                ? dragState.px - tokenW / 2
+                : Math.min(cols - size, Math.max(0, Number(tk.x) || 0)) * cellW;
+              const topPx = isDragging
+                ? dragState.py - tokenH / 2
+                : Math.min(rows - size, Math.max(0, Number(tk.y) || 0)) * cellH;
 
               return (
                 <div
@@ -6584,12 +7078,14 @@ function TacticalBoard({
                     )}
                   </div>
 
-                  {/* AVATAR DO TOKEN */}
+                  {/* AVATAR CIRCULAR PERFEITO DO TOKEN */}
                   <div
-                    className={`relative flex-1 aspect-square max-h-[76%] rounded-full overflow-hidden flex items-center justify-center bg-slate-900 shadow-lg ${
+                    className={`relative rounded-full overflow-hidden flex items-center justify-center bg-slate-900 shadow-lg shrink-0 ${
                       isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''
                     } ${hpCur === 0 ? 'grayscale opacity-60' : ''}`}
                     style={{
+                      width: `${avatarPx}px`,
+                      height: `${avatarPx}px`,
                       border: `3px solid ${tk.color || '#22d3ee'}`,
                       boxShadow: `0 0 12px ${(tk.color || '#22d3ee')}66`
                     }}
@@ -6612,7 +7108,7 @@ function TacticalBoard({
           </div>
         </div>
 
-        {/* BARRA FLUTUANTE DO TOKEN SELECIONADO (NÃO EMPURRA O MAPA!) */}
+        {/* BARRA FLUTUANTE DO TOKEN SELECIONADO */}
         {selectedToken && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-cyan-500/50 rounded-2xl p-3 shadow-2xl space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -6847,7 +7343,7 @@ function TacticalBoard({
           <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[88vh] flex flex-col">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-cyan-300 flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-emerald-400" /> Adicionar Tokens ao Tabuleiro
+                <UserPlus className="w-5 h-5 text-emerald-400" /> Tokens na Cena: {activeScene?.name}
               </h3>
               <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
