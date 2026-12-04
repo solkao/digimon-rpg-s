@@ -7,7 +7,8 @@ import {
   Activity, ShieldAlert, Lock, Search, Camera, Database, ShoppingBag,
   Dna, Skull, CheckCircle2, Image as ImageIcon, Link as LinkIcon,
   LogIn, LogOut, Mail, KeyRound, Users, Crown, Eye, ArrowLeft,
-  Send, MessageSquare
+  Send, MessageSquare, Map as MapIcon, LayoutGrid, Ruler, Move,
+  Unlock, Maximize2, Minimize2, ZoomIn, ZoomOut, UserPlus
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -707,6 +708,115 @@ const compressImageFile = (file, maxDim = 250) =>
 
 const digiApiImageCache = {};
 
+// Compressão inteligente de mapa de fundo para caber com folga no limite de 1 MB do Firestore
+const compressMapImageFile = (file, maxDim = 1400, quality = 0.78) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const renderAt = (dim, q) => {
+          const scale = Math.min(1, dim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/jpeg', q);
+        };
+        let out = renderAt(maxDim, quality);
+        if (out.length > 650000) out = renderAt(1000, 0.65);
+        if (out.length > 750000) out = renderAt(800, 0.55);
+        resolve(out);
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+const DEFAULT_BOARD_CONFIG = {
+  mapImage: '',
+  showGrid: true,
+  cols: 20,
+  rows: 14,
+  gridColor: '#22d3ee',
+  gridOpacity: 0.32,
+  playersCanMove: true,
+  cellMeters: 1.5
+};
+
+const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
+  const t = sh?.tamer || {};
+  const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
+  const cor = Number(t.attrs?.coragem) || 0;
+  const cora = Number(t.attrs?.coracao) || 0;
+  const tamerHpMax = 10 + cor * 3 + (lvl - 1) * 3;
+  const pvinMax = 20 + cora + Math.floor(lvl / 2);
+  const pvinCur = Number(t.pvinCurrent ?? pvinMax);
+
+  if (kind === 'tamer') {
+    return {
+      name: t.name || 'Domador',
+      photo: t.photo || '',
+      hp: Number(t.hpCurrent ?? tamerHpMax),
+      hpMax: tamerHpMax,
+      hpTemp: Number(t.hpTemp || 0),
+      pvin: pvinCur,
+      pvinMax,
+      showPvin: true,
+      color: '#22d3ee'
+    };
+  }
+
+  const d = sh?.digimons?.[digimonIdx] || sh?.digimons?.[0];
+  if (!d) {
+    return {
+      name: 'Digimon',
+      photo: '',
+      hp: 30,
+      hpMax: 30,
+      hpTemp: 0,
+      pvin: pvinCur,
+      pvinMax,
+      showPvin: true,
+      color: '#fb923c'
+    };
+  }
+
+  const baseRes = Number(d.attrs?.resistencia) || 0;
+  const hpRookie = 20 + baseRes * 5 + cora * 5 + (lvl - 1) * 5;
+  let hpMax = hpRookie;
+  let activeForm = d.forms?.[d.stage] || d.forms?.novato || {};
+
+  if (d.mode === 'jogress') {
+    hpMax = Number(d.jogress?.hpMax) || 140;
+    activeForm = d.jogress || {};
+  } else if (d.mode === 'armor') {
+    hpMax = hpRookie;
+    activeForm = d.armor || {};
+  } else if (d.mode === 'burst') {
+    hpMax = hpRookie + 60;
+    activeForm = d.burst || {};
+  } else {
+    const stObj = NORMAL_STAGES.find((s) => s.id === d.stage) || NORMAL_STAGES[1];
+    hpMax = d.stage === 'bebe2' ? 1 : hpRookie + stObj.hpBonus;
+  }
+
+  return {
+    name: activeForm.name || 'Digimon',
+    photo: activeForm.photo || '',
+    hp: Number(d.hpCurrent ?? hpMax),
+    hpMax,
+    hpTemp: Number(d.hpTemp || 0),
+    pvin: pvinCur,
+    pvinMax,
+    showPvin: true,
+    color: '#fb923c'
+  };
+};
+
 // ============================================================================
 // GERADORES DE FICHAS
 // ============================================================================
@@ -937,10 +1047,12 @@ export default function App() {
   // Mesas / Aventuras (Mestre e Jogadores)
   const [campaigns, setCampaigns] = useState([]);
   const [activeCampaignId, setActiveCampaignId] = useState(null);
-  const [campaignView, setCampaignView] = useState('dashboard'); // 'dashboard' | 'sheet'
+  const [campaignView, setCampaignView] = useState('dashboard'); // 'dashboard' | 'sheet' | 'board'
   const [campaignSheets, setCampaignSheets] = useState([]);
   const [activeCampaignSheetId, setActiveCampaignSheetId] = useState(null);
   const [campaignRolls, setCampaignRolls] = useState([]);
+  const [boardConfig, setBoardConfig] = useState(DEFAULT_BOARD_CONFIG);
+  const [boardTokens, setBoardTokens] = useState([]);
   const [campaignsModalOpen, setCampaignsModalOpen] = useState(false);
 
   // Catálogos Ao Vivo (9 abas)
@@ -1012,6 +1124,10 @@ export default function App() {
   const dice3dEnabledRef = useRef(dice3dEnabled);
   const animatedRollIdsRef = useRef(new Set());
   const rollsInitializedRef = useRef(false);
+  const boardTokensRef = useRef([]);
+  useEffect(() => {
+    boardTokensRef.current = boardTokens;
+  }, [boardTokens]);
 
   useEffect(() => {
     dice3dEnabledRef.current = dice3dEnabled;
@@ -1231,6 +1347,8 @@ export default function App() {
     if (!activeCampaign || !user || !db) {
       setCampaignSheets([]);
       setCampaignRolls([]);
+      setBoardConfig(DEFAULT_BOARD_CONFIG);
+      setBoardTokens([]);
       return;
     }
 
@@ -1261,8 +1379,27 @@ export default function App() {
       rollsCol,
       (snapshot) => {
         const list = [];
-        snapshot.forEach((d) => list.push({ ...d.data(), id: d.id }));
+        const tokens = [];
+        let nextBoardCfg = null;
+
+        snapshot.forEach((d) => {
+          const data = d.data();
+          if (d.id === '__board_map__' || data?.type === 'board_config') {
+            nextBoardCfg = { ...DEFAULT_BOARD_CONFIG, ...data };
+          } else if (d.id.startsWith('__token_') || data?.type === 'board_token') {
+            if (!data?.deleted) {
+              tokens.push({ ...data, id: d.id });
+            }
+          } else {
+            list.push({ ...data, id: d.id });
+          }
+        });
+
         list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        tokens.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+        setBoardConfig(nextBoardCfg || DEFAULT_BOARD_CONFIG);
+        setBoardTokens(tokens);
 
         if (!rollsInitializedRef.current) {
           // Marca o histórico já existente para não animar rolagens antigas ao abrir a mesa
@@ -1279,7 +1416,7 @@ export default function App() {
 
         setCampaignRolls(list.slice(0, 60));
       },
-      (err) => console.warn('Erro ao carregar log da mesa:', err)
+      (err) => console.warn('Erro ao carregar log/tabuleiro da mesa:', err)
     );
 
     return () => {
@@ -1374,7 +1511,41 @@ export default function App() {
             doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'sheets', nextSheet.id),
             sanitizeForFirestore(nextSheet)
           )
-            .then(() => setSyncStatus('saved'))
+            .then(() => {
+              setSyncStatus('saved');
+              // Sincroniza PV, PVT e PVin com tokens vinculados no Tabuleiro Tático
+              const linked = (boardTokensRef.current || []).filter(
+                (tk) => !tk.deleted && tk.linkedSheetId === nextSheet.id && tk.ownerId === user.uid
+              );
+              linked.forEach((tk) => {
+                const stats = computeSheetTokenStats(nextSheet, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
+                if (
+                  tk.hp !== stats.hp ||
+                  tk.hpMax !== stats.hpMax ||
+                  tk.hpTemp !== stats.hpTemp ||
+                  tk.pvin !== stats.pvin ||
+                  tk.pvinMax !== stats.pvinMax ||
+                  tk.name !== stats.name ||
+                  (stats.photo && tk.photo !== stats.photo)
+                ) {
+                  setDoc(
+                    doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', tk.id),
+                    sanitizeForFirestore({
+                      ...tk,
+                      name: stats.name,
+                      photo: stats.photo || tk.photo || '',
+                      hp: stats.hp,
+                      hpMax: stats.hpMax,
+                      hpTemp: stats.hpTemp,
+                      pvin: stats.pvin,
+                      pvinMax: stats.pvinMax,
+                      userId: user.uid,
+                      updatedAt: Date.now()
+                    })
+                  ).catch(() => {});
+                }
+              });
+            })
             .catch((err) => {
               console.error('Erro ao salvar ficha na mesa:', err);
               setSyncStatus('error');
@@ -1591,6 +1762,91 @@ export default function App() {
       .then(() => showToast(`Código ${code} copiado! Envie para os jogadores.`, 'success'))
       .catch(() => showToast(`Código da mesa: ${code}`, 'info'));
   }, [showToast]);
+
+  // ============================================================================
+  // AÇÕES DO TABULEIRO / GRID TÁTICO (SINCRONIZADO EM TEMPO REAL)
+  // ============================================================================
+  const handleUpdateBoardConfig = useCallback(async (patch) => {
+    if (!activeCampaign || !user || !db) return;
+    if (!isGM) {
+      showToast('Apenas o Mestre pode alterar o mapa e a grade.', 'info');
+      return;
+    }
+    const nextCfg = {
+      ...boardConfig,
+      ...patch,
+      type: 'board_config',
+      userId: user.uid,
+      updatedAt: Date.now()
+    };
+    setBoardConfig(nextCfg);
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', '__board_map__'),
+        sanitizeForFirestore(nextCfg)
+      );
+    } catch (err) {
+      console.error('Erro ao salvar configuração do tabuleiro:', err);
+      showToast('Erro ao salvar mapa (tente uma imagem menor ou via URL).', 'error');
+    }
+  }, [activeCampaign, user, isGM, boardConfig, showToast]);
+
+  const handleUpsertBoardToken = useCallback(async (tokenObj) => {
+    if (!activeCampaign || !user || !db) return;
+    const tokenId = tokenObj.id && tokenObj.id.startsWith('__token_')
+      ? tokenObj.id
+      : `__token_${Date.now()}-${Math.floor(Math.random() * 9999)}`;
+    const now = Date.now();
+    const fullToken = {
+      ...tokenObj,
+      id: tokenId,
+      type: 'board_token',
+      userId: user.uid,
+      ownerId: tokenObj.ownerId || user.uid,
+      ownerName: tokenObj.ownerName || user.displayName || user.email?.split('@')[0] || 'Domador',
+      deleted: false,
+      createdAt: tokenObj.createdAt || now,
+      updatedAt: now
+    };
+    setBoardTokens((prev) => {
+      const exists = prev.some((t) => t.id === tokenId);
+      return exists ? prev.map((t) => (t.id === tokenId ? fullToken : t)) : [...prev, fullToken];
+    });
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', tokenId),
+        sanitizeForFirestore(fullToken)
+      );
+    } catch (err) {
+      console.error('Erro ao salvar token:', err);
+      showToast('Não foi possível sincronizar o token no tabuleiro.', 'error');
+    }
+  }, [activeCampaign, user, showToast]);
+
+  const handleDeleteBoardToken = useCallback(async (token) => {
+    if (!activeCampaign || !user || !db || !token?.id) return;
+    if (!isGM && token.ownerId !== user.uid) {
+      showToast('Você só pode remover os seus próprios tokens.', 'error');
+      return;
+    }
+    setBoardTokens((prev) => prev.filter((t) => t.id !== token.id));
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', token.id),
+        sanitizeForFirestore({
+          ...token,
+          type: 'board_token',
+          userId: user.uid,
+          deleted: true,
+          updatedAt: Date.now()
+        })
+      );
+      showToast(`Token "${token.name}" removido do tabuleiro.`, 'info');
+    } catch (err) {
+      console.error('Erro ao remover token:', err);
+      showToast('Erro ao remover token.', 'error');
+    }
+  }, [activeCampaign, user, isGM, showToast]);
 
   const handleLogout = useCallback(async () => {
     if (!auth) return;
@@ -2193,8 +2449,8 @@ export default function App() {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2">
-                {campaignView === 'sheet' && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {campaignView !== 'dashboard' && (
                   <button
                     onClick={() => setCampaignView('dashboard')}
                     className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-purple-500/40 text-purple-200 text-xs font-bold flex items-center gap-1"
@@ -2202,6 +2458,20 @@ export default function App() {
                     <ArrowLeft className="w-3.5 h-3.5" /> Painel da Mesa
                   </button>
                 )}
+                <button
+                  onClick={() => setCampaignView((prev) => (prev === 'board' ? (activeCampaignSheet ? 'sheet' : 'dashboard') : 'board'))}
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition ${
+                    campaignView === 'board'
+                      ? 'bg-cyan-600 border-cyan-400 text-white shadow shadow-cyan-500/30'
+                      : 'bg-cyan-950/60 hover:bg-cyan-900/60 border-cyan-500/40 text-cyan-200'
+                  }`}
+                >
+                  <MapIcon className="w-3.5 h-3.5" />
+                  <span>{campaignView === 'board' ? 'Fechar Tabuleiro' : 'Tabuleiro Tático'}</span>
+                  {boardTokens.length > 0 && (
+                    <span className="bg-black/30 px-1.5 rounded text-[10px]">{boardTokens.length}</span>
+                  )}
+                </button>
                 <button
                   onClick={() => handleCopyInviteCode(activeCampaign.inviteCode)}
                   className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs font-mono font-bold flex items-center gap-1"
@@ -2219,13 +2489,30 @@ export default function App() {
             </div>
           )}
 
-          {/* PAINEL DA MESA (QUANDO DENTRO DE UMA AVENTURA E NA VISÃO DASHBOARD) */}
-          {activeCampaign && campaignView === 'dashboard' ? (
+          {/* TABULEIRO TÁTICO OU PAINEL DA MESA */}
+          {activeCampaign && campaignView === 'board' ? (
+            <TacticalBoard
+              campaign={activeCampaign}
+              user={user}
+              isGM={isGM}
+              boardConfig={boardConfig}
+              tokens={boardTokens}
+              campaignSheets={campaignSheets}
+              personalSheets={sheets}
+              digimonCatalog={catalogs.digimons.items}
+              onUpdateConfig={handleUpdateBoardConfig}
+              onUpsertToken={handleUpsertBoardToken}
+              onDeleteToken={handleDeleteBoardToken}
+              showToast={showToast}
+            />
+          ) : activeCampaign && campaignView === 'dashboard' ? (
             <CampaignDashboard
               campaign={activeCampaign}
               isGM={isGM}
               campaignSheets={campaignSheets}
               personalSheets={sheets}
+              tokenCount={boardTokens.length}
+              onOpenBoard={() => setCampaignView('board')}
               onCopyCode={handleCopyInviteCode}
               onOpenSheet={(sheet) => {
                 setActiveCampaignSheetId(sheet.id);
@@ -4415,7 +4702,7 @@ function CampaignsModal({
 // SUBCOMPONENTE: PAINEL DA MESA (VISÃO DO MESTRE & VISÃO DO JOGADOR)
 // ============================================================================
 function CampaignDashboard({
-  campaign, isGM, campaignSheets, personalSheets,
+  campaign, isGM, campaignSheets, personalSheets, tokenCount = 0, onOpenBoard,
   onCopyCode, onOpenSheet, onCreateBlank, onImportPersonal, onDeleteSheet
 }) {
   const [selectedImportId, setSelectedImportId] = useState(personalSheets[0]?.id || '');
@@ -4465,6 +4752,26 @@ function CampaignDashboard({
             </button>
           </div>
         </div>
+        {onOpenBoard && (
+          <div className="pt-2 border-t border-purple-500/20 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-slate-300 flex items-center gap-2">
+              <MapIcon className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span>
+                <strong className="text-cyan-200">Tabuleiro / Grid Tático (1 qd = 1,5m)</strong> — Mapa ao vivo, tokens com PV/PVin e régua de distância.
+              </span>
+            </div>
+            <button
+              onClick={onOpenBoard}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-purple-600 hover:from-cyan-500 hover:to-purple-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-lg shadow-cyan-950/50 transition"
+            >
+              <MapIcon className="w-4 h-4" />
+              <span>Abrir Tabuleiro Tático</span>
+              {tokenCount > 0 && (
+                <span className="bg-black/30 px-1.5 py-0.5 rounded-md text-[10px]">{tokenCount} token{tokenCount > 1 ? 's' : ''}</span>
+              )}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Ações do Jogador: Criar Ficha Nova ou Importar Ficha Pessoal */}
@@ -5003,6 +5310,1429 @@ function Dice3DOverlay({ roll, onClose }) {
           Clique para fechar • Fecha automaticamente
         </div>
       </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: TABULEIRO / GRID TÁTICO EM TEMPO REAL (1 QUADRADO = 1,5M)
+// ============================================================================
+const TOKEN_COLOR_PRESETS = [
+  { label: 'Ciano (Domador)', value: '#22d3ee' },
+  { label: 'Laranja (Digimon)', value: '#fb923c' },
+  { label: 'Vermelho (Inimigo)', value: '#f43f5e' },
+  { label: 'Roxo (Chefe)', value: '#a855f7' },
+  { label: 'Esmeralda (Aliado/NPC)', value: '#10b981' },
+  { label: 'Dourado (Especial)', value: '#f59e0b' }
+];
+
+const GRID_COLOR_PRESETS = [
+  { label: 'Ciano', value: '#22d3ee' },
+  { label: 'Branco', value: '#ffffff' },
+  { label: 'Preto', value: '#000000' },
+  { label: 'Laranja', value: '#fb923c' },
+  { label: 'Roxo', value: '#c084fc' }
+];
+
+const formatMeters = (squares, cellMeters = 1.5) => {
+  const m = squares * cellMeters;
+  return Number.isInteger(m) ? `${m}m` : `${m.toFixed(1).replace('.', ',')}m`;
+};
+
+const colIndexToLetters = (idx) => {
+  let n = idx;
+  let out = '';
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return out;
+};
+
+function TokenAvatar({ name, photo, isDigimon = false }) {
+  const [apiPhoto, setApiPhoto] = useState('');
+
+  useEffect(() => {
+    if (isValidImageUrl(photo)) {
+      setApiPhoto('');
+      return;
+    }
+    const clean = String(name || '').trim();
+    if (!isDigimon || clean.length < 3) {
+      setApiPhoto('');
+      return;
+    }
+    const key = normalizeText(clean);
+    if (digiApiImageCache[key]) {
+      setApiPhoto(digiApiImageCache[key]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(clean)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const img = data?.images?.[0]?.href || '';
+        if (img) {
+          digiApiImageCache[key] = img;
+          setApiPhoto(img);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [name, photo, isDigimon]);
+
+  const src = isValidImageUrl(photo) ? photo : apiPhoto;
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        draggable={false}
+        className="w-full h-full object-cover pointer-events-none select-none"
+      />
+    );
+  }
+  const initials = String(name || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+  return (
+    <span className="text-xs sm:text-sm font-black text-white select-none pointer-events-none">
+      {initials || '?'}
+    </span>
+  );
+}
+
+function TacticalBoard({
+  campaign, user, isGM, boardConfig, tokens, campaignSheets, personalSheets,
+  digimonCatalog = [], onUpdateConfig, onUpsertToken, onDeleteToken, showToast
+}) {
+  const [tool, setTool] = useState('move'); // 'move' | 'ruler'
+  const [zoom, setZoom] = useState(1);
+  const [expanded, setExpanded] = useState(false);
+  const [selectedTokenId, setSelectedTokenId] = useState(null);
+  const [showMapPanel, setShowMapPanel] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [addTab, setAddTab] = useState('sheets'); // 'sheets' | 'custom'
+
+  // Inputs do painel de mapa (Mestre)
+  const [mapUrlDraft, setMapUrlDraft] = useState(boardConfig.mapImage?.startsWith('http') ? boardConfig.mapImage : '');
+  const [uploadingMap, setUploadingMap] = useState(false);
+  const mapFileRef = useRef(null);
+  const tokenPhotoRef = useRef(null);
+  const customPhotoRef = useRef(null);
+
+  // Estado do formulário de token customizado / inimigo
+  const [customToken, setCustomToken] = useState({
+    name: '',
+    photo: '',
+    color: isGM ? '#f43f5e' : '#22d3ee',
+    size: 1,
+    hp: 60,
+    hpMax: 60,
+    hpTemp: 0,
+    pvin: 0,
+    pvinMax: 0,
+    showPvin: false,
+    isDigimon: true
+  });
+  const [catalogSearch, setCatalogSearch] = useState('');
+
+  // Estado de Arraste (Drag & Drop) e Régua
+  const gridRef = useRef(null);
+  const [dragState, setDragState] = useState(null);
+  const dragStateRef = useRef(null);
+  dragStateRef.current = dragState;
+
+  const [rulerState, setRulerState] = useState(null);
+  const rulerStateRef = useRef(null);
+  rulerStateRef.current = rulerState;
+
+  const cols = Math.max(6, Math.min(40, Number(boardConfig.cols) || 20));
+  const rows = Math.max(6, Math.min(30, Number(boardConfig.rows) || 14));
+  const cellMeters = Number(boardConfig.cellMeters) || 1.5;
+  const baseCellPx = 56;
+  const cellPx = Math.round(baseCellPx * zoom);
+  const boardWidth = cols * cellPx;
+  const boardHeight = rows * cellPx;
+
+  const selectedToken = useMemo(
+    () => tokens.find((t) => t.id === selectedTokenId) || null,
+    [tokens, selectedTokenId]
+  );
+
+  const canControlToken = useCallback((tk) => {
+    if (!tk || !user) return false;
+    if (isGM) return true;
+    return tk.ownerId === user.uid;
+  }, [isGM, user]);
+
+  const canDragToken = useCallback((tk) => {
+    if (!canControlToken(tk)) return false;
+    if (!isGM && boardConfig.playersCanMove === false) return false;
+    return true;
+  }, [canControlToken, isGM, boardConfig.playersCanMove]);
+
+  // Encontra um quadrado livre perto do centro/início para novos tokens não empilharem
+  const findFreeSpot = useCallback((size = 1) => {
+    const taken = new Set(tokens.map((t) => `${t.x},${t.y}`));
+    const maxC = Math.max(0, cols - size);
+    const maxR = Math.max(0, rows - size);
+    for (let y = 1; y <= maxR; y++) {
+      for (let x = 1; x <= maxC; x++) {
+        if (!taken.has(`${x},${y}`)) return { x, y };
+      }
+    }
+    return { x: 0, y: 0 };
+  }, [tokens, cols, rows]);
+
+  // Converte ponteiro do mouse/touch em coordenada da grade
+  const clientToGrid = useCallback((clientX, clientY) => {
+    const rect = gridRef.current?.getBoundingClientRect();
+    if (!rect) return { gx: 0, gy: 0, px: 0, py: 0 };
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const gx = Math.max(0, Math.min(cols - 1, Math.floor(px / cellPx)));
+    const gy = Math.max(0, Math.min(rows - 1, Math.floor(py / cellPx)));
+    return { gx, gy, px, py };
+  }, [cols, rows, cellPx]);
+
+  // Listeners globais de arraste suave (funciona com mouse e touch)
+  useEffect(() => {
+    const handlePointerMove = (e) => {
+      const ds = dragStateRef.current;
+      if (ds) {
+        const { gx, gy, px, py } = clientToGrid(e.clientX, e.clientY);
+        const movedEnough = ds.moved || Math.hypot(e.clientX - ds.startClientX, e.clientY - ds.startClientY) > 5;
+        const clampedX = Math.max(0, Math.min(cols - ds.size, gx - Math.floor(ds.size / 2)));
+        const clampedY = Math.max(0, Math.min(rows - ds.size, gy - Math.floor(ds.size / 2)));
+        setDragState((prev) =>
+          prev
+            ? { ...prev, moved: movedEnough, curX: clampedX, curY: clampedY, px, py }
+            : null
+        );
+        return;
+      }
+
+      const rs = rulerStateRef.current;
+      if (rs && rs.active) {
+        const { gx, gy } = clientToGrid(e.clientX, e.clientY);
+        setRulerState((prev) => (prev ? { ...prev, endX: gx, endY: gy } : null));
+      }
+    };
+
+    const handlePointerUp = () => {
+      const ds = dragStateRef.current;
+      if (ds) {
+        setDragState(null);
+        if (ds.moved && (ds.curX !== ds.origX || ds.curY !== ds.origY)) {
+          const tk = tokens.find((t) => t.id === ds.tokenId);
+          if (tk) {
+            onUpsertToken({ ...tk, x: ds.curX, y: ds.curY });
+          }
+        } else {
+          setSelectedTokenId(ds.tokenId);
+        }
+        return;
+      }
+
+      const rs = rulerStateRef.current;
+      if (rs && rs.active) {
+        setRulerState((prev) => (prev ? { ...prev, active: false } : null));
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [clientToGrid, cols, rows, tokens, onUpsertToken]);
+
+  const handleImportSheetToken = (sh, kind, digimonIdx = 0) => {
+    if (!user) return;
+    const stats = computeSheetTokenStats(sh, kind, digimonIdx);
+    const spot = findFreeSpot(1);
+    onUpsertToken({
+      ownerId: sh.ownerId || user.uid,
+      ownerName: sh.ownerName || user.displayName || 'Domador',
+      linkedSheetId: sh.campaignId === campaign.id ? sh.id : null,
+      linkedKind: kind,
+      linkedDigimonIdx: digimonIdx,
+      name: stats.name,
+      photo: stats.photo,
+      color: stats.color,
+      x: spot.x,
+      y: spot.y,
+      size: 1,
+      hp: stats.hp,
+      hpMax: stats.hpMax,
+      hpTemp: stats.hpTemp,
+      pvin: stats.pvin,
+      pvinMax: stats.pvinMax,
+      showPvin: true,
+      isDigimon: kind === 'digimon'
+    });
+    showToast(`Token "${stats.name}" adicionado ao tabuleiro!`, 'success');
+  };
+
+  const handleCreateCustomToken = (e) => {
+    e.preventDefault();
+    const cleanName = customToken.name.trim();
+    if (!cleanName) {
+      showToast('Digite um nome para o token.', 'error');
+      return;
+    }
+    const sz = Math.max(1, Math.min(3, Number(customToken.size) || 1));
+    const spot = findFreeSpot(sz);
+    const hpMax = Math.max(1, Number(customToken.hpMax) || 1);
+    const hp = Math.max(0, Math.min(hpMax, Number(customToken.hp) || hpMax));
+    const pvinMax = Math.max(0, Number(customToken.pvinMax) || 0);
+    const pvin = Math.max(0, Math.min(pvinMax, Number(customToken.pvin) || 0));
+
+    onUpsertToken({
+      ownerId: user?.uid || 'gm',
+      ownerName: user?.displayName || 'Mestre',
+      linkedSheetId: null,
+      linkedKind: customToken.isDigimon ? 'digimon' : 'npc',
+      name: cleanName,
+      photo: customToken.photo || '',
+      color: customToken.color,
+      x: spot.x,
+      y: spot.y,
+      size: sz,
+      hp,
+      hpMax,
+      hpTemp: Math.max(0, Number(customToken.hpTemp) || 0),
+      pvin,
+      pvinMax,
+      showPvin: Boolean(customToken.showPvin && pvinMax > 0),
+      isDigimon: Boolean(customToken.isDigimon)
+    });
+    setCustomToken((prev) => ({ ...prev, name: '', photo: '' }));
+    setShowAddModal(false);
+    showToast(`Token "${cleanName}" colocado no tabuleiro!`, 'success');
+  };
+
+  const availableSheetsForImport = useMemo(() => {
+    if (isGM) return campaignSheets;
+    return campaignSheets.length > 0 ? campaignSheets : personalSheets;
+  }, [isGM, campaignSheets, personalSheets]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = normalizeText(catalogSearch);
+    if (!q) return digimonCatalog.slice(0, 18);
+    return digimonCatalog
+      .filter((d) => normalizeText(d.name).includes(q) || normalizeText(d.element).includes(q))
+      .slice(0, 18);
+  }, [digimonCatalog, catalogSearch]);
+
+  // Cálculos da régua ativa
+  const rulerSquares = rulerState
+    ? Math.max(Math.abs(rulerState.endX - rulerState.startX), Math.abs(rulerState.endY - rulerState.startY))
+    : 0;
+
+  const wrapperClass = expanded
+    ? 'fixed inset-0 z-40 bg-[#070b14] p-3 sm:p-4 flex flex-col gap-3 overflow-y-auto'
+    : 'space-y-3';
+
+  return (
+    <div className={wrapperClass}>
+      {/* BARRA SUPERIOR DE FERRAMENTAS DO TABULEIRO */}
+      <section className="bg-slate-900/90 border border-cyan-500/30 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-xs font-black uppercase text-cyan-300 flex items-center gap-1.5 mr-1">
+            <MapIcon className="w-4 h-4 text-orange-400" />
+            <span>Tabuleiro Tático</span>
+          </span>
+
+          {/* Seletor de Ferramenta: Mover vs Régua */}
+          <div className="inline-flex bg-slate-950 p-0.5 rounded-xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => { setTool('move'); setRulerState(null); }}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition ${
+                tool === 'move' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Move className="w-3.5 h-3.5" /> Mover
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTool('ruler'); setSelectedTokenId(null); }}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition ${
+                tool === 'ruler' ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+              title="Medir distância (1 quadrado = 1,5m)"
+            >
+              <Ruler className="w-3.5 h-3.5" /> Régua (1,5m)
+            </button>
+          </div>
+
+          {/* Botão Importar / Adicionar Tokens (Jogadores e Mestre) */}
+          <button
+            type="button"
+            onClick={() => { setShowAddModal(true); setAddTab('sheets'); }}
+            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>{isGM ? '+ Tokens / Inimigos' : '+ Importar Meu Token'}</span>
+          </button>
+
+          {/* Botões exclusivos do Mestre */}
+          {isGM && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMapPanel((prev) => !prev);
+                  if (boardConfig.mapImage?.startsWith('http')) setMapUrlDraft(boardConfig.mapImage);
+                }}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+                  showMapPanel
+                    ? 'bg-amber-600 border-amber-400 text-white'
+                    : 'bg-slate-950 hover:bg-slate-800 border-amber-500/40 text-amber-300'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> Mapa & Grade
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdateConfig({ playersCanMove: !boardConfig.playersCanMove })}
+                title={boardConfig.playersCanMove ? 'Jogadores podem mover seus tokens. Clique para travar.' : 'Movimento dos jogadores travado. Clique para liberar.'}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition ${
+                  boardConfig.playersCanMove
+                    ? 'bg-slate-950 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/40'
+                    : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                }`}
+              >
+                {boardConfig.playersCanMove ? <><Unlock className="w-3.5 h-3.5" /> Jogadores Livres</> : <><Lock className="w-3.5 h-3.5" /> Travado</>}
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Zoom & Tela Cheia */}
+        <div className="flex items-center gap-1.5">
+          <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-xl p-0.5">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+              className="p-1.5 text-slate-300 hover:text-cyan-300"
+              title="Diminuir zoom"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(1)}
+              className="px-1.5 text-[11px] font-mono font-bold text-slate-300 hover:text-white"
+              title="Resetar zoom"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(2, Number((z + 0.15).toFixed(2))))}
+              className="p-1.5 text-slate-300 hover:text-cyan-300"
+              title="Aumentar zoom"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="p-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-cyan-300"
+            title={expanded ? 'Sair da tela cheia' : 'Expandir tabuleiro'}
+          >
+            {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </section>
+
+      {/* PAINEL DE CONFIGURAÇÃO DE MAPA & GRADE (MESTRE) */}
+      {isGM && showMapPanel && (
+        <section className="bg-slate-900/95 border border-amber-500/40 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
+              <ImageIcon className="w-4 h-4" /> Configurações de Mapa & Grade (Sincroniza Ao Vivo)
+            </h3>
+            <button onClick={() => setShowMapPanel(false)} className="text-slate-400 hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {/* Mapa de Fundo */}
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2.5">
+              <div className="text-[11px] font-bold uppercase text-cyan-300">Imagem de Cenário / Mapa</div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={uploadingMap}
+                  onClick={() => mapFileRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingMap ? 'Comprimindo...' : 'Enviar Imagem do PC'}</span>
+                </button>
+                {boardConfig.mapImage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMapUrlDraft('');
+                      onUpdateConfig({ mapImage: '' });
+                      showToast('Mapa removido. Fundo tático padrão restaurado.', 'info');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Limpar Mapa
+                  </button>
+                )}
+                <input
+                  ref={mapFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    setUploadingMap(true);
+                    try {
+                      const dataUrl = await compressMapImageFile(f);
+                      await onUpdateConfig({ mapImage: dataUrl });
+                      showToast('Mapa enviado e sincronizado para toda a mesa!', 'success');
+                    } catch {
+                      showToast('Não foi possível ler essa imagem.', 'error');
+                    } finally {
+                      setUploadingMap(false);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={mapUrlDraft}
+                  onChange={(e) => setMapUrlDraft(e.target.value)}
+                  placeholder="Ou cole a URL direta da imagem do mapa (https://...)"
+                  className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!mapUrlDraft.trim()) return;
+                    onUpdateConfig({ mapImage: mapUrlDraft.trim() });
+                    showToast('URL do mapa aplicada!', 'success');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-cyan-200 hover:text-white text-xs font-bold shrink-0"
+                >
+                  Aplicar URL
+                </button>
+              </div>
+            </div>
+
+            {/* Grade Quadriculada */}
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase text-cyan-300">Grade Quadriculada (1 qd = 1,5m)</span>
+                <label className="flex items-center gap-1.5 text-xs text-slate-200 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(boardConfig.showGrid)}
+                    onChange={(e) => onUpdateConfig({ showGrid: e.target.checked })}
+                    className="accent-cyan-400"
+                  />
+                  Mostrar Grade
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                <label className="space-y-1">
+                  <span className="text-[10px] uppercase text-slate-400 block">Colunas ({cols})</span>
+                  <input
+                    type="number"
+                    min={8}
+                    max={40}
+                    value={cols}
+                    onChange={(e) => onUpdateConfig({ cols: Math.max(8, Math.min(40, Number(e.target.value) || 20)) })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] uppercase text-slate-400 block">Linhas ({rows})</span>
+                  <input
+                    type="number"
+                    min={6}
+                    max={30}
+                    value={rows}
+                    onChange={(e) => onUpdateConfig({ rows: Math.max(6, Math.min(30, Number(e.target.value) || 14)) })}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none"
+                  />
+                </label>
+                <label className="space-y-1 col-span-2 sm:col-span-1">
+                  <span className="text-[10px] uppercase text-slate-400 block">Opacidade ({Math.round((boardConfig.gridOpacity ?? 0.32) * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={90}
+                    value={Math.round((boardConfig.gridOpacity ?? 0.32) * 100)}
+                    onChange={(e) => onUpdateConfig({ gridOpacity: Number(e.target.value) / 100 })}
+                    className="w-full accent-cyan-400 mt-1"
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] uppercase text-slate-400">Cor da Grade:</span>
+                {GRID_COLOR_PRESETS.map((c) => (
+                  <button
+                    key={c.value}
+                    type="button"
+                    title={c.label}
+                    onClick={() => onUpdateConfig({ gridColor: c.value })}
+                    className={`w-5 h-5 rounded-full border-2 transition ${
+                      boardConfig.gridColor === c.value ? 'border-amber-400 scale-110' : 'border-slate-600'
+                    }`}
+                    style={{ backgroundColor: c.value }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* AVISO RÁPIDO QUANDO ESTIVER NO MODO RÉGUA OU TRAVADO */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 px-1">
+        <div className="flex items-center gap-2 flex-wrap">
+          {tool === 'ruler' ? (
+            <span className="text-orange-300 font-bold flex items-center gap-1">
+              <Ruler className="w-3.5 h-3.5" /> Modo Régua ativo: clique e arraste no mapa para medir distâncias (1 quadrado = 1,5m).
+            </span>
+          ) : (
+            <span>
+              Arraste os tokens para mover (1 qd = 1,5m) • Clique em um token para editar <strong className="text-emerald-300">PV</strong> e <strong className="text-cyan-300">PVin</strong>.
+            </span>
+          )}
+        </div>
+        {!isGM && boardConfig.playersCanMove === false && (
+          <span className="text-rose-300 font-bold flex items-center gap-1">
+            <Lock className="w-3 h-3" /> O Mestre travou a movimentação no momento
+          </span>
+        )}
+      </div>
+
+      {/* PALCO DO TABULEIRO COM SCROLL E ZOOM */}
+      <div
+        className={`relative rounded-2xl border border-cyan-500/30 bg-[#050811] overflow-auto shadow-2xl ${
+          expanded ? 'flex-1 min-h-[60vh]' : 'h-[58vh] min-h-[420px] max-h-[720px]'
+        }`}
+      >
+        <div className="p-4 inline-block min-w-full">
+          <div
+            ref={gridRef}
+            onPointerDown={(e) => {
+              if (tool === 'ruler') {
+                e.preventDefault();
+                const { gx, gy } = clientToGrid(e.clientX, e.clientY);
+                setRulerState({ active: true, startX: gx, startY: gy, endX: gx, endY: gy });
+              } else if (e.target === e.currentTarget || e.target.dataset?.boardBg === 'true') {
+                setSelectedTokenId(null);
+              }
+            }}
+            className={`relative mx-auto rounded-xl overflow-hidden border border-slate-700/80 select-none ${
+              tool === 'ruler' ? 'cursor-crosshair' : 'cursor-default'
+            }`}
+            style={{
+              width: `${boardWidth}px`,
+              height: `${boardHeight}px`,
+              background: boardConfig.mapImage
+                ? '#050811'
+                : 'radial-gradient(circle at center, #0e1a30 0%, #060a14 100%)',
+              touchAction: tool === 'ruler' ? 'none' : 'pan-x pan-y'
+            }}
+          >
+            {/* IMAGEM DO MAPA DE FUNDO */}
+            {boardConfig.mapImage && (
+              <img
+                src={boardConfig.mapImage}
+                alt="Mapa Tático"
+                data-board-bg="true"
+                draggable={false}
+                className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+              />
+            )}
+
+            {/* GRADE QUADRICULADA SVG + COORDENADAS */}
+            {boardConfig.showGrid && (
+              <svg
+                data-board-bg="true"
+                width={boardWidth}
+                height={boardHeight}
+                className="absolute inset-0 pointer-events-none"
+              >
+                {Array.from({ length: cols + 1 }).map((_, i) => (
+                  <line
+                    key={`v-${i}`}
+                    x1={i * cellPx}
+                    y1={0}
+                    x2={i * cellPx}
+                    y2={boardHeight}
+                    stroke={boardConfig.gridColor || '#22d3ee'}
+                    strokeOpacity={boardConfig.gridOpacity ?? 0.32}
+                    strokeWidth={1}
+                  />
+                ))}
+                {Array.from({ length: rows + 1 }).map((_, j) => (
+                  <line
+                    key={`h-${j}`}
+                    x1={0}
+                    y1={j * cellPx}
+                    x2={boardWidth}
+                    y2={j * cellPx}
+                    stroke={boardConfig.gridColor || '#22d3ee'}
+                    strokeOpacity={boardConfig.gridOpacity ?? 0.32}
+                    strokeWidth={1}
+                  />
+                ))}
+                {/* Letras das Colunas */}
+                {Array.from({ length: cols }).map((_, i) => (
+                  <text
+                    key={`col-lbl-${i}`}
+                    x={i * cellPx + 4}
+                    y={11}
+                    fill={boardConfig.gridColor || '#22d3ee'}
+                    fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
+                    fontSize="9"
+                    fontWeight="700"
+                    fontFamily="ui-monospace, monospace"
+                  >
+                    {colIndexToLetters(i)}
+                  </text>
+                ))}
+                {/* Números das Linhas */}
+                {Array.from({ length: rows }).map((_, j) => (
+                  <text
+                    key={`row-lbl-${j}`}
+                    x={4}
+                    y={j * cellPx + cellPx - 4}
+                    fill={boardConfig.gridColor || '#22d3ee'}
+                    fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
+                    fontSize="9"
+                    fontWeight="700"
+                    fontFamily="ui-monospace, monospace"
+                  >
+                    {j + 1}
+                  </text>
+                ))}
+              </svg>
+            )}
+
+            {/* DESTAQUE DO QUADRADO DE DESTINO + MEDIDOR AO ARRASTAR TOKEN */}
+            {dragState && dragState.moved && (
+              <>
+                <div
+                  className="absolute pointer-events-none rounded-lg border-2 border-cyan-400 bg-cyan-400/20 shadow-[0_0_16px_rgba(34,211,238,0.4)] z-10"
+                  style={{
+                    left: `${dragState.curX * cellPx}px`,
+                    top: `${dragState.curY * cellPx}px`,
+                    width: `${dragState.size * cellPx}px`,
+                    height: `${dragState.size * cellPx}px`
+                  }}
+                />
+                <svg
+                  width={boardWidth}
+                  height={boardHeight}
+                  className="absolute inset-0 pointer-events-none z-20"
+                >
+                  <line
+                    x1={(dragState.origX + dragState.size / 2) * cellPx}
+                    y1={(dragState.origY + dragState.size / 2) * cellPx}
+                    x2={(dragState.curX + dragState.size / 2) * cellPx}
+                    y2={(dragState.curY + dragState.size / 2) * cellPx}
+                    stroke="#22d3ee"
+                    strokeWidth="2.5"
+                    strokeDasharray="6 4"
+                  />
+                </svg>
+                {(() => {
+                  const sq = Math.max(Math.abs(dragState.curX - dragState.origX), Math.abs(dragState.curY - dragState.origY));
+                  if (sq === 0) return null;
+                  return (
+                    <div
+                      className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg bg-slate-950/95 border border-cyan-400 text-[11px] font-black text-cyan-200 shadow-lg whitespace-nowrap"
+                      style={{
+                        left: `${(dragState.curX + dragState.size / 2) * cellPx}px`,
+                        top: `${Math.max(24, dragState.curY * cellPx - 6)}px`
+                      }}
+                    >
+                      {formatMeters(sq, cellMeters)} ({sq} qd)
+                    </div>
+                  );
+                })()}
+              </>
+            )}
+
+            {/* RÉGUA TÁTICA ATIVA (1 QUADRADO = 1,5M) */}
+            {rulerState && (
+              <>
+                <svg
+                  width={boardWidth}
+                  height={boardHeight}
+                  className="absolute inset-0 pointer-events-none z-30"
+                >
+                  <line
+                    x1={(rulerState.startX + 0.5) * cellPx}
+                    y1={(rulerState.startY + 0.5) * cellPx}
+                    x2={(rulerState.endX + 0.5) * cellPx}
+                    y2={(rulerState.endY + 0.5) * cellPx}
+                    stroke="#fb923c"
+                    strokeWidth="3"
+                    strokeDasharray="7 5"
+                  />
+                  <circle
+                    cx={(rulerState.startX + 0.5) * cellPx}
+                    cy={(rulerState.startY + 0.5) * cellPx}
+                    r="5"
+                    fill="#22d3ee"
+                  />
+                  <circle
+                    cx={(rulerState.endX + 0.5) * cellPx}
+                    cy={(rulerState.endY + 0.5) * cellPx}
+                    r="5"
+                    fill="#fb923c"
+                  />
+                </svg>
+                <div
+                  className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-xl bg-slate-950/95 border border-orange-400 text-xs font-black text-orange-200 shadow-xl whitespace-nowrap"
+                  style={{
+                    left: `${((rulerState.startX + rulerState.endX) / 2 + 0.5) * cellPx}px`,
+                    top: `${((rulerState.startY + rulerState.endY) / 2 + 0.5) * cellPx}px`
+                  }}
+                >
+                  {formatMeters(rulerSquares, cellMeters)} • {rulerSquares} qd
+                </div>
+              </>
+            )}
+
+            {/* TOKENS NO TABULEIRO (COM BARRA DE PV E PVIN) */}
+            {tokens.map((tk) => {
+              const size = Math.max(1, Math.min(3, Number(tk.size) || 1));
+              const isDragging = dragState?.tokenId === tk.id && dragState.moved;
+              const isSelected = selectedTokenId === tk.id;
+              const draggable = tool === 'move' && canDragToken(tk);
+
+              const hpMax = Math.max(1, Number(tk.hpMax) || 1);
+              const hpCur = Math.max(0, Number(tk.hp ?? hpMax));
+              const hpPct = Math.max(0, Math.min(100, (hpCur / hpMax) * 100));
+              const hpBarColor = hpPct > 50 ? 'bg-emerald-400' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-500';
+              const hasPvin = Boolean(tk.showPvin && Number(tk.pvinMax) > 0);
+              const pvinMax = Math.max(1, Number(tk.pvinMax) || 1);
+              const pvinCur = Math.max(0, Number(tk.pvin ?? 0));
+              const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
+
+              const leftPx = isDragging
+                ? dragState.px - (size * cellPx) / 2
+                : Math.min(cols - size, Math.max(0, Number(tk.x) || 0)) * cellPx;
+              const topPx = isDragging
+                ? dragState.py - (size * cellPx) / 2
+                : Math.min(rows - size, Math.max(0, Number(tk.y) || 0)) * cellPx;
+
+              const tokenW = size * cellPx;
+              const tokenH = size * cellPx;
+
+              return (
+                <div
+                  key={tk.id}
+                  onPointerDown={(e) => {
+                    if (tool !== 'move') return;
+                    e.stopPropagation();
+                    if (!canDragToken(tk)) {
+                      setSelectedTokenId(tk.id);
+                      if (!isGM && tk.ownerId === user?.uid && boardConfig.playersCanMove === false) {
+                        showToast('O Mestre travou o movimento dos jogadores temporariamente.', 'info');
+                      }
+                      return;
+                    }
+                    e.preventDefault();
+                    const { px, py } = clientToGrid(e.clientX, e.clientY);
+                    setDragState({
+                      tokenId: tk.id,
+                      origX: Number(tk.x) || 0,
+                      origY: Number(tk.y) || 0,
+                      curX: Number(tk.x) || 0,
+                      curY: Number(tk.y) || 0,
+                      size,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                      px,
+                      py,
+                      moved: false
+                    });
+                  }}
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    width: `${tokenW}px`,
+                    height: `${tokenH}px`,
+                    touchAction: draggable ? 'none' : 'auto',
+                    zIndex: isDragging ? 40 : isSelected ? 25 : 15
+                  }}
+                  className={`absolute p-1 flex flex-col items-center justify-center transition-shadow ${
+                    draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                  } ${isDragging ? 'scale-105 opacity-95' : ''}`}
+                >
+                  {/* BARRAS DE VIDA (PV) E PVIN NO TOPO DO TOKEN */}
+                  <div
+                    className="w-[94%] -mt-2 mb-0.5 space-y-[2px] pointer-events-none z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+                  >
+                    {/* Barra de PV */}
+                    <div className="relative h-2.5 w-full rounded-full bg-slate-950/95 border border-slate-700/90 overflow-hidden">
+                      <div className={`h-full ${hpBarColor} transition-all duration-300`} style={{ width: `${hpPct}%` }} />
+                      {Number(tk.hpTemp) > 0 && (
+                        <div className="absolute inset-y-0 right-0 w-1.5 bg-sky-300" title={`PVT: ${tk.hpTemp}`} />
+                      )}
+                      <span className="absolute inset-0 flex items-center justify-center text-[8px] font-black text-white leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,1)]">
+                        {hpCur}/{hpMax}{Number(tk.hpTemp) > 0 ? `+${tk.hpTemp}` : ''}
+                      </span>
+                    </div>
+
+                    {/* Barra de PVin */}
+                    {hasPvin && (
+                      <div className="relative h-2 w-full rounded-full bg-slate-950/95 border border-cyan-500/60 overflow-hidden">
+                        <div className="h-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-all duration-300" style={{ width: `${pvinPct}%` }} />
+                        <span className="absolute inset-0 flex items-center justify-center text-[7px] font-black text-white leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,1)]">
+                          {pvinCur}/{pvinMax}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* CORPO / AVATAR DO TOKEN */}
+                  <div
+                    className={`relative flex-1 aspect-square max-h-[76%] rounded-full overflow-hidden flex items-center justify-center bg-slate-900 shadow-lg ${
+                      isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''
+                    } ${hpCur === 0 ? 'grayscale opacity-60' : ''}`}
+                    style={{
+                      border: `3px solid ${tk.color || '#22d3ee'}`,
+                      boxShadow: `0 0 12px ${(tk.color || '#22d3ee')}66`
+                    }}
+                  >
+                    <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={Boolean(tk.isDigimon)} />
+                    {hpCur === 0 && (
+                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                        <Skull className="w-4 h-4 text-rose-400" />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* NOME DO TOKEN */}
+                  <div className="max-w-full px-1.5 py-[1px] -mb-1 rounded bg-slate-950/90 border border-slate-700/80 text-[9px] font-bold text-white truncate pointer-events-none shadow">
+                    {tk.name}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* BARRA DE INSPEÇÃO / EDIÇÃO RÁPIDA DO TOKEN SELECIONADO */}
+      {selectedToken && (
+        <section className="bg-slate-900/95 border border-cyan-500/40 rounded-2xl p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-10 h-10 rounded-full overflow-hidden bg-slate-950 flex items-center justify-center shrink-0"
+                style={{ border: `2.5px solid ${selectedToken.color || '#22d3ee'}` }}
+              >
+                <TokenAvatar name={selectedToken.name} photo={selectedToken.photo} isDigimon={Boolean(selectedToken.isDigimon)} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-black text-white truncate">{selectedToken.name}</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
+                    {colIndexToLetters(Number(selectedToken.x) || 0)}{(Number(selectedToken.y) || 0) + 1}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Dono: <strong className="text-slate-200">{selectedToken.ownerName || 'Mesa'}</strong>
+                  </span>
+                </div>
+                {!canControlToken(selectedToken) && (
+                  <p className="text-[10px] text-amber-300">Somente o dono deste token ou o Mestre podem editá-lo.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {canControlToken(selectedToken) && (
+                <>
+                  {/* Tamanho 1x1 / 2x2 / 3x3 */}
+                  <div className="inline-flex bg-slate-950 border border-slate-800 rounded-lg p-0.5">
+                    {[1, 2, 3].map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => onUpsertToken({
+                          ...selectedToken,
+                          size: sz,
+                          x: Math.min(cols - sz, Number(selectedToken.x) || 0),
+                          y: Math.min(rows - sz, Number(selectedToken.y) || 0)
+                        })}
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                          (selectedToken.size || 1) === sz ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {sz}x{sz}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Trocar Foto */}
+                  <button
+                    type="button"
+                    onClick={() => tokenPhotoRef.current?.click()}
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold flex items-center gap-1"
+                    title="Enviar imagem do token"
+                  >
+                    <Camera className="w-3.5 h-3.5" /> Foto
+                  </button>
+                  <input
+                    ref={tokenPhotoRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      try {
+                        const compressed = await compressImageFile(f, 180);
+                        onUpsertToken({ ...selectedToken, photo: compressed });
+                      } catch {
+                        showToast('Erro ao carregar foto do token.', 'error');
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+
+                  {/* Remover Token */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteToken(selectedToken);
+                      setSelectedTokenId(null);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-800 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Remover
+                  </button>
+                </>
+              )}
+              <button onClick={() => setSelectedTokenId(null)} className="p-1 text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {canControlToken(selectedToken) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+              {/* Controles de PV */}
+              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-emerald-400 flex items-center gap-1">
+                    <Heart className="w-3.5 h-3.5" /> PV do Token
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={0}
+                      value={selectedToken.hp ?? 0}
+                      onChange={(e) => onUpsertToken({ ...selectedToken, hp: Math.max(0, Number(e.target.value) || 0) })}
+                      className="w-14 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-0.5 text-center font-black text-white outline-none"
+                    />
+                    <span className="text-slate-500">/</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={selectedToken.hpMax ?? 1}
+                      onChange={(e) => onUpsertToken({ ...selectedToken, hpMax: Math.max(1, Number(e.target.value) || 1) })}
+                      className="w-14 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-0.5 text-center font-bold text-slate-300 outline-none"
+                    />
+                    <label className="ml-1 text-[10px] text-sky-300 flex items-center gap-1">
+                      PVT:
+                      <input
+                        type="number"
+                        min={0}
+                        value={selectedToken.hpTemp ?? 0}
+                        onChange={(e) => onUpsertToken({ ...selectedToken, hpTemp: Math.max(0, Number(e.target.value) || 0) })}
+                        className="w-11 bg-slate-900 border border-sky-500/40 rounded-lg px-1 py-0.5 text-center font-bold outline-none"
+                      />
+                    </label>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {[-10, -5, -1, 1, 5, 10].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => onUpsertToken({
+                        ...selectedToken,
+                        hp: Math.max(0, Math.min(Number(selectedToken.hpMax) || 999, (Number(selectedToken.hp) || 0) + d))
+                      })}
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                        d < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
+                      }`}
+                    >
+                      {d > 0 ? `+${d}` : d}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Controles de PVin + Cor */}
+              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <label className="font-bold text-cyan-400 flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedToken.showPvin)}
+                      onChange={(e) => onUpsertToken({
+                        ...selectedToken,
+                        showPvin: e.target.checked,
+                        pvinMax: e.target.checked && !(Number(selectedToken.pvinMax) > 0) ? 20 : selectedToken.pvinMax,
+                        pvin: e.target.checked && !(Number(selectedToken.pvinMax) > 0) ? 20 : selectedToken.pvin
+                      })}
+                      className="accent-cyan-400"
+                    />
+                    <Sparkles className="w-3.5 h-3.5" /> Barra PVin
+                  </label>
+                  {selectedToken.showPvin && (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={0}
+                        value={selectedToken.pvin ?? 0}
+                        onChange={(e) => onUpsertToken({ ...selectedToken, pvin: Math.max(0, Number(e.target.value) || 0) })}
+                        className="w-12 bg-slate-900 border border-cyan-500/40 rounded-lg px-1.5 py-0.5 text-center font-black text-cyan-200 outline-none"
+                      />
+                      <span className="text-slate-500">/</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={selectedToken.pvinMax ?? 20}
+                        onChange={(e) => onUpsertToken({ ...selectedToken, pvinMax: Math.max(1, Number(e.target.value) || 1) })}
+                        className="w-12 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-0.5 text-center font-bold text-slate-300 outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {selectedToken.showPvin ? (
+                    <div className="flex gap-1">
+                      {[-5, -1, 1, 5].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => onUpsertToken({
+                            ...selectedToken,
+                            pvin: Math.max(0, Math.min(Number(selectedToken.pvinMax) || 99, (Number(selectedToken.pvin) || 0) + d))
+                          })}
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                            d < 0 ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300'
+                          }`}
+                        >
+                          {d > 0 ? `+${d}` : d}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">Marque para exibir PVin neste token.</span>
+                  )}
+
+                  <div className="flex items-center gap-1">
+                    {TOKEN_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c.value}
+                        type="button"
+                        title={c.label}
+                        onClick={() => onUpsertToken({ ...selectedToken, color: c.value })}
+                        className={`w-4 h-4 rounded-full border ${
+                          selectedToken.color === c.value ? 'border-white scale-125' : 'border-slate-700'
+                        }`}
+                        style={{ backgroundColor: c.value }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* MODAL: IMPORTAR TOKENS DAS FICHAS OU CRIAR INIMIGO/NPC */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[88vh] flex flex-col">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-cyan-300 flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-emerald-400" /> Adicionar Tokens ao Tabuleiro
+              </h3>
+              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setAddTab('sheets')}
+                className={`py-2 rounded-lg text-xs font-bold transition ${
+                  addTab === 'sheets' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {isGM ? 'Fichas da Mesa' : 'Minhas Fichas (Domador/Digimon)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddTab('custom')}
+                className={`py-2 rounded-lg text-xs font-bold transition ${
+                  addTab === 'custom' ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {isGM ? 'Criar Inimigo / NPC / Chefe' : 'Token Personalizado'}
+              </button>
+            </div>
+
+            {addTab === 'sheets' ? (
+              <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                {availableSheetsForImport.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-6">
+                    Nenhuma ficha encontrada nesta mesa ainda. Crie ou importe sua ficha no Painel da Mesa primeiro!
+                  </p>
+                ) : (
+                  availableSheetsForImport.map((sh) => {
+                    const tamerPreview = computeSheetTokenStats(sh, 'tamer', 0);
+                    const digi0Preview = computeSheetTokenStats(sh, 'digimon', 0);
+                    return (
+                      <div key={sh.id} className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white truncate">
+                              {tamerPreview.name} & {digi0Preview.name}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              Domador: PV {tamerPreview.hp}/{tamerPreview.hpMax} • PVin {tamerPreview.pvin}/{tamerPreview.pvinMax} | Digimon: PV {digi0Preview.hp}/{digi0Preview.hpMax}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleImportSheetToken(sh, 'tamer', 0)}
+                            className="flex-1 py-1.5 px-3 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/50 text-cyan-200 text-xs font-bold"
+                          >
+                            + Domador ({tamerPreview.name})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleImportSheetToken(sh, 'digimon', 0)}
+                            className="flex-1 py-1.5 px-3 rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-xs font-bold"
+                          >
+                            + Digimon ({digi0Preview.name})
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleCreateCustomToken} className="flex-1 overflow-y-auto space-y-3 pr-1">
+                {/* Busca rápida no Catálogo Oficial de Digimons */}
+                {digimonCatalog.length > 0 && (
+                  <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                    <label className="text-[10px] uppercase font-bold text-orange-300 flex items-center gap-1">
+                      <Search className="w-3 h-3" /> Puxar Digimon do Catálogo Oficial (preenche nome & arte)
+                    </label>
+                    <input
+                      type="text"
+                      value={catalogSearch}
+                      onChange={(e) => setCatalogSearch(e.target.value)}
+                      placeholder="Buscar Digimon (ex.: Devimon, Ogremon, Greymon...)"
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                    />
+                    {catalogSearch.trim() && (
+                      <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                        {filteredCatalog.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => {
+                              setCustomToken((prev) => ({
+                                ...prev,
+                                name: d.name,
+                                photo: d.photo || '',
+                                isDigimon: true
+                              }));
+                              setCatalogSearch('');
+                            }}
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-orange-600 text-[11px] font-bold text-slate-200 hover:text-white"
+                          >
+                            {d.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] uppercase text-slate-400 font-bold">Nome do Token</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex.: Devimon, Guardião, NPC..."
+                      value={customToken.name}
+                      onChange={(e) => setCustomToken({ ...customToken, name: e.target.value })}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold">Tamanho</label>
+                    <select
+                      value={customToken.size}
+                      onChange={(e) => setCustomToken({ ...customToken, size: Number(e.target.value) })}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                    >
+                      <option value={1}>1x1 (1,5m)</option>
+                      <option value={2}>2x2 (3m • Grande)</option>
+                      <option value={3}>3x3 (4,5m • Chefe)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="text-[10px] uppercase text-emerald-400 font-bold">PV Atual</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={customToken.hp}
+                      onChange={(e) => setCustomToken({ ...customToken, hp: Number(e.target.value) || 0 })}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-emerald-400 font-bold">PV Máximo</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={customToken.hpMax}
+                      onChange={(e) => {
+                        const v = Math.max(1, Number(e.target.value) || 1);
+                        setCustomToken({ ...customToken, hpMax: v, hp: v });
+                      }}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-cyan-400 font-bold">PVin Atual</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={customToken.pvin}
+                      onChange={(e) => setCustomToken({ ...customToken, pvin: Number(e.target.value) || 0, showPvin: true })}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-cyan-400 font-bold">PVin Máx</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={customToken.pvinMax}
+                      onChange={(e) => {
+                        const v = Math.max(0, Number(e.target.value) || 0);
+                        setCustomToken({ ...customToken, pvinMax: v, pvin: v, showPvin: v > 0 });
+                      }}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Foto opcional + Cor */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => customPhotoRef.current?.click()}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold flex items-center gap-1"
+                    >
+                      <Camera className="w-3.5 h-3.5" /> {customToken.photo ? 'Foto Carregada ✓' : 'Enviar Foto (opcional)'}
+                    </button>
+                    <input
+                      ref={customPhotoRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          const dataUrl = await compressImageFile(f, 180);
+                          setCustomToken((prev) => ({ ...prev, photo: dataUrl }));
+                        } catch {
+                          showToast('Erro ao carregar imagem.', 'error');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] uppercase text-slate-400">Cor:</span>
+                    {TOKEN_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c.value}
+                        type="button"
+                        title={c.label}
+                        onClick={() => setCustomToken({ ...customToken, color: c.value })}
+                        className={`w-5 h-5 rounded-full border-2 ${
+                          customToken.color === c.value ? 'border-white scale-110' : 'border-slate-700'
+                        }`}
+                        style={{ backgroundColor: c.value }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-orange-600 to-rose-600 hover:from-orange-500 hover:to-rose-500 text-white text-xs font-extrabold shadow"
+                >
+                  Colocar Token no Tabuleiro
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
