@@ -442,7 +442,7 @@ const classifyAndParseCSV = (csvText, sourceUrl = '') => {
   return null;
 };
 
-// Parser resiliente para os cards do Bestiário Oficial (células mescladas por criatura)
+// Parser resiliente para os cards do Bestiário Oficial (suporta 1, 2, 3+ ataques empilhados ou lado a lado)
 const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) => {
   const rows = parseCSV(csvText);
   if (rows.length === 0) return [];
@@ -462,32 +462,49 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
   }
 
   const creatures = [];
-  const nextNonEmptyRight = (row, startCol, maxSpan = 10) => {
+
+  const nextNonEmptyRight = (row, startCol, maxSpan = 10, stopLabels = []) => {
     if (!row) return '';
     for (let c = startCol + 1; c <= Math.min(row.length - 1, startCol + maxSpan); c++) {
       const val = String(row[c] || '').trim();
-      if (val) return val;
+      if (!val) continue;
+      const n = normalizeText(val);
+      if (stopLabels.some((lbl) => n.startsWith(lbl))) return '';
+      return val;
     }
     return '';
   };
 
-  const firstNonEmptyBelow = (startRow, endRow, colStart, colEnd) => {
+  const firstNonEmptyBelow = (startRow, endRow, colStart, colEnd, predicate = null) => {
     for (let r = startRow; r <= endRow; r++) {
       const row = rows[r];
       if (!row) continue;
       for (let c = colStart; c <= Math.min(row.length - 1, colEnd); c++) {
         const val = String(row[c] || '').trim();
-        if (val) return val;
+        if (!val) continue;
+        if (predicate && !predicate(val)) continue;
+        return val;
       }
     }
     return '';
+  };
+
+  const isNoiseTitle = (str) => {
+    const s = String(str || '').trim();
+    if (!s || s.length > 72) return true;
+    const n = normalizeText(s);
+    if (['ROLAGEM', 'DANO', 'RECARGA', 'ACAO', 'PADRAO', 'BONUS', 'REACAO', 'LIVRE', 'MOVIMENTO', 'EXPECIFICACOES', 'ESPECIFICACOES', 'ARMADURA'].includes(n)) return true;
+    if (/^\d*d\d+/i.test(s.replace(/\s+/g, ''))) return true;
+    if (/^[+-]?\d+$/.test(s)) return true;
+    if (/^[-–—]+$/.test(s)) return true;
+    return false;
   };
 
   for (let idx = 0; idx < cardStarts.length; idx++) {
     const r0 = cardStarts[idx];
     const rEnd = Math.min(
       rows.length - 1,
-      idx + 1 < cardStarts.length ? cardStarts[idx + 1] - 1 : r0 + 20
+      idx + 1 < cardStarts.length ? cardStarts[idx + 1] - 1 : r0 + 25
     );
 
     // Nome da criatura nas colunas A..J (0..9) da linha r0
@@ -502,7 +519,7 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
     const nameNorm = normalizeText(name);
     if (!name || nameNorm === 'NOME' || nameNorm.startsWith('MODELO')) continue;
 
-    // Extrai metadados procurando rótulos dentro do card
+    // Metadados padrão
     let element = 'Neutro';
     let type = 'Vírus';
     let nd = '1';
@@ -516,123 +533,207 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
     let skillBonus = 2;
     const attrs = { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
 
-    // Coluna de ARMADURA
+    // Coluna de ARMADURA (NUNCA invadir armCol + 3, que já é a coluna W de Rolagem!)
     let armCol = 19;
-    for (let c = 8; c < Math.min(rows[r0].length, 26); c++) {
+    for (let c = 8; c < Math.min(rows[r0].length, 25); c++) {
       if (normalizeText(rows[r0][c]) === 'ARMADURA') {
         armCol = c;
         break;
       }
     }
-    const armRaw = firstNonEmptyBelow(r0 + 1, Math.min(rEnd, r0 + 4), armCol, armCol + 3);
+    const armRaw = firstNonEmptyBelow(
+      r0 + 1,
+      Math.min(rEnd, r0 + 5),
+      armCol,
+      armCol + 2,
+      (v) => /^\d{1,3}$/.test(v.trim())
+    );
     if (armRaw) armor = parseNum(armRaw, 12);
 
+    // Varre bloco esquerdo/central do card (cols 0..22)
     for (let r = r0; r <= rEnd; r++) {
       const row = rows[r];
       if (!row) continue;
       for (let c = 0; c < Math.min(row.length, 23); c++) {
-        const cellNorm = normalizeText(row[c]);
+        const rawCell = String(row[c] || '').trim();
+        const cellNorm = normalizeText(rawCell);
         if (!cellNorm) continue;
 
         if (cellNorm.startsWith('ELEMENTO')) {
-          const v = nextNonEmptyRight(row, c, 8);
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 8, ['ARMADURA', 'ROLAGEM']);
           if (v) element = v;
-        } else if (cellNorm === 'TIPO:' || cellNorm === 'TIPO') {
-          const v = nextNonEmptyRight(row, c, 8);
+        } else if (cellNorm === 'TIPO:' || cellNorm === 'TIPO' || cellNorm.startsWith('TIPO:')) {
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 8, ['ARMADURA', 'ROLAGEM']);
           if (v) type = v;
-        } else if (cellNorm === 'ND:' || cellNorm === 'ND') {
-          const v = nextNonEmptyRight(row, c, 8);
+        } else if (cellNorm === 'ND:' || cellNorm === 'ND' || cellNorm.startsWith('ND:')) {
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 8);
           if (v) nd = v;
         } else if (cellNorm.includes('PROEFICI') || cellNorm.includes('PROFICI')) {
-          const v = nextNonEmptyRight(row, c, 8);
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 8);
           if (v) proficiency = v;
         } else if (cellNorm === 'FORCA') {
-          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 2), c, c + 2);
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 3), c, c + 2, (x) => /^-?\d+$/.test(x.trim()));
           if (v !== '') attrs.forca = parseNum(v, 0);
         } else if (cellNorm === 'ESPIRITO') {
-          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 2), c, c + 2);
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 3), c, c + 2, (x) => /^-?\d+$/.test(x.trim()));
           if (v !== '') attrs.espirito = parseNum(v, 0);
         } else if (cellNorm === 'AGILIDADE') {
-          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 2), c, c + 2);
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 3), c, c + 2, (x) => /^-?\d+$/.test(x.trim()));
           if (v !== '') attrs.agilidade = parseNum(v, 0);
         } else if (cellNorm === 'RESISTENCIA') {
-          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 2), c, c + 2);
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 3), c, c + 2, (x) => /^-?\d+$/.test(x.trim()));
           if (v !== '') attrs.resistencia = parseNum(v, 0);
         } else if (cellNorm.includes('PONTOS DE VIDA')) {
-          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 3), c, c + 8);
+          const v = firstNonEmptyBelow(r + 1, Math.min(rEnd, r + 4), c, c + 8, (x) => /^\d+$/.test(x.trim()));
           if (v !== '') hpMax = Math.max(1, parseNum(v, 30));
-        } else if (cellNorm === 'XP :' || cellNorm === 'XP:' || cellNorm === 'XP') {
-          const v = nextNonEmptyRight(row, c, 8);
-          if (v) xp = v;
+        } else if (cellNorm === 'XP :' || cellNorm === 'XP:' || cellNorm === 'XP' || cellNorm.startsWith('XP:')) {
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 9, ['CD', 'BONUS']);
+          if (v) xp = /^\d+$/.test(v) ? `${v} XP` : v;
         } else if (cellNorm.startsWith('DESLOCAMENTO')) {
-          const v = nextNonEmptyRight(row, c, 8);
-          if (v) speed = v;
-        } else if (cellNorm === 'CD:' || cellNorm === 'CD') {
-          const v = nextNonEmptyRight(row, c, 8);
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 9, ['CD', 'BONUS']);
+          if (v) speed = /^\d+([.,]\d+)?$/.test(v) ? `${v}m` : v;
+        } else if (cellNorm === 'CD:' || cellNorm === 'CD' || cellNorm.startsWith('CD:')) {
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 6, ['BONUS']);
           if (v) cd = parseNum(v, 12);
         } else if (cellNorm.includes('BONUS DE ATT')) {
-          const v = nextNonEmptyRight(row, c, 8);
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 6);
           if (v) atkBonus = parseNum(v, 0);
         } else if (cellNorm.includes('BONUS DE HAB')) {
-          const v = nextNonEmptyRight(row, c, 8);
+          const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 6);
           if (v) skillBonus = parseNum(v, 0);
         }
       }
     }
 
-    // Extrai Ataques e Passivas das colunas W+ (col >= 22)
+    // -----------------------------------------------------------------------
+    // 1. EXTRAI TODOS OS ATAQUES DO CARD (EMPILHADOS VERTICALMENTE E/OU LADO A LADO)
+    // -----------------------------------------------------------------------
     const attacks = [];
     const passives = [];
-    const consumedCols = new Set();
+    const attackZones = [];
 
-    // 1. Procura blocos de ataque marcados por "Rolagem" nas linhas r0+1..r0+2
-    for (let r = r0 + 1; r <= Math.min(rEnd, r0 + 2); r++) {
+    for (let r = r0 + 1; r <= rEnd - 1; r++) {
       const row = rows[r];
       if (!row) continue;
-      for (let c = 21; c < row.length; c++) {
+      for (let c = 20; c < row.length; c++) {
         if (normalizeText(row[c]) !== 'ROLAGEM') continue;
-        consumedCols.add(c);
 
-        // Nome do ataque na linha r0 (ou r-1) na coluna c (ou próxima)
-        let atkName = String(rows[r0]?.[c] || rows[r - 1]?.[c] || '').trim();
-        if (!atkName) {
-          for (let k = Math.max(21, c - 2); k <= Math.min((rows[r0]?.length || 0) - 1, c + 5); k++) {
-            const candidate = String(rows[r0]?.[k] || '').trim();
-            if (candidate) { atkName = candidate; break; }
-          }
-        }
+        // Detecta colunas Dano, Recarga e Ação na mesma linha r
+        let danoCol = -1;
+        let recargaCol = -1;
+        let acaoCol = -1;
+        let nextRollCol = row.length;
 
-        // Acha colunas de Dano e Ação à direita de Rolagem
-        let danoCol = c + 3;
-        let acaoCol = c + 6;
-        for (let k = c + 1; k <= Math.min(row.length - 1, c + 12); k++) {
+        for (let k = c + 1; k <= Math.min(row.length - 1, c + 16); k++) {
           const h = normalizeText(row[k]);
-          if (h === 'DANO') danoCol = k;
-          else if (h === 'ACAO') acaoCol = k;
-          else if (h === 'ROLAGEM') break;
+          if (h === 'ROLAGEM') {
+            nextRollCol = k;
+            break;
+          }
+          if (h === 'DANO' && danoCol === -1) danoCol = k;
+          else if (h === 'RECARGA' && recargaCol === -1) recargaCol = k;
+          else if (h === 'ACAO' && acaoCol === -1) acaoCol = k;
         }
 
-        const valRow = rows[r + 1] || [];
-        const rollFormula = String(valRow[c] || '').trim();
-        const damageFormula = String(valRow[danoCol] || '').trim();
-        const action = String(valRow[acaoCol] || 'Padrão').trim();
+        const blockEndCol = Math.min(
+          nextRollCol - 1,
+          acaoCol !== -1 ? acaoCol + 4 : (danoCol !== -1 ? danoCol + 8 : c + 13)
+        );
 
-        // Descrição nas linhas abaixo de valRow
-        let desc = '';
-        for (let dr = r + 2; dr <= Math.min(rEnd, r + 4); dr++) {
-          const dVal = String(rows[dr]?.[c] || '').trim();
-          if (dVal && normalizeText(dVal) !== 'ROLAGEM') {
-            desc = dVal;
+        // Nome do ataque na linha logo acima (r - 1) dentro da faixa horizontal deste bloco
+        const titleRow = rows[r - 1] || [];
+        let atkName = '';
+        for (let k = Math.max(20, c - 1); k <= Math.min(titleRow.length - 1, blockEndCol); k++) {
+          const cand = String(titleRow[k] || '').trim();
+          if (cand && !isNoiseTitle(cand)) {
+            atkName = cand;
             break;
           }
         }
 
+        // Valores na linha logo abaixo (r + 1)
+        const valRow = rows[r + 1] || [];
+        const pickInSpan = (fromCol, toCol) => {
+          if (fromCol < 0) return '';
+          for (let k = fromCol; k <= Math.min(valRow.length - 1, toCol); k++) {
+            const v = String(valRow[k] || '').trim();
+            if (v) return v;
+          }
+          return '';
+        };
+
+        const rollEnd = danoCol > c ? danoCol - 1 : c + 2;
+        const rollFormula = pickInSpan(c, rollEnd);
+
+        const danoEnd = recargaCol > danoCol
+          ? recargaCol - 1
+          : (acaoCol > danoCol ? acaoCol - 1 : danoCol + 3);
+        const damageFormula = danoCol !== -1 ? pickInSpan(danoCol, danoEnd) : '';
+
+        const recargaEnd = acaoCol > recargaCol ? acaoCol - 1 : recargaCol + 2;
+        const rawCooldown = recargaCol !== -1 ? pickInSpan(recargaCol, recargaEnd) : '';
+        const cooldown = /^[-–—]+$/.test(rawCooldown) ? '' : rawCooldown;
+
+        const action = acaoCol !== -1 ? pickInSpan(acaoCol, Math.min(blockEndCol, acaoCol + 4)) : '';
+
+        // Descrição nas linhas abaixo de valRow (para antes de qualquer próximo ataque empilhado!)
+        let desc = '';
+        let descRowEnd = r + 1;
+        for (let dr = r + 2; dr <= Math.min(rEnd, r + 5); dr++) {
+          // Se a linha dr+1 já tem ROLAGEM nesta faixa, então dr é o TÍTULO do próximo ataque!
+          const nextRow = rows[dr + 1] || [];
+          let nextIsRolagem = false;
+          for (let k = Math.max(20, c - 1); k <= Math.min(nextRow.length - 1, c + 3); k++) {
+            if (normalizeText(nextRow[k]) === 'ROLAGEM') {
+              nextIsRolagem = true;
+              break;
+            }
+          }
+          if (nextIsRolagem) break;
+
+          const dRow = rows[dr] || [];
+          let foundText = '';
+          for (let k = c; k <= Math.min(dRow.length - 1, c + 4); k++) {
+            const dv = String(dRow[k] || '').trim();
+            if (dv && normalizeText(dv) !== 'ROLAGEM') {
+              foundText = dv;
+              break;
+            }
+          }
+          if (foundText) {
+            // Se já coletamos a descrição principal e surgiu um título curto que tem texto longo abaixo, é uma passiva embaixo!
+            if (desc && foundText.length <= 65 && String(rows[dr + 1]?.[c] || '').trim().length > 25) {
+              break;
+            }
+            desc = desc ? `${desc} ${foundText}` : foundText;
+            descRowEnd = dr;
+            break;
+          }
+        }
+
+        attackZones.push({
+          rStart: Math.max(r0, r - 1),
+          rEnd: descRowEnd,
+          cStart: c,
+          cEnd: blockEndCol
+        });
+
         if (atkName || rollFormula || damageFormula) {
           attacks.push({
-            id: `batk-${idx}-${c}`,
+            id: `batk-${idx}-${r}-${c}`,
             name: atkName || `Ataque ${attacks.length + 1}`,
             rollFormula: rollFormula || `1d20+${atkBonus}`,
             damageFormula: damageFormula || '1d6',
+            cooldown,
             action: action || 'Padrão',
             desc
           });
@@ -640,29 +741,34 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
       }
     }
 
-    // 2. Procura Passivas / Habilidades Especiais no restante do bloco (col >= 22)
-    // (a) Blocos no topo r0 sem "Rolagem" abaixo (ex.: Passiva à direita em Rookie/Champion/Mega)
+    // -----------------------------------------------------------------------
+    // 2. EXTRAI PASSIVAS / HABILIDADES ESPECIAIS (EXCLUINDO TODAS AS ZONAS DE ATAQUE)
+    // -----------------------------------------------------------------------
+    const isInsideAttackZone = (r, c) =>
+      attackZones.some((z) => r >= z.rStart && r <= z.rEnd && c >= z.cStart && c <= z.cEnd);
+
+    const hasRolagemBelow = (r, c) => {
+      const nr = rows[r + 1] || [];
+      for (let k = Math.max(20, c - 1); k <= Math.min(nr.length - 1, c + 3); k++) {
+        if (normalizeText(nr[k]) === 'ROLAGEM') return true;
+      }
+      return false;
+    };
+
+    // (a) Passivas no topo r0 (ex.: Colosso de Pedra à direita)
     if (rows[r0]) {
       let lastTitle = '';
       for (let c = 22; c < rows[r0].length; c++) {
         const val = String(rows[r0][c] || '').trim();
         if (!val || val === lastTitle) continue;
         lastTitle = val;
-        if (consumedCols.has(c)) continue;
-        // Confere se não é continuação de um ataque já capturado
-        let isNearAttack = false;
-        for (const ac of consumedCols) {
-          if (Math.abs(c - ac) <= 8 && normalizeText(rows[r0][ac]) === normalizeText(val)) {
-            isNearAttack = true;
-            break;
-          }
-        }
-        if (isNearAttack) continue;
-        // Procura descrição abaixo desta coluna (r0+1 .. r0+5)
+        const isSameAsAttackTitle = attacks.some((a) => normalizeText(a.name) === normalizeText(val));
+        if (isSameAsAttackTitle || hasRolagemBelow(r0, c) || isNoiseTitle(val)) continue;
+
         let pDesc = '';
         for (let pr = r0 + 1; pr <= Math.min(rEnd, r0 + 5); pr++) {
           const pv = String(rows[pr]?.[c] || '').trim();
-          if (pv && !['ROLAGEM', 'DANO', 'ACAO'].includes(normalizeText(pv))) {
+          if (pv && !isNoiseTitle(pv) && pv.length > 15) {
             pDesc = pv;
             break;
           }
@@ -673,20 +779,22 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
       }
     }
 
-    // (b) Blocos de passiva na parte inferior do card (ex.: linha r0+7 / W8 como "Munição Viva")
-    for (let r = r0 + 5; r <= Math.min(rEnd - 1, r0 + 12); r++) {
+    // (b) Passivas posicionadas abaixo no card (ex.: Munição Viva no Missimon)
+    for (let r = r0 + 2; r <= rEnd - 1; r++) {
       const row = rows[r];
       if (!row) continue;
       for (let c = 22; c < row.length; c++) {
+        if (isInsideAttackZone(r, c) || hasRolagemBelow(r, c)) continue;
         const title = String(row[c] || '').trim();
-        if (!title || title.length > 65) continue;
+        if (isNoiseTitle(title)) continue;
+        if (isInsideAttackZone(r + 1, c)) continue;
+
         const nextRowVal = String(rows[r + 1]?.[c] || '').trim();
-        if (nextRowVal && nextRowVal.length > 20 && normalizeText(nextRowVal) !== normalizeText(title)) {
+        if (nextRowVal && nextRowVal.length > 22 && normalizeText(nextRowVal) !== normalizeText(title)) {
           const already = passives.some((p) => normalizeText(p.name) === normalizeText(title));
           if (!already) {
             passives.push({ id: `bpas-bot-${idx}-${r}-${c}`, name: title, desc: nextRowVal });
           }
-          break;
         }
       }
     }
@@ -1068,6 +1176,7 @@ const createDefaultScene = (overrides = {}) => ({
   gridOpacity: 0.32,
   cellMeters: 1.5,
   fogEnabled: false,
+  fogPersist: true,
   visionRadius: 4,
   revealedCells: [],
   createdAt: 0,
@@ -1877,6 +1986,7 @@ export default function App() {
             mapImage: mapEv !== undefined ? (mapEv.mapImage || '') : (meta?.mapImage || ''),
             mapAspect: Number(mapEv?.mapAspect || meta?.mapAspect || 0),
             fogEnabled: fogEv?.fogEnabled !== undefined ? Boolean(fogEv.fogEnabled) : false,
+            fogPersist: fogEv?.fogPersist !== undefined ? Boolean(fogEv.fogPersist) : true,
             visionRadius: Number(fogEv?.visionRadius ?? 4),
             revealedCells: Array.isArray(fogEv?.revealedCells) ? fogEv.revealedCells : [],
             createdAt: meta?.createdAt || mapEv?.createdAt || (scId === DEFAULT_SCENE_ID ? 0 : 1),
@@ -2577,6 +2687,7 @@ export default function App() {
 
     const nextFog = {
       fogEnabled: fogPatch.fogEnabled !== undefined ? Boolean(fogPatch.fogEnabled) : Boolean(baseScene.fogEnabled),
+      fogPersist: fogPatch.fogPersist !== undefined ? Boolean(fogPatch.fogPersist) : (baseScene.fogPersist !== undefined ? Boolean(baseScene.fogPersist) : true),
       visionRadius: fogPatch.visionRadius !== undefined ? Number(fogPatch.visionRadius) : Number(baseScene.visionRadius ?? 4),
       revealedCells: Array.isArray(fogPatch.revealedCells) ? fogPatch.revealedCells : (baseScene.revealedCells || [])
     };
@@ -6561,11 +6672,11 @@ function TacticalBoard({
   const ox = offsetX * zoom;
   const oy = offsetY * zoom;
 
-  // Névoa de Guerra ativa na cena
+  // Névoa de Guerra ativa na cena (com suporte a Modo Dungeon sem memória de rastro!)
   const fogEnabled = Boolean(boardConfig.fogEnabled);
+  const fogPersist = boardConfig.fogPersist !== undefined ? Boolean(boardConfig.fogPersist) : true;
   const visionRadius = Math.max(1, Math.min(15, Number(boardConfig.visionRadius ?? 4)));
-  const revealedArray = localFogCells !== null ? localFogCells : (boardConfig.revealedCells || []);
-  const revealedSet = useMemo(() => new Set(revealedArray), [revealedArray]);
+  const storedRevealedArray = localFogCells !== null ? localFogCells : (boardConfig.revealedCells || []);
 
   const handleFitToScreen = useCallback(() => {
     const vp = viewportRef.current;
@@ -6588,6 +6699,31 @@ function TacticalBoard({
     [tokens, selectedTokenId]
   );
 
+  // Mantém os dados do Bestiário do token sempre sincronizados com a planilha ao vivo
+  const selectedTokenBestiary = useMemo(() => {
+    if (!selectedToken) return null;
+    if (!selectedToken.bestiaryData && selectedToken.linkedKind !== 'bestiary') return null;
+    const liveMatch = bestiary.find((c) => normalizeText(c.name) === normalizeText(selectedToken.name));
+    if (liveMatch) {
+      return {
+        stage: liveMatch.stage,
+        element: liveMatch.element,
+        type: liveMatch.type,
+        nd: liveMatch.nd,
+        armor: liveMatch.armor,
+        speed: liveMatch.speed,
+        xp: liveMatch.xp,
+        cd: liveMatch.cd,
+        atkBonus: liveMatch.atkBonus,
+        skillBonus: liveMatch.skillBonus,
+        attrs: liveMatch.attrs,
+        attacks: liveMatch.attacks || [],
+        passives: liveMatch.passives || []
+      };
+    }
+    return selectedToken.bestiaryData || null;
+  }, [selectedToken, bestiary]);
+
   const canControlToken = useCallback((tk) => {
     if (!tk || !user) return false;
     if (isGM) return true;
@@ -6608,6 +6744,28 @@ function TacticalBoard({
     return Boolean(tk.linkedSheetId || tk.linkedKind === 'tamer' || (tk.ownerId && tk.ownerId !== campaign.gmId));
   }, [campaign.gmId]);
 
+  // Calcula células reveladas efetivas:
+  // - Visão dinâmica ao vivo de cada token aliado (inclusive enquanto arrasta!)
+  // - + células persistidas / reveladas manualmente pelo Mestre
+  const { effectiveRevealedArray, effectiveRevealedSet } = useMemo(() => {
+    if (!fogEnabled) {
+      return { effectiveRevealedArray: [], effectiveRevealedSet: new Set() };
+    }
+    const merged = new Set(storedRevealedArray);
+    tokens.forEach((tk) => {
+      if (!isAllyVisionToken(tk)) return;
+      const tkKey = tk.tokenId || tk.id;
+      const isDraggingThis = dragState?.tokenId === tkKey && dragState.moved;
+      const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
+      const tx = isDraggingThis ? dragState.curX : (Number(tk.x) || 0);
+      const ty = isDraggingThis ? dragState.curY : (Number(tk.y) || 0);
+      const cx = tx + (sz - 1) / 2;
+      const cy = ty + (sz - 1) / 2;
+      getCellsInRadius(cx, cy, visionRadius, cols, rows).forEach((k) => merged.add(k));
+    });
+    return { effectiveRevealedArray: Array.from(merged), effectiveRevealedSet: merged };
+  }, [fogEnabled, storedRevealedArray, tokens, isAllyVisionToken, dragState, visionRadius, cols, rows]);
+
   const isTokenRevealedInFog = useCallback((tk) => {
     if (!fogEnabled) return true;
     if (isAllyVisionToken(tk)) return true;
@@ -6617,14 +6775,15 @@ function TacticalBoard({
     const ty = Number(tk.y) || 0;
     for (let dy = 0; dy < sz; dy++) {
       for (let dx = 0; dx < sz; dx++) {
-        if (revealedSet.has(`${tx + dx},${ty + dy}`)) return true;
+        if (effectiveRevealedSet.has(`${tx + dx},${ty + dy}`)) return true;
       }
     }
     return false;
-  }, [fogEnabled, isAllyVisionToken, user, isGM, revealedSet]);
+  }, [fogEnabled, isAllyVisionToken, user, isGM, effectiveRevealedSet]);
 
   const revealAroundToken = useCallback((tk, xOverride = null, yOverride = null) => {
-    if (!fogEnabled || !isAllyVisionToken(tk)) return;
+    // No Modo Dungeon (fogPersist === false), não gravamos rastro permanente!
+    if (!fogEnabled || !fogPersist || !isAllyVisionToken(tk)) return;
     const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
     const tx = xOverride !== null ? xOverride : (Number(tk.x) || 0);
     const ty = yOverride !== null ? yOverride : (Number(tk.y) || 0);
@@ -6642,7 +6801,7 @@ function TacticalBoard({
     if (added) {
       onUpdateFog({ revealedCells: Array.from(currentSet) });
     }
-  }, [fogEnabled, isAllyVisionToken, visionRadius, cols, rows, boardConfig.revealedCells, onUpdateFog]);
+  }, [fogEnabled, fogPersist, isAllyVisionToken, visionRadius, cols, rows, boardConfig.revealedCells, onUpdateFog]);
 
   const applyFogBrushAt = useCallback((gx, gy, mode) => {
     const half = Math.floor(fogBrushSize / 2);
@@ -6936,7 +7095,12 @@ function TacticalBoard({
       showToast('Névoa de Guerra desativada nesta cena.', 'info');
       return;
     }
-    // Ao ativar a névoa, revela automaticamente ao redor dos tokens aliados já posicionados no mapa
+    if (!fogPersist) {
+      await onUpdateFog({ fogEnabled: true, revealedCells: [] });
+      showToast('Névoa ativada no Modo Dungeon (visão dinâmica sem salvar rastro)!', 'success');
+      return;
+    }
+    // No modo com memória, revela automaticamente ao redor dos tokens aliados já posicionados
     const initialRevealed = new Set(boardConfig.revealedCells || []);
     tokens.forEach((tk) => {
       if (!isAllyVisionToken(tk)) return;
@@ -6947,6 +7111,25 @@ function TacticalBoard({
     });
     await onUpdateFog({ fogEnabled: true, revealedCells: Array.from(initialRevealed) });
     showToast('Névoa de Guerra ativada! Aproximar tokens revela automaticamente.', 'success');
+  };
+
+  const handleToggleFogPersist = async (persist) => {
+    if (!persist) {
+      // Modo Dungeon: limpa o rastro antigo para que só o raio atual dos tokens fique visível
+      await onUpdateFog({ fogPersist: false, revealedCells: [] });
+      showToast('Modo Dungeon ativo: áreas onde os jogadores já passaram voltam a escurecer!', 'info');
+    } else {
+      const initialRevealed = new Set(boardConfig.revealedCells || []);
+      tokens.forEach((tk) => {
+        if (!isAllyVisionToken(tk)) return;
+        const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
+        const cx = (Number(tk.x) || 0) + (sz - 1) / 2;
+        const cy = (Number(tk.y) || 0) + (sz - 1) / 2;
+        getCellsInRadius(cx, cy, visionRadius, cols, rows).forEach((k) => initialRevealed.add(k));
+      });
+      await onUpdateFog({ fogPersist: true, revealedCells: Array.from(initialRevealed) });
+      showToast('Exploração persistente ativada: áreas visitadas continuam visíveis.', 'success');
+    }
   };
 
   const handleRevealAllFog = async () => {
@@ -7644,6 +7827,40 @@ function TacticalBoard({
               </button>
             </div>
 
+            {/* Modo da Névoa: Manter Explorado vs Modo Dungeon (Não Salvar Visão) */}
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div className="text-[11px] font-bold text-indigo-200">Comportamento ao Andar</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleToggleFogPersist(true)}
+                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold transition ${
+                    fogPersist
+                      ? 'bg-cyan-600/30 border-cyan-400 text-cyan-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Salvar Explorado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleFogPersist(false)}
+                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold transition ${
+                    !fogPersist
+                      ? 'bg-purple-600 border-purple-400 text-white shadow'
+                      : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Dungeon (Não Salvar)
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-relaxed">
+                {fogPersist
+                  ? 'Áreas por onde o grupo já passou continuam reveladas no mapa.'
+                  : 'Modo Dungeon: só fica visível o que está ao alcance AGORA. Ao sair de uma sala, a névoa fecha atrás deles.'}
+              </p>
+            </div>
+
             {/* Raio de Visão por Proximidade */}
             <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
@@ -7870,42 +8087,6 @@ function TacticalBoard({
                     />
                   );
                 })}
-                {Array.from({ length: cols }).map((_, i) => {
-                  const x = ox + i * cellPx + 4;
-                  if (x < 0 || x > boardWidth - 8) return null;
-                  return (
-                    <text
-                      key={`col-lbl-${i}`}
-                      x={x}
-                      y={11}
-                      fill={boardConfig.gridColor || '#22d3ee'}
-                      fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
-                      fontSize="9"
-                      fontWeight="700"
-                      fontFamily="ui-monospace, monospace"
-                    >
-                      {colIndexToLetters(i)}
-                    </text>
-                  );
-                })}
-                {Array.from({ length: rows }).map((_, j) => {
-                  const y = oy + (j + 1) * cellPx - 4;
-                  if (y < 10 || y > boardHeight) return null;
-                  return (
-                    <text
-                      key={`row-lbl-${j}`}
-                      x={4}
-                      y={y}
-                      fill={boardConfig.gridColor || '#22d3ee'}
-                      fillOpacity={Math.min(0.85, (boardConfig.gridOpacity ?? 0.32) + 0.25)}
-                      fontSize="9"
-                      fontWeight="700"
-                      fontFamily="ui-monospace, monospace"
-                    >
-                      {j + 1}
-                    </text>
-                  );
-                })}
               </svg>
             )}
 
@@ -8014,7 +8195,7 @@ function TacticalBoard({
                 <defs>
                   <mask id={`fog-mask-${activeScene?.id || 'main'}`}>
                     <rect x="0" y="0" width={boardWidth} height={boardHeight} fill="white" />
-                    {revealedArray.map((cellKey) => {
+                    {effectiveRevealedArray.map((cellKey) => {
                       const [cxStr, cyStr] = String(cellKey).split(',');
                       const cx = Number(cxStr);
                       const cy = Number(cyStr);
@@ -8186,19 +8367,16 @@ function TacticalBoard({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs sm:text-sm font-black text-white truncate">{selectedToken.name}</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
-                      {colIndexToLetters(Number(selectedToken.x) || 0)}{(Number(selectedToken.y) || 0) + 1}
-                    </span>
-                    {selectedToken.bestiaryData && (
+                    {selectedTokenBestiary && (
                       <>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 font-bold">
-                          CA {selectedToken.bestiaryData.armor}
+                          CA {selectedTokenBestiary.armor}
                         </span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
-                          ND {selectedToken.bestiaryData.nd}
+                          ND {selectedTokenBestiary.nd}
                         </span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-bold">
-                          {selectedToken.bestiaryData.speed}
+                          {selectedTokenBestiary.speed}
                         </span>
                       </>
                     )}
@@ -8207,7 +8385,7 @@ function TacticalBoard({
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
-                {isGM && selectedToken.bestiaryData && (
+                {isGM && selectedTokenBestiary && (
                   <button
                     type="button"
                     onClick={() => setShowTokenStatblock((p) => !p)}
@@ -8217,7 +8395,7 @@ function TacticalBoard({
                         : 'bg-orange-950/60 hover:bg-orange-900/70 border-orange-500/40 text-orange-200'
                     }`}
                   >
-                    <Swords className="w-3.5 h-3.5" /> Ataques ({selectedToken.bestiaryData.attacks?.length || 0})
+                    <Swords className="w-3.5 h-3.5" /> Ataques ({selectedTokenBestiary.attacks?.length || 0})
                   </button>
                 )}
 
@@ -8298,42 +8476,50 @@ function TacticalBoard({
             </div>
 
             {/* STATBLOCK & ROLAGEM DIRETA DO INIMIGO DO BESTIÁRIO */}
-            {isGM && showTokenStatblock && selectedToken.bestiaryData && (
+            {isGM && showTokenStatblock && selectedTokenBestiary && (
               <div className="bg-slate-950/95 border border-orange-500/35 rounded-xl p-2.5 space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-bold">{selectedToken.bestiaryData.type}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200 font-bold">{selectedToken.bestiaryData.element}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-bold">{selectedTokenBestiary.type}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200 font-bold">{selectedTokenBestiary.element}</span>
                   <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
-                    FOR {selectedToken.bestiaryData.attrs?.forca ?? 0} • ESP {selectedToken.bestiaryData.attrs?.espirito ?? 0} • AGI {selectedToken.bestiaryData.attrs?.agilidade ?? 0} • RES {selectedToken.bestiaryData.attrs?.resistencia ?? 0}
+                    FOR {selectedTokenBestiary.attrs?.forca ?? 0} • ESP {selectedTokenBestiary.attrs?.espirito ?? 0} • AGI {selectedTokenBestiary.attrs?.agilidade ?? 0} • RES {selectedTokenBestiary.attrs?.resistencia ?? 0}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">CD {selectedToken.bestiaryData.cd}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">CD {selectedTokenBestiary.cd}</span>
+                  {selectedTokenBestiary.xp && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">{selectedTokenBestiary.xp}</span>
+                  )}
                 </div>
 
-                {(selectedToken.bestiaryData.attacks || []).length > 0 && (
+                {(selectedTokenBestiary.attacks || []).length > 0 && (
                   <div className="space-y-1.5">
-                    {selectedToken.bestiaryData.attacks.map((atk) => (
-                      <div key={atk.id} className="bg-slate-900/90 border border-slate-800 rounded-lg p-2 flex flex-wrap items-center justify-between gap-2">
+                    {selectedTokenBestiary.attacks.map((atk) => (
+                      <div key={atk.id} className="bg-slate-900/90 border border-slate-800 rounded-lg p-2 flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-bold text-white">{atk.name}</span>
-                            <span className="text-[10px] font-mono text-cyan-300">{atk.rollFormula}</span>
-                            <span className="text-[10px] font-mono text-orange-300">{atk.damageFormula}</span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300">{atk.rollFormula}</span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300">{atk.damageFormula}</span>
+                            {atk.cooldown && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-semibold">
+                                Recarga: {atk.cooldown}
+                              </span>
+                            )}
                             <span className="text-[10px] text-slate-400">({atk.action})</span>
                           </div>
-                          {atk.desc && <p className="text-[10px] text-slate-400 mt-0.5 line-clamp-2">{atk.desc}</p>}
+                          {atk.desc && <p className="text-[10px] text-slate-300 mt-1 leading-relaxed">{atk.desc}</p>}
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0 pt-0.5">
                           <button
                             type="button"
                             onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'hit')}
-                            className="px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
+                            className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
                           >
                             Acerto
                           </button>
                           <button
                             type="button"
                             onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage')}
-                            className="px-2 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
+                            className="px-2.5 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
                           >
                             Dano
                           </button>
@@ -8343,10 +8529,10 @@ function TacticalBoard({
                   </div>
                 )}
 
-                {(selectedToken.bestiaryData.passives || []).length > 0 && (
+                {(selectedTokenBestiary.passives || []).length > 0 && (
                   <div className="space-y-1 pt-1 border-t border-slate-800">
-                    {selectedToken.bestiaryData.passives.map((p) => (
-                      <div key={p.id} className="text-[10px] text-slate-300">
+                    {selectedTokenBestiary.passives.map((p) => (
+                      <div key={p.id} className="text-[10px] text-slate-300 leading-relaxed">
                         <strong className="text-amber-300">{p.name}:</strong> {p.desc}
                       </div>
                     ))}
@@ -8631,6 +8817,7 @@ function TacticalBoard({
                                   <span className="font-bold text-white">{atk.name}</span>
                                   <span className="ml-2 font-mono text-cyan-300">{atk.rollFormula}</span>
                                   <span className="ml-2 font-mono text-orange-300">{atk.damageFormula}</span>
+                                  {atk.cooldown && <span className="ml-2 text-purple-300">[Recarga: {atk.cooldown}]</span>}
                                   <span className="ml-2 text-slate-400">({atk.action})</span>
                                   {atk.desc && <p className="text-[10px] text-slate-400 mt-0.5">{atk.desc}</p>}
                                 </div>
