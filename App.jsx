@@ -44,6 +44,7 @@ let auth = null;
 let db = null;
 const appId = typeof __app_id !== 'undefined' ? __app_id : 'digimon-rpg-s';
 const LOCAL_SHEETS_KEY = 'digimon_rpg_s_local_sheets_v1';
+const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
 
 try {
   const firebaseConfig =
@@ -803,18 +804,19 @@ const rollDie = (sides) => Math.floor(Math.random() * sides) + 1;
 
 const parseAndRollDice = (diceStr, extraDiceMod = 0, flatBonus = 0) => {
   const match = String(diceStr || '1d6').trim().match(/(\d+)d(\d+)/i);
-  if (!match) return { rolls: [], total: Math.max(1, flatBonus), formula: `${diceStr}+${flatBonus}` };
+  if (!match) return { rolls: [], sides: 6, total: Math.max(1, flatBonus), formula: `${diceStr}+${flatBonus}` };
   const baseCount = parseInt(match[1], 10);
   const sides = parseInt(match[2], 10);
   const finalCount = baseCount + extraDiceMod;
 
   if (finalCount <= 0) {
-    return { rolls: [], total: Math.max(1, flatBonus), formula: `0d${sides} (Dano Mínimo) + ${flatBonus}` };
+    return { rolls: [], sides, total: Math.max(1, flatBonus), formula: `0d${sides} (Dano Mínimo) + ${flatBonus}` };
   }
   const rolls = Array.from({ length: finalCount }, () => rollDie(sides));
   const sum = rolls.reduce((a, b) => a + b, 0);
   return {
     rolls,
+    sides,
     total: Math.max(1, sum + flatBonus),
     formula: `${finalCount}d${sides}${flatBonus >= 0 ? `+${flatBonus}` : flatBonus}`
   };
@@ -977,6 +979,15 @@ export default function App() {
     }
   ]);
   const [mobileRollerOpen, setMobileRollerOpen] = useState(false);
+  const [dice3dEnabled, setDice3dEnabled] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_DICE3D_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [activeDiceAnim, setActiveDiceAnim] = useState(null);
 
   // Modais
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -998,6 +1009,18 @@ export default function App() {
   const manualCsvRef = useRef(null);
   const saveTimeoutRef = useRef(null);
   const campaignLogCtxRef = useRef({ campaignId: null, userId: null, isGM: false, actorName: 'Domador' });
+  const dice3dEnabledRef = useRef(dice3dEnabled);
+  const animatedRollIdsRef = useRef(new Set());
+  const rollsInitializedRef = useRef(false);
+
+  useEffect(() => {
+    dice3dEnabledRef.current = dice3dEnabled;
+    try {
+      localStorage.setItem(LOCAL_DICE3D_KEY, String(dice3dEnabled));
+    } catch {
+      // ignora erro de localStorage
+    }
+  }, [dice3dEnabled]);
 
   const showToast = useCallback((msg, type = 'info') => {
     setToast({ msg, type });
@@ -1006,11 +1029,30 @@ export default function App() {
 
   const addLog = useCallback((entry) => {
     const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const fullEntry = { id: `${Date.now()}-${Math.floor(Math.random() * 9999)}`, time, createdAt: Date.now(), ...entry };
+    const ctx = campaignLogCtxRef.current;
+    const fullEntry = {
+      id: `${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+      time,
+      createdAt: Date.now(),
+      ...entry
+    };
     setCombatLog((prev) => [fullEntry, ...prev].slice(0, 60));
 
+    // Dispara a animação 3D local quando houver dados na rolagem
+    if (dice3dEnabledRef.current && entry.dice3d) {
+      animatedRollIdsRef.current.add(fullEntry.id);
+      if (animatedRollIdsRef.current.size > 120) {
+        const firstId = animatedRollIdsRef.current.values().next().value;
+        animatedRollIdsRef.current.delete(firstId);
+      }
+      setActiveDiceAnim({
+        ...fullEntry,
+        actorName: ctx.campaignId ? ctx.actorName : (entry.actorName || ctx.actorName),
+        isGM: Boolean(ctx.isGM)
+      });
+    }
+
     // Envia rolagens e mensagens de chat para o Log Compartilhado da Mesa quando estiver em uma aventura
-    const ctx = campaignLogCtxRef.current;
     if (ctx.campaignId && ctx.userId && db && entry.type !== 'info') {
       const rollDoc = {
         ...fullEntry,
@@ -1213,6 +1255,7 @@ export default function App() {
       }
     );
 
+    rollsInitializedRef.current = false;
     const rollsCol = collection(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls');
     const unsubRolls = onSnapshot(
       rollsCol,
@@ -1220,6 +1263,20 @@ export default function App() {
         const list = [];
         snapshot.forEach((d) => list.push({ ...d.data(), id: d.id }));
         list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+        if (!rollsInitializedRef.current) {
+          // Marca o histórico já existente para não animar rolagens antigas ao abrir a mesa
+          list.forEach((item) => animatedRollIdsRef.current.add(item.id));
+          rollsInitializedRef.current = true;
+        } else if (dice3dEnabledRef.current && list.length > 0) {
+          const newest = list[0];
+          const isFresh = Date.now() - (newest.createdAt || 0) < 12000;
+          if (newest.dice3d && isFresh && !animatedRollIdsRef.current.has(newest.id)) {
+            animatedRollIdsRef.current.add(newest.id);
+            setActiveDiceAnim(newest);
+          }
+        }
+
         setCampaignRolls(list.slice(0, 60));
       },
       (err) => console.warn('Erro ao carregar log da mesa:', err)
@@ -1270,8 +1327,14 @@ export default function App() {
 
   const isSpeakingAsGM = Boolean(isGM && (!isViewingCampaignSheet || isReadOnly));
 
+  const gmLabel = (() => {
+    const dn = String(user?.displayName || '').trim();
+    if (!dn) return 'Mestre';
+    return /^mestre\b/i.test(dn) ? dn : `Mestre (${dn})`;
+  })();
+
   const currentActorName = isSpeakingAsGM
-    ? `Mestre (${user?.displayName || 'GM'})`
+    ? gmLabel
     : (playerCampaignSheet?.tamer?.name || currentSheet?.tamer?.name || user?.displayName || 'Domador');
 
   // Mantém referência atualizada para o log/chat compartilhado da mesa
@@ -1666,10 +1729,24 @@ export default function App() {
       type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
       title: label,
       total,
-      detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${bonus >= 0 ? `+ ${bonus}` : `- ${Math.abs(bonus)}`}`
+      detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${bonus >= 0 ? `+ ${bonus}` : `- ${Math.abs(bonus)}`}`,
+      dice3d: { sides: 20, rolls, chosen, bonus, mode }
     });
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   };
+
+  const handleRollQuickDie = useCallback((sides) => {
+    const r = rollDie(sides);
+    const isCrit = sides === 20 && r === 20;
+    const isFail = sides === 20 && r === 1;
+    addLog({
+      type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
+      title: `1d${sides}`,
+      total: r,
+      detail: `Resultado: [${r}]`,
+      dice3d: { sides, rolls: [r], chosen: r, bonus: 0, mode: 'quick' }
+    });
+  }, [addLog]);
 
   const handleRollAttackHit = (atk) => {
     const attrVal = digiStats.eff[atk.attr] || 0;
@@ -1696,7 +1773,8 @@ export default function App() {
       type: 'damage',
       title: `Dano: ${atk.name} (${atkElem})`,
       total: res.total,
-      detail: `${res.formula} → [${res.rolls.join(', ')}]${adv.total !== 0 ? ` | Vantagem: ${adv.total > 0 ? '+' : ''}${adv.total}d` : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
+      detail: `${res.formula} → [${res.rolls.join(', ')}]${adv.total !== 0 ? ` | Vantagem: ${adv.total > 0 ? '+' : ''}${adv.total}d` : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+      dice3d: { sides: res.sides || 6, rolls: res.rolls.length > 0 ? res.rolls : [res.total], bonus: attrBonus, mode: 'damage' }
     });
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   };
@@ -1964,6 +2042,14 @@ export default function App() {
   // ============================================================================
   return (
     <div className="min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-cyan-500/30 flex flex-col">
+      {/* OVERLAY DE ANIMAÇÃO DE DADOS 3D */}
+      {activeDiceAnim && (
+        <Dice3DOverlay
+          roll={activeDiceAnim}
+          onClose={() => setActiveDiceAnim(null)}
+        />
+      )}
+
       {/* TOAST */}
       {toast && (
         <div className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border shadow-2xl backdrop-blur-md text-sm font-medium flex items-center gap-2 ${
@@ -2698,7 +2784,7 @@ export default function App() {
                           <button
                             onClick={() => {
                               const res = parseAndRollDice('3d10', 0, 0);
-                              addLog({ type: 'fail', title: 'Degeneração (Modo Ruína)', total: res.total, detail: `3d10 → [${res.rolls.join(', ')}] de dano interno!` });
+                              addLog({ type: 'fail', title: 'Degeneração (Modo Ruína)', total: res.total, detail: `3d10 → [${res.rolls.join(', ')}] de dano interno!`, dice3d: { sides: 10, rolls: res.rolls, bonus: 0, mode: 'damage' } });
                             }}
                             className="px-2 py-1 rounded bg-rose-900/80 border border-rose-400 text-rose-100 text-[11px] font-bold"
                           >
@@ -3186,13 +3272,15 @@ export default function App() {
           <RollerPanel
             rollMode={rollMode}
             setRollMode={setRollMode}
-            rollQuickDie={(d) => { const r = rollDie(d); addLog({ type: 'roll', title: `1d${d}`, total: r, detail: `Resultado: [${r}]` }); }}
+            rollQuickDie={handleRollQuickDie}
             combatLog={activeCampaign ? campaignRolls : combatLog}
             clearLog={() => { if (!activeCampaign) setCombatLog([]); else showToast('O log da mesa é compartilhado em tempo real.', 'info'); }}
             isCampaignLog={Boolean(activeCampaign)}
             onSendChat={handleSendChatMessage}
             currentUserId={user?.uid}
             senderName={currentActorName}
+            dice3dEnabled={dice3dEnabled}
+            onToggleDice3d={() => setDice3dEnabled((prev) => !prev)}
           />
         </aside>
       </div>
@@ -3208,13 +3296,15 @@ export default function App() {
             <RollerPanel
               rollMode={rollMode}
               setRollMode={setRollMode}
-              rollQuickDie={(d) => { const r = rollDie(d); addLog({ type: 'roll', title: `1d${d}`, total: r, detail: `Resultado: [${r}]` }); }}
+              rollQuickDie={handleRollQuickDie}
               combatLog={activeCampaign ? campaignRolls : combatLog}
               clearLog={() => { if (!activeCampaign) setCombatLog([]); else showToast('O log da mesa é compartilhado em tempo real.', 'info'); }}
               isCampaignLog={Boolean(activeCampaign)}
               onSendChat={handleSendChatMessage}
               currentUserId={user?.uid}
               senderName={currentActorName}
+              dice3dEnabled={dice3dEnabled}
+              onToggleDice3d={() => setDice3dEnabled((prev) => !prev)}
             />
           </div>
         </div>
@@ -3565,7 +3655,8 @@ export default function App() {
 // ============================================================================
 function RollerPanel({
   rollMode, setRollMode, rollQuickDie, combatLog, clearLog,
-  isCampaignLog = false, onSendChat, currentUserId, senderName
+  isCampaignLog = false, onSendChat, currentUserId, senderName,
+  dice3dEnabled = true, onToggleDice3d
 }) {
   const [chatInput, setChatInput] = useState('');
 
@@ -3583,13 +3674,29 @@ function RollerPanel({
           <Dices className="w-4 h-4 text-orange-400" />
           <span>{isCampaignLog ? 'Rolador & Chat' : 'Rolador Digital'}</span>
         </h2>
-        {isCampaignLog ? (
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200">
-            Ao Vivo
-          </span>
-        ) : (
-          <button onClick={clearLog} className="text-[11px] text-slate-400 hover:text-rose-400">Limpar</button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {onToggleDice3d && (
+            <button
+              type="button"
+              onClick={onToggleDice3d}
+              title={dice3dEnabled ? 'Desativar animação de dados 3D' : 'Ativar animação de dados 3D'}
+              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border transition ${
+                dice3dEnabled
+                  ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200 shadow-sm shadow-cyan-500/20'
+                  : 'bg-slate-950 border-slate-700 text-slate-500 hover:text-slate-300'
+              }`}
+            >
+              3D {dice3dEnabled ? 'ON' : 'OFF'}
+            </button>
+          )}
+          {isCampaignLog ? (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200">
+              Ao Vivo
+            </span>
+          ) : (
+            <button onClick={clearLog} className="text-[11px] text-slate-400 hover:text-rose-400">Limpar</button>
+          )}
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         {[
@@ -4511,3 +4618,392 @@ function CampaignDashboard({
     </div>
   );
 }
+
+// ============================================================================
+// SUBCOMPONENTE: ANIMAÇÃO DE DADOS 3D (DIGIVICE 3D DICE OVERLAY)
+// ============================================================================
+function PolyhedronDie3D({ sides, value, rolling, isChosen, isDimmed, theme, delayMs = 0 }) {
+  const [displayNum, setDisplayNum] = useState(() => rollDie(sides || 20));
+
+  useEffect(() => {
+    if (!rolling) {
+      setDisplayNum(value);
+      return;
+    }
+    const interval = setInterval(() => {
+      setDisplayNum(rollDie(sides || 20));
+    }, 65);
+    return () => clearInterval(interval);
+  }, [rolling, sides, value]);
+
+  const faceColors = {
+    crit: {
+      stroke: '#22d3ee',
+      fill: 'rgba(8, 51, 68, 0.92)',
+      inner: 'rgba(34, 211, 238, 0.35)',
+      glow: '0 0 28px rgba(34, 211, 238, 0.85)',
+      text: '#ecfeff',
+      border: 'rgba(34, 211, 238, 0.85)'
+    },
+    fail: {
+      stroke: '#fb7185',
+      fill: 'rgba(76, 5, 25, 0.92)',
+      inner: 'rgba(251, 113, 133, 0.35)',
+      glow: '0 0 26px rgba(244, 63, 94, 0.85)',
+      text: '#ffe4e6',
+      border: 'rgba(251, 113, 133, 0.85)'
+    },
+    damage: {
+      stroke: '#fb923c',
+      fill: 'rgba(67, 20, 7, 0.92)',
+      inner: 'rgba(251, 146, 60, 0.32)',
+      glow: '0 0 24px rgba(249, 115, 22, 0.75)',
+      text: '#ffedd5',
+      border: 'rgba(251, 146, 60, 0.8)'
+    },
+    roll: {
+      stroke: '#38bdf8',
+      fill: 'rgba(15, 23, 42, 0.94)',
+      inner: 'rgba(56, 189, 248, 0.28)',
+      glow: '0 0 22px rgba(56, 189, 248, 0.65)',
+      text: '#e0f2fe',
+      border: 'rgba(56, 189, 248, 0.75)'
+    }
+  }[theme] || {
+    stroke: '#38bdf8',
+    fill: 'rgba(15, 23, 42, 0.94)',
+    inner: 'rgba(56, 189, 248, 0.28)',
+    glow: '0 0 22px rgba(56, 189, 248, 0.65)',
+    text: '#e0f2fe',
+    border: 'rgba(56, 189, 248, 0.75)'
+  };
+
+  const renderShape = (numText, isBack = false) => {
+    const s = Number(sides) || 20;
+    const opacity = isBack ? 0.5 : 1;
+    return (
+      <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-lg" style={{ opacity }}>
+        {s === 4 && (
+          <>
+            <polygon points="50,8 92,86 8,86" fill={faceColors.fill} stroke={faceColors.stroke} strokeWidth="3.5" strokeLinejoin="round" />
+            <line x1="50" y1="8" x2="50" y2="62" stroke={faceColors.inner} strokeWidth="1.5" />
+            <line x1="50" y1="62" x2="92" y2="86" stroke={faceColors.inner} strokeWidth="1.5" />
+            <line x1="50" y1="62" x2="8" y2="86" stroke={faceColors.inner} strokeWidth="1.5" />
+          </>
+        )}
+        {s === 6 && (
+          <>
+            <rect x="12" y="12" width="76" height="76" rx="14" fill={faceColors.fill} stroke={faceColors.stroke} strokeWidth="3.5" />
+            <rect x="21" y="21" width="58" height="58" rx="9" fill="none" stroke={faceColors.inner} strokeWidth="1.5" />
+          </>
+        )}
+        {s === 8 && (
+          <>
+            <polygon points="50,6 92,50 50,94 8,50" fill={faceColors.fill} stroke={faceColors.stroke} strokeWidth="3.5" strokeLinejoin="round" />
+            <polygon points="50,20 76,50 50,80 24,50" fill="none" stroke={faceColors.inner} strokeWidth="1.5" />
+          </>
+        )}
+        {s === 10 && (
+          <>
+            <polygon points="50,6 90,42 50,94 10,42" fill={faceColors.fill} stroke={faceColors.stroke} strokeWidth="3.5" strokeLinejoin="round" />
+            <line x1="10" y1="42" x2="90" y2="42" stroke={faceColors.inner} strokeWidth="1.5" />
+            <line x1="50" y1="6" x2="50" y2="94" stroke={faceColors.inner} strokeWidth="1.2" />
+          </>
+        )}
+        {s === 12 && (
+          <>
+            <polygon points="50,7 91,37 75,86 25,86 9,37" fill={faceColors.fill} stroke={faceColors.stroke} strokeWidth="3.5" strokeLinejoin="round" />
+            <polygon points="50,22 76,41 66,72 34,72 24,41" fill="none" stroke={faceColors.inner} strokeWidth="1.5" />
+          </>
+        )}
+        {![4, 6, 8, 10, 12].includes(s) && (
+          <>
+            <polygon points="50,5 91,28 91,72 50,95 9,72 9,28" fill={faceColors.fill} stroke={faceColors.stroke} strokeWidth="3.5" strokeLinejoin="round" />
+            <polygon points="50,18 78,66 22,66" fill="none" stroke={faceColors.inner} strokeWidth="1.6" />
+            <line x1="50" y1="5" x2="50" y2="18" stroke={faceColors.inner} strokeWidth="1.4" />
+            <line x1="91" y1="28" x2="78" y2="66" stroke={faceColors.inner} strokeWidth="1.4" />
+            <line x1="9" y1="28" x2="22" y2="66" stroke={faceColors.inner} strokeWidth="1.4" />
+            <line x1="50" y1="95" x2="78" y2="66" stroke={faceColors.inner} strokeWidth="1.4" />
+            <line x1="50" y1="95" x2="22" y2="66" stroke={faceColors.inner} strokeWidth="1.4" />
+          </>
+        )}
+        <text
+          x="50"
+          y={s === 4 ? '68' : '58'}
+          textAnchor="middle"
+          fill={faceColors.text}
+          fontSize={String(numText).length > 2 ? '24' : '30'}
+          fontWeight="900"
+          fontFamily="ui-sans-serif, system-ui, sans-serif"
+          style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.9))' }}
+        >
+          {numText}
+        </text>
+      </svg>
+    );
+  };
+
+  const cubeHalf = 36; // 72px cube depth
+
+  return (
+    <div
+      className={`relative flex flex-col items-center transition-all duration-300 ${
+        isDimmed ? 'opacity-40 scale-90' : isChosen ? 'scale-105' : 'scale-100'
+      }`}
+      style={{ perspective: '700px' }}
+    >
+      {/* Palco do cubo/poliedro 3D */}
+      <div
+        className="relative w-[76px] h-[76px] sm:w-[88px] sm:h-[88px]"
+        style={{
+          transformStyle: 'preserve-3d',
+          animation: rolling
+            ? `digiDiceTumble 0.72s cubic-bezier(0.22, 0.9, 0.3, 1) ${delayMs}ms forwards`
+            : `digiDiceLand 0.35s cubic-bezier(0.18, 1.35, 0.4, 1) forwards`
+        }}
+      >
+        {/* Face Frontal (Resultado Principal) */}
+        <div
+          className="absolute inset-0 flex items-center justify-center rounded-2xl"
+          style={{
+            transform: `translateZ(${cubeHalf}px)`,
+            backfaceVisibility: 'hidden',
+            filter: !rolling && isChosen ? `drop-shadow(${faceColors.glow})` : 'none'
+          }}
+        >
+          {renderShape(displayNum)}
+        </div>
+        {/* Face Traseira */}
+        <div
+          className="absolute inset-0 flex items-center justify-center"
+          style={{ transform: `rotateY(180deg) translateZ(${cubeHalf}px)`, backfaceVisibility: 'hidden' }}
+        >
+          {renderShape(Math.max(1, ((displayNum + 2) % (sides || 20)) || (sides || 20)), true)}
+        </div>
+        {/* Face Direita */}
+        <div
+          className="absolute inset-0 flex items-center justify-center"
+          style={{ transform: `rotateY(90deg) translateZ(${cubeHalf}px)`, backfaceVisibility: 'hidden' }}
+        >
+          {renderShape(Math.max(1, ((displayNum + 3) % (sides || 20)) || (sides || 20)), true)}
+        </div>
+        {/* Face Esquerda */}
+        <div
+          className="absolute inset-0 flex items-center justify-center"
+          style={{ transform: `rotateY(-90deg) translateZ(${cubeHalf}px)`, backfaceVisibility: 'hidden' }}
+        >
+          {renderShape(Math.max(1, ((displayNum + 7) % (sides || 20)) || (sides || 20)), true)}
+        </div>
+        {/* Face Superior */}
+        <div
+          className="absolute inset-0 flex items-center justify-center"
+          style={{ transform: `rotateX(90deg) translateZ(${cubeHalf}px)`, backfaceVisibility: 'hidden' }}
+        >
+          {renderShape(Math.max(1, ((displayNum + 11) % (sides || 20)) || (sides || 20)), true)}
+        </div>
+        {/* Face Inferior */}
+        <div
+          className="absolute inset-0 flex items-center justify-center"
+          style={{ transform: `rotateX(-90deg) translateZ(${cubeHalf}px)`, backfaceVisibility: 'hidden' }}
+        >
+          {renderShape(Math.max(1, ((displayNum + 5) % (sides || 20)) || (sides || 20)), true)}
+        </div>
+      </div>
+
+      {/* Sombra projetada no chão */}
+      <div
+        className="w-12 h-2.5 rounded-full mt-2 transition-all duration-300"
+        style={{
+          background: 'radial-gradient(circle, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0) 75%)',
+          transform: rolling ? 'scale(0.6)' : 'scale(1.1)',
+          opacity: rolling ? 0.45 : 0.85
+        }}
+      />
+      <span className="text-[10px] font-mono font-bold text-slate-400 mt-0.5">d{sides || 20}</span>
+    </div>
+  );
+}
+
+function Dice3DOverlay({ roll, onClose }) {
+  const [phase, setPhase] = useState('rolling'); // 'rolling' | 'settled'
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    setPhase('rolling');
+    const settleTimer = setTimeout(() => setPhase('settled'), 760);
+    const closeTimer = setTimeout(() => onCloseRef.current?.(), 3300);
+    return () => {
+      clearTimeout(settleTimer);
+      clearTimeout(closeTimer);
+    };
+  }, [roll.id]);
+
+  const diceInfo = roll.dice3d || { sides: 20, rolls: [roll.total ?? 1], chosen: roll.total ?? 1, bonus: 0, mode: 'quick' };
+  const allRolls = Array.isArray(diceInfo.rolls) && diceInfo.rolls.length > 0 ? diceInfo.rolls : [roll.total ?? 1];
+  const visibleRolls = allRolls.slice(0, 6);
+  const extraDiceCount = Math.max(0, allRolls.length - visibleRolls.length);
+
+  const isCrit = roll.type === 'crit';
+  const isFail = roll.type === 'fail';
+  const isDamage = roll.type === 'damage';
+  const theme = isCrit ? 'crit' : isFail ? 'fail' : isDamage ? 'damage' : 'roll';
+
+  // Destaca apenas um dado escolhido quando for Vantagem / Desvantagem / Sobrecarga
+  const isPickOneMode = ['adv', 'dis', 'abs'].includes(diceInfo.mode) && visibleRolls.length > 1;
+  const chosenIndex = isPickOneMode ? visibleRolls.findIndex((v) => v === diceInfo.chosen) : -1;
+
+  const borderThemeClass = isCrit
+    ? 'border-cyan-400 shadow-cyan-500/40 bg-gradient-to-b from-slate-950/95 via-cyan-950/90 to-slate-950/95'
+    : isFail
+      ? 'border-rose-500 shadow-rose-500/40 bg-gradient-to-b from-slate-950/95 via-rose-950/90 to-slate-950/95'
+      : isDamage
+        ? 'border-orange-400 shadow-orange-500/35 bg-gradient-to-b from-slate-950/95 via-orange-950/85 to-slate-950/95'
+        : 'border-cyan-500/60 shadow-cyan-500/25 bg-gradient-to-b from-slate-950/95 via-slate-900/95 to-slate-950/95';
+
+  return (
+    <div className="fixed inset-0 z-[60] pointer-events-none flex items-center justify-center p-4">
+      <style>{`
+        @keyframes digiDiceTumble {
+          0% {
+            transform: translateY(-110px) scale(0.55) rotateX(0deg) rotateY(0deg) rotateZ(0deg);
+            opacity: 0;
+          }
+          20% {
+            opacity: 1;
+          }
+          55% {
+            transform: translateY(14px) scale(1.06) rotateX(460deg) rotateY(620deg) rotateZ(220deg);
+          }
+          78% {
+            transform: translateY(-18px) scale(0.98) rotateX(640deg) rotateY(940deg) rotateZ(320deg);
+          }
+          100% {
+            transform: translateY(0px) scale(1) rotateX(720deg) rotateY(1080deg) rotateZ(360deg);
+          }
+        }
+        @keyframes digiDiceLand {
+          0% { transform: scale(1.16) rotateX(12deg) rotateY(-12deg); }
+          60% { transform: scale(0.96) rotateX(-4deg) rotateY(4deg); }
+          100% { transform: scale(1) rotateX(0deg) rotateY(0deg); }
+        }
+        @keyframes digiDiceShake {
+          0%, 100% { transform: translateX(0); }
+          20% { transform: translateX(-8px) rotate(-1deg); }
+          40% { transform: translateX(8px) rotate(1deg); }
+          60% { transform: translateX(-5px); }
+          80% { transform: translateX(5px); }
+        }
+        @keyframes digiDicePop {
+          0% { transform: scale(0.7); opacity: 0; }
+          65% { transform: scale(1.12); opacity: 1; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes digiShockwave {
+          0% { transform: scale(0.5); opacity: 0.9; }
+          100% { transform: scale(2.1); opacity: 0; }
+        }
+      `}</style>
+
+      <div
+        onClick={onClose}
+        title="Clique para fechar"
+        className={`pointer-events-auto cursor-pointer relative overflow-hidden rounded-3xl border-2 px-6 py-5 sm:px-8 sm:py-6 shadow-2xl backdrop-blur-xl max-w-md w-full text-center space-y-4 ${borderThemeClass}`}
+        style={phase === 'settled' && isFail ? { animation: 'digiDiceShake 0.42s ease-out' } : undefined}
+      >
+        {/* Onda de impacto ao cravar o resultado */}
+        {phase === 'settled' && (
+          <div
+            className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-36 h-36 rounded-full border-2 ${
+              isCrit ? 'border-cyan-300' : isFail ? 'border-rose-400' : isDamage ? 'border-orange-400' : 'border-sky-400/70'
+            }`}
+            style={{ animation: 'digiShockwave 0.65s ease-out forwards' }}
+          />
+        )}
+
+        {/* Cabeçalho: Remetente + Título da Rolagem */}
+        <div className="relative z-10 space-y-1">
+          {roll.actorName && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900/90 border border-slate-700/80 text-[11px] font-bold text-purple-200">
+              {roll.isGM && <Crown className="w-3 h-3 text-amber-400" />}
+              <span className="truncate max-w-[220px]">{roll.actorName}</span>
+            </div>
+          )}
+          <div className="text-sm sm:text-base font-extrabold text-white tracking-wide truncate">
+            {roll.title}
+          </div>
+        </div>
+
+        {/* Palco dos Dados 3D */}
+        <div className="relative z-10 flex flex-wrap items-center justify-center gap-4 py-2 min-h-[118px]">
+          {visibleRolls.map((val, idx) => {
+            const isChosen = !isPickOneMode || idx === chosenIndex;
+            const isDimmed = phase === 'settled' && isPickOneMode && idx !== chosenIndex;
+            return (
+              <PolyhedronDie3D
+                key={`${roll.id}-${idx}`}
+                sides={diceInfo.sides}
+                value={val}
+                rolling={phase === 'rolling'}
+                isChosen={isChosen}
+                isDimmed={isDimmed}
+                theme={theme}
+                delayMs={idx * 45}
+              />
+            );
+          })}
+          {extraDiceCount > 0 && (
+            <div className="px-2.5 py-1 rounded-xl bg-slate-900/90 border border-slate-700 text-xs font-bold text-slate-300">
+              +{extraDiceCount} dado{extraDiceCount > 1 ? 's' : ''}
+            </div>
+          )}
+        </div>
+
+        {/* Resultado Final */}
+        <div className="relative z-10 min-h-[60px] flex flex-col items-center justify-center">
+          {phase === 'rolling' ? (
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-cyan-300/90 animate-pulse">
+              <Dices className="w-4 h-4 animate-spin" /> Rolando no Digivice...
+            </div>
+          ) : (
+            <div className="space-y-1" style={{ animation: 'digiDicePop 0.28s ease-out forwards' }}>
+              <div className="flex items-center justify-center gap-2.5">
+                <span className={`text-4xl sm:text-5xl font-black tracking-tight ${
+                  isCrit ? 'text-cyan-300 drop-shadow-[0_0_14px_rgba(34,211,238,0.8)]' :
+                  isFail ? 'text-rose-400 drop-shadow-[0_0_14px_rgba(244,63,94,0.8)]' :
+                  isDamage ? 'text-orange-300 drop-shadow-[0_0_14px_rgba(251,146,60,0.7)]' :
+                  'text-white'
+                }`}>
+                  {roll.total}
+                </span>
+                {isCrit && (
+                  <span className="px-2.5 py-1 rounded-xl bg-cyan-400 text-slate-950 text-xs font-black tracking-wider shadow-lg shadow-cyan-400/40">
+                    CRÍTICO!
+                  </span>
+                )}
+                {isFail && (
+                  <span className="px-2.5 py-1 rounded-xl bg-rose-600 text-white text-xs font-black tracking-wider shadow-lg shadow-rose-500/40">
+                    FALHA!
+                  </span>
+                )}
+                {isDamage && (
+                  <span className="px-2.5 py-1 rounded-xl bg-orange-500/25 border border-orange-400 text-orange-200 text-xs font-black tracking-wider">
+                    DANO
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-300/90 max-w-xs mx-auto line-clamp-2">
+                {roll.detail}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="relative z-10 text-[10px] text-slate-500">
+          Clique para fechar • Fecha automaticamente
+        </div>
+      </div>
+    </div>
+  );
+}
+
