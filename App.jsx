@@ -5,11 +5,21 @@ import {
   CloudOff, RefreshCw, Moon, Sun, ChevronDown, ChevronUp, Info,
   AlertTriangle, User, Cpu, RotateCcw, X, FolderOpen, Coins,
   Activity, ShieldAlert, Lock, Search, Camera, Database, ShoppingBag,
-  Dna, Skull, CheckCircle2, Image as ImageIcon, Link as LinkIcon
+  Dna, Skull, CheckCircle2, Image as ImageIcon, Link as LinkIcon,
+  LogIn, LogOut, Mail, KeyRound
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
-  getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  updateProfile,
+  signOut,
+  signInWithCustomToken,
+  onAuthStateChanged
 } from 'firebase/auth';
 import {
   getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot
@@ -18,21 +28,63 @@ import {
 // ============================================================================
 // CONFIGURAÇÃO DO FIREBASE (FORA DO COMPONENTE)
 // ============================================================================
+const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyCHOYkVTPGTQZHVKhHuNhSfjMnJSbEGJ8A',
+  authDomain: 'digimon-rpg-s.firebaseapp.com',
+  projectId: 'digimon-rpg-s',
+  storageBucket: 'digimon-rpg-s.firebasestorage.app',
+  messagingSenderId: '954075072479',
+  appId: '1:954075072479:web:6fbf0b4af6184d6deb666a'
+};
+
 let firebaseApp = null;
 let auth = null;
 let db = null;
 const appId = typeof __app_id !== 'undefined' ? __app_id : 'digimon-rpg-s';
+const LOCAL_SHEETS_KEY = 'digimon_rpg_s_local_sheets_v1';
 
 try {
-  if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-    const firebaseConfig = JSON.parse(__firebase_config);
-    firebaseApp = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-    auth = getAuth(firebaseApp);
-    db = getFirestore(firebaseApp);
-  }
+  const firebaseConfig =
+    typeof __firebase_config !== 'undefined' && __firebase_config
+      ? JSON.parse(__firebase_config)
+      : DEFAULT_FIREBASE_CONFIG;
+  firebaseApp = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+  auth = getAuth(firebaseApp);
+  db = getFirestore(firebaseApp);
 } catch (err) {
   console.warn('Firebase não inicializado (modo sessão local ativo):', err);
 }
+
+// Remove campos undefined para evitar rejeição no Firestore
+const sanitizeForFirestore = (obj) => JSON.parse(JSON.stringify(obj));
+
+// Mensagens amigáveis para códigos de erro do Firebase Auth
+const translateAuthError = (code) => {
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'E-mail ou senha incorretos.';
+    case 'auth/email-already-in-use':
+      return 'Este e-mail já está cadastrado. Tente entrar ou recuperar a senha.';
+    case 'auth/weak-password':
+      return 'A senha precisa ter pelo menos 6 caracteres.';
+    case 'auth/invalid-email':
+      return 'Digite um endereço de e-mail válido.';
+    case 'auth/too-many-requests':
+      return 'Muitas tentativas seguidas. Aguarde um instante e tente novamente.';
+    case 'auth/popup-closed-by-user':
+      return 'A janela do Google foi fechada antes de concluir o login.';
+    case 'auth/popup-blocked':
+      return 'O navegador bloqueou o pop-up do Google. Permita pop-ups para este site e tente novamente.';
+    case 'auth/unauthorized-domain':
+      return 'Domínio ainda não autorizado no Firebase (Authentication → Configurações → Domínios autorizados).';
+    case 'auth/operation-not-allowed':
+      return 'Este método de login não está ativado no Firebase Authentication.';
+    default:
+      return 'Não foi possível concluir a autenticação. Verifique sua conexão e tente novamente.';
+  }
+};
 
 // ============================================================================
 // LINKS CSV PÚBLICOS DA PLANILHA "FICHA OFICIAL" (SINCRONIZAÇÃO AO VIVO)
@@ -849,8 +901,23 @@ function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange }) {
 export default function App() {
   // Auth & Fichas
   const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(Boolean(auth));
+  const [guestMode, setGuestMode] = useState(!auth);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState('local');
-  const [sheets, setSheets] = useState(() => [createExampleSheet()]);
+  const [sheets, setSheets] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_SHEETS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignora erro de leitura do localStorage
+    }
+    return [createExampleSheet()];
+  });
   const [activeSheetId, setActiveSheetId] = useState(null);
 
   // Catálogos Ao Vivo (9 abas)
@@ -965,29 +1032,36 @@ export default function App() {
   }, []);
 
   // ============================================================================
-  // FIREBASE AUTH & FIRESTORE (REGRAS 1, 2, 3)
+  // FIREBASE AUTH & FIRESTORE (LOGIN GOOGLE / E-MAIL + NUVEM PRIVADA)
   // ============================================================================
   useEffect(() => {
-    if (!auth) return;
-    const initAuth = async () => {
-      try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-      } catch (err) {
-        console.error('Auth erro:', err);
-        setSyncStatus('error');
+    if (!auth) {
+      setAuthLoading(false);
+      return;
+    }
+
+    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+      signInWithCustomToken(auth, __initial_auth_token).catch((err) => {
+        console.error('Auth token erro:', err);
+      });
+    }
+
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthLoading(false);
+      if (u) {
+        setGuestMode(false);
+        setAuthModalOpen(false);
+      } else {
+        setSyncStatus('local');
       }
-    };
-    initAuth();
-    const unsub = onAuthStateChanged(auth, (u) => setUser(u));
+    });
     return () => unsub();
   }, []);
 
   useEffect(() => {
     if (!user || !db) return;
+    setSyncStatus('saving');
     const colRef = collection(db, 'artifacts', appId, 'users', user.uid, 'sheets');
     const unsub = onSnapshot(
       colRef,
@@ -1000,18 +1074,41 @@ export default function App() {
           setActiveSheetId((prev) => (prev && loaded.some((s) => s.id === prev) ? prev : loaded[0].id));
           setSyncStatus('saved');
         } else {
+          // Primeira vez na nuvem: cria ficha inicial (ou aproveita ficha local existente)
           const starter = createExampleSheet();
           setSheets([starter]);
           setActiveSheetId(starter.id);
-          setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', starter.id), starter)
+          setDoc(
+            doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', starter.id),
+            sanitizeForFirestore(starter)
+          )
             .then(() => setSyncStatus('saved'))
-            .catch(() => setSyncStatus('error'));
+            .catch((err) => {
+              console.error('Erro ao criar ficha inicial no Firestore:', err);
+              setSyncStatus('error');
+            });
         }
       },
-      () => setSyncStatus('error')
+      (err) => {
+        console.error('Erro ao sincronizar Firestore:', err);
+        setSyncStatus('error');
+        if (err?.code === 'permission-denied') {
+          showToast('Sem permissão no Firestore. Verifique as Regras publicadas no Firebase.', 'error');
+        }
+      }
     );
     return () => unsub();
-  }, [user]);
+  }, [user, showToast]);
+
+  // Persistência local automática quando estiver em Modo Local (sem login)
+  useEffect(() => {
+    if (user) return;
+    try {
+      localStorage.setItem(LOCAL_SHEETS_KEY, JSON.stringify(sheets));
+    } catch {
+      // ignora limite de armazenamento local
+    }
+  }, [sheets, user]);
 
   useEffect(() => {
     if (!activeSheetId && sheets.length > 0) setActiveSheetId(sheets[0].id);
@@ -1037,14 +1134,46 @@ export default function App() {
         setSyncStatus('saving');
         if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = setTimeout(() => {
-          setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', nextSheet.id), nextSheet)
+          setDoc(
+            doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', nextSheet.id),
+            sanitizeForFirestore(nextSheet)
+          )
             .then(() => setSyncStatus('saved'))
-            .catch(() => setSyncStatus('error'));
+            .catch((err) => {
+              console.error('Erro ao salvar ficha:', err);
+              setSyncStatus('error');
+            });
         }, 700);
       }
       return nextList;
     });
   }, [activeSheetId, user]);
+
+  const addNewSheet = useCallback((newSheet) => {
+    setSheets((prev) => [newSheet, ...prev]);
+    setActiveSheetId(newSheet.id);
+    if (user && db) {
+      setSyncStatus('saving');
+      setDoc(
+        doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', newSheet.id),
+        sanitizeForFirestore(newSheet)
+      )
+        .then(() => setSyncStatus('saved'))
+        .catch(() => setSyncStatus('error'));
+    }
+  }, [user]);
+
+  const handleLogout = useCallback(async () => {
+    if (!auth) return;
+    try {
+      await signOut(auth);
+      setAccountModalOpen(false);
+      setGuestMode(false);
+      showToast('Você saiu da sua conta.', 'info');
+    } catch {
+      showToast('Erro ao sair da conta.', 'error');
+    }
+  }, [showToast]);
 
   // ============================================================================
   // CÁLCULOS AUTOMÁTICOS (DOMADOR & DIGIMON)
@@ -1418,9 +1547,7 @@ export default function App() {
         const parsed = JSON.parse(ev.target.result);
         if (!parsed.tamer || !parsed.digimons) throw new Error('Formato inválido');
         const imported = { ...parsed, id: 'sheet-' + Date.now(), updatedAt: Date.now() };
-        setSheets((prev) => [imported, ...prev]);
-        setActiveSheetId(imported.id);
-        if (user && db) setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', imported.id), imported);
+        addNewSheet(imported);
         showToast(`Ficha "${imported.tamer.name}" importada!`, 'success');
       } catch {
         showToast('Arquivo JSON inválido.', 'error');
@@ -1432,6 +1559,37 @@ export default function App() {
 
   const liveCatalogCount = Object.values(catalogs).filter((c) => c.live).length;
   const advPreview = calculateAdvantage(digiStats.activeForm.type, digiStats.activeForm.element, targetType, targetElement);
+
+  // ============================================================================
+  // TELAS DE CARREGAMENTO E LOGIN INICIAL
+  // ============================================================================
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col items-center justify-center p-6">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 to-orange-500 p-[2px] shadow-xl shadow-cyan-500/20 mb-4">
+          <div className="w-full h-full bg-[#070b14] rounded-[14px] flex items-center justify-center">
+            <Cpu className="w-7 h-7 text-cyan-400 animate-pulse" />
+          </div>
+        </div>
+        <h1 className="text-lg font-extrabold tracking-wide bg-gradient-to-r from-cyan-400 to-orange-400 bg-clip-text text-transparent">
+          DIGIMON RPG S
+        </h1>
+        <p className="text-xs text-slate-400 mt-1">Conectando ao Digivice na Nuvem...</p>
+      </div>
+    );
+  }
+
+  if (!user && !guestMode) {
+    return (
+      <AuthScreen
+        onContinueLocal={() => {
+          setGuestMode(true);
+          showToast('Modo Local ativo. Faça login quando quiser salvar na nuvem.', 'info');
+        }}
+        onAuthSuccess={(msg) => showToast(msg, 'success')}
+      />
+    );
+  }
 
   // ============================================================================
   // RENDER
@@ -1468,6 +1626,7 @@ export default function App() {
                   {syncStatus === 'saved' && <><Cloud className="w-3 h-3 text-emerald-400" /> Nuvem</>}
                   {syncStatus === 'saving' && <><RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" /> Salvando</>}
                   {syncStatus === 'local' && <><CloudOff className="w-3 h-3 text-amber-400" /> Local</>}
+                  {syncStatus === 'error' && <><AlertTriangle className="w-3 h-3 text-rose-400" /> Erro Nuvem</>}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 truncate max-w-[180px] sm:max-w-xs">
@@ -1510,6 +1669,29 @@ export default function App() {
               <Upload className="w-3.5 h-3.5" />
             </button>
             <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
+
+            {user ? (
+              <button
+                onClick={() => setAccountModalOpen(true)}
+                title="Conta & Sincronização"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/40 text-cyan-200 text-xs font-semibold flex items-center gap-1.5 max-w-[160px]"
+              >
+                {user.photoURL ? (
+                  <img src={user.photoURL} alt="Perfil" className="w-4 h-4 rounded-full object-cover shrink-0" />
+                ) : (
+                  <User className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                )}
+                <span className="truncate hidden sm:inline">{user.displayName || user.email?.split('@')[0] || 'Conta'}</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => setAuthModalOpen(true)}
+                className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-orange-500 hover:from-cyan-500 hover:to-orange-400 text-white text-xs font-bold flex items-center gap-1.5 shadow"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Entrar</span>
+              </button>
+            )}
 
             <button
               onClick={() => setMobileRollerOpen(true)}
@@ -2758,8 +2940,8 @@ export default function App() {
               <button onClick={() => setSheetsModalOpen(false)}><X className="w-5 h-5 text-slate-400" /></button>
             </div>
             <div className="flex gap-2">
-              <button onClick={() => { const s = createBlankSheet(`Domador ${sheets.length + 1}`); setSheets((p) => [s, ...p]); setActiveSheetId(s.id); setSheetsModalOpen(false); }} className="flex-1 py-2 rounded-xl bg-cyan-600 text-white text-xs font-bold">+ Nova Ficha Limpa</button>
-              <button onClick={() => { const s = createExampleSheet(); setSheets((p) => [s, ...p]); setActiveSheetId(s.id); setSheetsModalOpen(false); }} className="flex-1 py-2 rounded-xl bg-slate-800 text-cyan-200 text-xs font-bold">Exemplo (Agumon)</button>
+              <button onClick={() => { addNewSheet(createBlankSheet(`Domador ${sheets.length + 1}`)); setSheetsModalOpen(false); }} className="flex-1 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">+ Nova Ficha Limpa</button>
+              <button onClick={() => { addNewSheet(createExampleSheet()); setSheetsModalOpen(false); }} className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-200 text-xs font-bold">Exemplo (Agumon)</button>
             </div>
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {sheets.map((sh) => (
@@ -2795,6 +2977,93 @@ export default function App() {
             <div className="flex justify-end gap-2">
               <button onClick={() => setConfirmModal(null)} className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold">Cancelar</button>
               <button onClick={confirmModal.onConfirm} className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Confirmar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE LOGIN (QUANDO ACESSADO PELO MODO LOCAL) */}
+      {authModalOpen && !user && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="relative w-full max-w-md">
+            <button
+              onClick={() => setAuthModalOpen(false)}
+              className="absolute top-3 right-3 z-10 p-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300"
+              title="Fechar"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <AuthScreen
+              isModal
+              onContinueLocal={() => setAuthModalOpen(false)}
+              onAuthSuccess={(msg) => {
+                setAuthModalOpen(false);
+                showToast(msg, 'success');
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DA CONTA LOGADA */}
+      {accountModalOpen && user && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-cyan-300 flex items-center gap-2">
+                <Cloud className="w-4 h-4 text-emerald-400" /> Conta do Domador
+              </h3>
+              <button onClick={() => setAccountModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex items-center gap-3">
+              {user.photoURL ? (
+                <img src={user.photoURL} alt="Perfil" className="w-11 h-11 rounded-full border border-cyan-500/40 object-cover" />
+              ) : (
+                <div className="w-11 h-11 rounded-full bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-300 font-black text-lg">
+                  {(user.displayName || user.email || 'D')[0].toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">{user.displayName || 'Domador'}</div>
+                <div className="text-xs text-slate-400 truncate">{user.email || 'Conta sincronizada'}</div>
+                <div className="text-[10px] text-emerald-400 mt-0.5 flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3" /> Suas fichas acompanham você no PC e celular
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => {
+                  if (currentSheet && db) {
+                    setSyncStatus('saving');
+                    setDoc(
+                      doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', currentSheet.id),
+                      sanitizeForFirestore({ ...currentSheet, updatedAt: Date.now() })
+                    )
+                      .then(() => {
+                        setSyncStatus('saved');
+                        showToast('Ficha sincronizada na nuvem!', 'success');
+                      })
+                      .catch(() => {
+                        setSyncStatus('error');
+                        showToast('Erro ao sincronizar. Verifique as Regras do Firestore.', 'error');
+                      });
+                  }
+                }}
+                className="w-full py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Forçar Sincronização Agora
+              </button>
+              <button
+                onClick={handleLogout}
+                className="w-full py-2 rounded-xl bg-rose-950/70 hover:bg-rose-900/80 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sair da Conta
+              </button>
             </div>
           </div>
         </div>
@@ -3003,5 +3272,269 @@ function ConditionsSection({ title, activeConditions, allConditions, isLive, onT
         </div>
       )}
     </section>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: TELA DE LOGIN, CADASTRO E RECUPERAÇÃO DE SENHA (FIREBASE)
+// ============================================================================
+function AuthScreen({ isModal = false, onContinueLocal, onAuthSuccess }) {
+  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'reset'
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
+
+  const handleGoogleLogin = async () => {
+    if (!auth) {
+      setErrorMsg('Firebase indisponível neste ambiente.');
+      return;
+    }
+    setErrorMsg('');
+    setInfoMsg('');
+    setLoading(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const res = await signInWithPopup(auth, provider);
+      onAuthSuccess?.(`Bem-vindo(a), ${res.user.displayName || 'Domador'}! Fichas sincronizadas.`);
+    } catch (err) {
+      setErrorMsg(translateAuthError(err?.code));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!auth) {
+      setErrorMsg('Firebase indisponível neste ambiente.');
+      return;
+    }
+    setErrorMsg('');
+    setInfoMsg('');
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setErrorMsg('Digite seu e-mail.');
+      return;
+    }
+
+    if (mode !== 'reset' && password.length < 6) {
+      setErrorMsg('A senha precisa ter pelo menos 6 caracteres.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (mode === 'login') {
+        const res = await signInWithEmailAndPassword(auth, cleanEmail, password);
+        onAuthSuccess?.(`Login efetuado! Bem-vindo(a), ${res.user.displayName || 'Domador'}.`);
+      } else if (mode === 'register') {
+        const res = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        if (displayName.trim()) {
+          await updateProfile(res.user, { displayName: displayName.trim() });
+        }
+        onAuthSuccess?.('Conta criada com sucesso! Suas fichas serão salvas na nuvem.');
+      } else {
+        await sendPasswordResetEmail(auth, cleanEmail);
+        setInfoMsg('E-mail de redefinição enviado! Verifique sua caixa de entrada e spam.');
+      }
+    } catch (err) {
+      setErrorMsg(translateAuthError(err?.code));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const card = (
+    <div className="w-full max-w-md bg-slate-900/95 border border-cyan-500/30 rounded-3xl p-6 sm:p-7 shadow-2xl shadow-cyan-950/50 space-y-5">
+      {/* Cabeçalho da Marca */}
+      <div className="text-center space-y-2">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-cyan-500 to-orange-500 p-[2px] shadow-lg shadow-cyan-500/20">
+          <div className="w-full h-full bg-[#070b14] rounded-[14px] flex items-center justify-center">
+            <Cpu className="w-7 h-7 text-cyan-400" />
+          </div>
+        </div>
+        <h1 className="text-2xl font-black tracking-tight bg-gradient-to-r from-cyan-400 via-sky-300 to-orange-400 bg-clip-text text-transparent">
+          DIGIMON RPG S
+        </h1>
+        <p className="text-xs text-slate-400">
+          Entre na sua conta para salvar suas fichas na nuvem e jogar no PC ou celular.
+        </p>
+      </div>
+
+      {/* Abas Entrar / Criar Conta */}
+      <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+        <button
+          type="button"
+          onClick={() => { setMode('login'); setErrorMsg(''); setInfoMsg(''); }}
+          className={`py-2 rounded-lg text-xs font-bold transition ${
+            mode === 'login' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Entrar
+        </button>
+        <button
+          type="button"
+          onClick={() => { setMode('register'); setErrorMsg(''); setInfoMsg(''); }}
+          className={`py-2 rounded-lg text-xs font-bold transition ${
+            mode === 'register' ? 'bg-orange-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Criar Conta
+        </button>
+      </div>
+
+      {/* Botão Google */}
+      <button
+        type="button"
+        disabled={loading}
+        onClick={handleGoogleLogin}
+        className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-bold text-sm flex items-center justify-center gap-2.5 transition shadow"
+      >
+        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z" />
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3a7.17 7.17 0 0 1-10.67-3.77H1.4v3.09A12 12 0 0 0 12 24z" />
+          <path fill="#FBBC05" d="M5.39 14.32a7.2 7.2 0 0 1 0-4.64V6.59H1.4a12 12 0 0 0 0 10.82l3.99-3.09z" />
+          <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.4 6.59l3.99 3.09A7.17 7.17 0 0 1 12 4.77z" />
+        </svg>
+        <span>Continuar com Google</span>
+      </button>
+
+      <div className="flex items-center gap-3">
+        <div className="h-px flex-1 bg-slate-800" />
+        <span className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">ou com e-mail</span>
+        <div className="h-px flex-1 bg-slate-800" />
+      </div>
+
+      {/* Formulário E-mail / Senha */}
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {mode === 'register' && (
+          <div>
+            <label className="text-[11px] uppercase text-slate-400 font-semibold">Apelido / Nome do Jogador</label>
+            <div className="relative mt-1">
+              <User className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                placeholder="Ex.: Tai, Mestre, Solkao..."
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl pl-9 pr-3 py-2 text-sm text-white outline-none"
+              />
+            </div>
+          </div>
+        )}
+
+        <div>
+          <label className="text-[11px] uppercase text-slate-400 font-semibold">E-mail</label>
+          <div className="relative mt-1">
+            <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="seuemail@exemplo.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl pl-9 pr-3 py-2 text-sm text-white outline-none"
+            />
+          </div>
+        </div>
+
+        {mode !== 'reset' && (
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] uppercase text-slate-400 font-semibold">Senha</label>
+              {mode === 'login' && (
+                <button
+                  type="button"
+                  onClick={() => { setMode('reset'); setErrorMsg(''); setInfoMsg(''); }}
+                  className="text-[11px] text-cyan-400 hover:underline"
+                >
+                  Esqueci minha senha
+                </button>
+              )}
+            </div>
+            <div className="relative mt-1">
+              <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+              <input
+                type="password"
+                required
+                minLength={6}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                placeholder="Mínimo 6 caracteres"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl pl-9 pr-3 py-2 text-sm text-white outline-none"
+              />
+            </div>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {infoMsg && (
+          <div className="p-2.5 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 text-xs flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+            <span>{infoMsg}</span>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-orange-500 hover:from-cyan-500 hover:to-orange-400 disabled:opacity-60 text-white font-extrabold text-sm shadow-lg shadow-cyan-950/50 transition flex items-center justify-center gap-2"
+        >
+          {loading ? (
+            <><RefreshCw className="w-4 h-4 animate-spin" /> Conectando...</>
+          ) : mode === 'login' ? (
+            <><LogIn className="w-4 h-4" /> Entrar no Digivice</>
+          ) : mode === 'register' ? (
+            <><Sparkles className="w-4 h-4" /> Criar Minha Conta</>
+          ) : (
+            <><Mail className="w-4 h-4" /> Enviar Link de Recuperação</>
+          )}
+        </button>
+
+        {mode === 'reset' && (
+          <button
+            type="button"
+            onClick={() => { setMode('login'); setErrorMsg(''); setInfoMsg(''); }}
+            className="w-full text-center text-xs text-cyan-400 hover:underline pt-1"
+          >
+            Voltar para o login
+          </button>
+        )}
+      </form>
+
+      {/* Opção Modo Local */}
+      <div className="pt-2 border-t border-slate-800 text-center">
+        <button
+          type="button"
+          onClick={onContinueLocal}
+          className="text-xs text-slate-400 hover:text-slate-200 underline underline-offset-2"
+        >
+          {isModal ? 'Continuar no Modo Local por enquanto' : 'Testar sem login (salvar apenas neste aparelho)'}
+        </button>
+      </div>
+    </div>
+  );
+
+  if (isModal) return card;
+
+  return (
+    <div className="min-h-screen bg-[#070b14] text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-32 -right-32 w-96 h-96 bg-orange-500/10 rounded-full blur-3xl" />
+      <div className="relative z-10 w-full flex justify-center">{card}</div>
+    </div>
   );
 }
