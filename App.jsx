@@ -987,9 +987,9 @@ const FALLBACK_ARMOR = [
 
 const FALLBACK_JOGRESS = [
   {
-    id: 'fb-omegamon', name: 'Omegamon', photo: '', fusion: 'WarGreymon + MetalGarurumon', element: 'Luz', type: 'Vacina',
-    hpMax: 160, attrs: { forca: 10, espirito: 10, agilidade: 9, resistencia: 10 }, speed: 12,
-    passiveName: 'Cavaleiro Real', passiveDesc: 'Imune a condições de medo e +2 em testes de resistência.',
+    id: 'fb-omegamon', name: 'Omegamon', photo: '', fusion: 'WarGreymon + MetalGarurumon', element: 'Fogo / Gelo', type: 'Vacina',
+    hpMax: 300, attrs: { forca: 9, espirito: 9, agilidade: 8, resistencia: 8 }, speed: 12,
+    passiveName: 'Escudo da Coragem', passiveDesc: 'Imune a condições de medo e +2 em testes de resistência.',
     attacks: [
       { id: 'jg1', name: 'Espada Transcendente', dice: '6d10', attr: 'forca', pvin: 0, element: 'Metal', action: 'Padrão', desc: 'Golpe de espada lendária.' },
       { id: 'jg2', name: 'Canhão Supremo', dice: '8d12', attr: 'espirito', pvin: 10, element: 'Gelo', action: 'Padrão', desc: 'Disparo de zero absoluto.' }
@@ -1186,12 +1186,146 @@ const calculateAdvantage = (atkType, atkElem, defType, defElem, defElem2 = '') =
 };
 
 const NORMAL_STAGES = [
-  { id: 'bebe2', short: 'Bebê II', cost: 0, reqLevel: 1, attrMod: -2, hpBonus: -20, healOnEvo: 0, speed: 6 },
+  { id: 'bebe2', short: 'Bebê II', cost: 0, reqLevel: 1, attrMod: -2, hpBonus: 0, healOnEvo: 0, speed: 6 },
   { id: 'novato', short: 'Novato', cost: 0, reqLevel: 1, attrMod: 0, hpBonus: 0, healOnEvo: 0, speed: 9 },
   { id: 'campeao', short: 'Campeão', cost: 2, reqLevel: 5, attrMod: 2, hpBonus: 20, healOnEvo: 20, speed: 9 },
   { id: 'perfeito', short: 'Perfeito', cost: 4, reqLevel: 10, attrMod: 4, hpBonus: 40, healOnEvo: 40, speed: 9 },
   { id: 'mega', short: 'Mega', cost: 6, reqLevel: 15, attrMod: 6, hpBonus: 60, healOnEvo: 60, speed: 9 }
 ];
+
+// Motor oficial de cálculo do Domador (Especificação Digimon RPG S v1.0)
+const computeTamerCalc = (tamer) => {
+  const t = tamer || {};
+  const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
+  const cor = Number(t.attrs?.coragem) || 0;
+  const int = Number(t.attrs?.intelecto) || 0;
+  const cora = Number(t.attrs?.coracao) || 0;
+  const b = t.bonuses || { def: 0, speed: 0 };
+  const isAtleta = normalizeText(t.archetype).includes('ATLETA');
+
+  const hpMax = 10 + cor * 3 + (lvl - 1) * 3;
+  const pvinMax = 20 + cora + Math.floor(lvl / 2);
+  const def = 10 + cor + (Number(b.def) || 0);
+  const speed = (isAtleta ? 12 : 9) + (Number(b.speed) || 0);
+  const curLvlXp = XP_TABLE[lvl] || 0;
+  const nextLvlXp = lvl < 20 ? XP_TABLE[lvl + 1] : XP_TABLE[20];
+  const xpProgress = lvl >= 20 ? 100 : Math.max(0, Math.min(100, (((Number(t.xp) || 0) - curLvlXp) / Math.max(1, nextLvlXp - curLvlXp)) * 100));
+
+  return {
+    lvl,
+    prof: getProficiency(lvl),
+    hpMax,
+    pvinMax,
+    def,
+    speed,
+    nextLvlXp,
+    xpProgress,
+    maxSkills: 3 + int,
+    maxPowers: getMaxPowers(lvl),
+    totalAttrPoints: cor + int + cora,
+    expectedAttrPoints: 6 + getExtraAttrPoints(lvl)
+  };
+};
+
+// Motor oficial de cálculo do Digimon (Bebê II, Rookie, Champion, Ultimate, Mega, Armor, Jogress, Burst)
+const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride = null) => {
+  const d = digimon || {};
+  const t = tamer || {};
+  const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
+  const prof = getProficiency(lvl);
+  const cora = Number(t.attrs?.coracao) || 0;
+  const int = Number(t.attrs?.intelecto) || 0;
+  const base = d.attrs || { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
+  const baseFor = Number(base.forca) || 0;
+  const baseEsp = Number(base.espirito) || 0;
+  const baseAgi = Number(base.agilidade) || 0;
+  const baseRes = Number(base.resistencia) || 0;
+
+  // Fórmulas oficiais de PV base
+  const hpRookie = 20 + baseRes * 5 + cora * 5 + (lvl - 1) * 5;
+  const hpBebe2 = Math.max(1, 5 + (baseRes - 2) * 5);
+
+  const mode = modeOverride || d.mode || 'normal';
+  const stage = stageOverride || d.stage || 'novato';
+
+  let eff = { forca: baseFor, espirito: baseEsp, agilidade: baseAgi, resistencia: baseRes };
+  let hpMax = hpRookie;
+  let speed = 9;
+  let activeForm = d.forms?.[stage] || d.forms?.novato || { name: 'Digimon', type: 'Vacina', element: 'Neutro', element2: '', attacks: [] };
+
+  if (mode === 'jogress') {
+    const ja = d.jogress?.attrs || {};
+    eff = {
+      forca: Number(ja.forca) || 0,
+      espirito: Number(ja.espirito) || 0,
+      agilidade: Number(ja.agilidade) || 0,
+      resistencia: Number(ja.resistencia) || 0
+    };
+    hpMax = Math.max(1, Number(d.jogress?.hpMax) || 200);
+    speed = Number(d.jogress?.speed) || 12;
+    activeForm = d.jogress || activeForm;
+  } else if (mode === 'armor') {
+    const ab = d.armor?.bonus || {};
+    eff = {
+      forca: baseFor + (Number(ab.forca) || 0),
+      espirito: baseEsp + (Number(ab.espirito) || 0),
+      agilidade: baseAgi + (Number(ab.agilidade) || 0),
+      resistencia: baseRes + (Number(ab.resistencia) || 0)
+    };
+    // REGRA CRÍTICA: PV real do Armor = pv_rookie (não multiplica bônus de Res do Digimental!)
+    hpMax = hpRookie;
+    speed = normalizeText(d.armor?.digimental).includes('AMIZADE') ? 13.5 : 9;
+    activeForm = d.armor || activeForm;
+  } else if (mode === 'burst') {
+    const bb = d.burst?.bonus || {};
+    const resolveBurstMod = (rawVal) => {
+      const n = Number(rawVal);
+      if (!Number.isFinite(n) || n <= 0) return 9;
+      return n <= 5 ? 6 + n : n; // Aceita tanto +3 sobre Mega quanto +9 sobre Rookie
+    };
+    eff = {
+      forca: baseFor + resolveBurstMod(bb.forca),
+      espirito: baseEsp + resolveBurstMod(bb.espirito),
+      agilidade: baseAgi + resolveBurstMod(bb.agilidade),
+      resistencia: baseRes + resolveBurstMod(bb.resistencia)
+    };
+    // REGRA CRÍTICA: PV real do Burst = pv_mega = pv_rookie + 60 (+100 PVT na barra de PVT)
+    hpMax = hpRookie + 60;
+    speed = Number(d.burst?.speed) || 12;
+    activeForm = d.burst || activeForm;
+  } else {
+    const stageObj = NORMAL_STAGES.find((s) => s.id === stage) || NORMAL_STAGES[1];
+    const mod = stageObj.attrMod;
+    eff = {
+      forca: baseFor + mod,
+      espirito: baseEsp + mod,
+      agilidade: baseAgi + mod,
+      resistencia: baseRes + mod
+    };
+    // Bebê II: Math.max(1, 5 + (res_rookie - 2) * 5) | Champion/Ultimate/Mega: pv_rookie + 20/40/60
+    hpMax = stage === 'bebe2' ? hpBebe2 : (hpRookie + stageObj.hpBonus);
+    speed = stageObj.speed;
+  }
+
+  const def = 10 + eff.agilidade;
+  // CD padrão oficial da ficha: 8 + espirito_fase + proficiencia
+  const cd = 8 + eff.espirito + prof;
+
+  return {
+    eff,
+    hpBebe2,
+    hpRookie,
+    hpMax,
+    def,
+    cd,
+    speed,
+    activeForm,
+    atkBonus: eff.forca + prof,
+    agiBonus: eff.agilidade + prof,
+    skillBonus: eff.espirito + prof,
+    maxSkills: 2 + int
+  };
+};
 
 // ============================================================================
 // COMPRESSÃO DE IMAGEM (RETRATO DO DOMADOR / DIGIMON) & DIGI-API
@@ -1289,22 +1423,18 @@ const DEFAULT_BOARD_CONFIG = {
 
 const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const t = sh?.tamer || {};
-  const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
-  const cor = Number(t.attrs?.coragem) || 0;
-  const cora = Number(t.attrs?.coracao) || 0;
-  const tamerHpMax = 10 + cor * 3 + (lvl - 1) * 3;
-  const pvinMax = 20 + cora + Math.floor(lvl / 2);
-  const pvinCur = Number(t.pvinCurrent ?? pvinMax);
+  const tc = computeTamerCalc(t);
+  const pvinCur = Number(t.pvinCurrent ?? tc.pvinMax);
 
   if (kind === 'tamer') {
     return {
       name: t.name || 'Domador',
       photo: t.photo || '',
-      hp: Number(t.hpCurrent ?? tamerHpMax),
-      hpMax: tamerHpMax,
+      hp: Number(t.hpCurrent ?? tc.hpMax),
+      hpMax: tc.hpMax,
       hpTemp: Number(t.hpTemp || 0),
       pvin: pvinCur,
-      pvinMax,
+      pvinMax: tc.pvinMax,
       showPvin: true,
       color: '#22d3ee'
     };
@@ -1319,39 +1449,21 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
       hpMax: 30,
       hpTemp: 0,
       pvin: pvinCur,
-      pvinMax,
+      pvinMax: tc.pvinMax,
       showPvin: true,
       color: '#fb923c'
     };
   }
 
-  const baseRes = Number(d.attrs?.resistencia) || 0;
-  const hpRookie = 20 + baseRes * 5 + cora * 5 + (lvl - 1) * 5;
-  let hpMax = hpRookie;
-  let activeForm = d.forms?.[d.stage] || d.forms?.novato || {};
-
-  if (d.mode === 'jogress') {
-    hpMax = Number(d.jogress?.hpMax) || 140;
-    activeForm = d.jogress || {};
-  } else if (d.mode === 'armor') {
-    hpMax = hpRookie;
-    activeForm = d.armor || {};
-  } else if (d.mode === 'burst') {
-    hpMax = hpRookie + 60;
-    activeForm = d.burst || {};
-  } else {
-    const stObj = NORMAL_STAGES.find((s) => s.id === d.stage) || NORMAL_STAGES[1];
-    hpMax = Math.max(1, hpRookie + stObj.hpBonus);
-  }
-
+  const dc = computeDigimonCalc(d, t);
   return {
-    name: activeForm.name || 'Digimon',
-    photo: activeForm.photo || '',
-    hp: Number(d.hpCurrent ?? hpMax),
-    hpMax,
+    name: dc.activeForm.name || 'Digimon',
+    photo: dc.activeForm.photo || '',
+    hp: Number(d.hpCurrent ?? dc.hpMax),
+    hpMax: dc.hpMax,
     hpTemp: Number(d.hpTemp || 0),
     pvin: pvinCur,
-    pvinMax,
+    pvinMax: tc.pvinMax,
     showPvin: true,
     color: '#fb923c'
   };
@@ -3066,91 +3178,12 @@ export default function App() {
     return list.find((a) => normalizeText(a.name) === normalizeText(tamer.archetype)) || list[0];
   }, [catalogs.arquetipos.items, tamer.archetype]);
 
-  const tamerStats = useMemo(() => {
-    const lvl = Math.max(1, Math.min(20, Number(tamer.level) || 1));
-    const cor = Number(tamer.attrs.coragem) || 0;
-    const int = Number(tamer.attrs.intelecto) || 0;
-    const cora = Number(tamer.attrs.coracao) || 0;
-    const b = tamer.bonuses || { def: 0, speed: 0 };
+  const tamerStats = useMemo(() => computeTamerCalc(tamer), [tamer]);
 
-    const hpMax = 10 + cor * 3 + (lvl - 1) * 3;
-    const pvinMax = 20 + cora + Math.floor(lvl / 2);
-    const def = 10 + cor + (Number(b.def) || 0);
-    const speed = 9 + (Number(b.speed) || 0);
-    const curLvlXp = XP_TABLE[lvl] || 0;
-    const nextLvlXp = lvl < 20 ? XP_TABLE[lvl + 1] : XP_TABLE[20];
-    const xpProgress = lvl >= 20 ? 100 : Math.max(0, Math.min(100, (((Number(tamer.xp) || 0) - curLvlXp) / Math.max(1, nextLvlXp - curLvlXp)) * 100));
-
-    return {
-      hpMax, pvinMax, def, speed, nextLvlXp, xpProgress,
-      maxSkills: 3 + int + 1,
-      maxPowers: getMaxPowers(lvl),
-      totalAttrPoints: cor + int + cora,
-      expectedAttrPoints: 6 + getExtraAttrPoints(lvl)
-    };
-  }, [tamer]);
-
-  const digiStats = useMemo(() => {
-    const lvl = Math.max(1, Math.min(20, Number(tamer.level) || 1));
-    const cora = Number(tamer.attrs.coracao) || 0;
-    const base = digimon.attrs;
-    const hpRookie = 20 + (Number(base.resistencia) || 0) * 5 + cora * 5 + (lvl - 1) * 5;
-
-    let eff = { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
-    let hpMax = hpRookie;
-    let speed = 9;
-    let activeForm = digimon.forms[digimon.stage] || digimon.forms.novato;
-
-    if (digimon.mode === 'jogress') {
-      eff = { ...digimon.jogress.attrs };
-      hpMax = digimon.jogress.hpMax || 140;
-      speed = digimon.jogress.speed || 12;
-      activeForm = digimon.jogress;
-    } else if (digimon.mode === 'armor') {
-      eff = {
-        forca: (Number(base.forca) || 0) + (Number(digimon.armor.bonus?.forca) || 0),
-        espirito: (Number(base.espirito) || 0) + (Number(digimon.armor.bonus?.espirito) || 0),
-        agilidade: (Number(base.agilidade) || 0) + (Number(digimon.armor.bonus?.agilidade) || 0),
-        resistencia: (Number(base.resistencia) || 0) + (Number(digimon.armor.bonus?.resistencia) || 0)
-      };
-      hpMax = hpRookie;
-      speed = 9;
-      activeForm = digimon.armor;
-    } else if (digimon.mode === 'burst') {
-      eff = {
-        forca: (Number(base.forca) || 0) + (Number(digimon.burst.bonus?.forca) || 9),
-        espirito: (Number(base.espirito) || 0) + (Number(digimon.burst.bonus?.espirito) || 9),
-        agilidade: (Number(base.agilidade) || 0) + (Number(digimon.burst.bonus?.agilidade) || 9),
-        resistencia: (Number(base.resistencia) || 0) + (Number(digimon.burst.bonus?.resistencia) || 9)
-      };
-      hpMax = hpRookie + 60;
-      speed = digimon.burst.speed || 12;
-      activeForm = digimon.burst;
-    } else {
-      const stageObj = NORMAL_STAGES.find((s) => s.id === digimon.stage) || NORMAL_STAGES[1];
-      const mod = stageObj.attrMod;
-      // Ficha Oficial: Bebê II = Atributo Novato - 2 (pode ficar negativo, ex.: -2 se Base=0) e PV = max(1, PV Novato - 20)
-      eff = {
-        forca: (Number(base.forca) || 0) + mod,
-        espirito: (Number(base.espirito) || 0) + mod,
-        agilidade: (Number(base.agilidade) || 0) + mod,
-        resistencia: (Number(base.resistencia) || 0) + mod
-      };
-      hpMax = Math.max(1, hpRookie + stageObj.hpBonus);
-      speed = stageObj.speed;
-    }
-
-    const def = 10 + eff.agilidade;
-    const maxAttr = Math.max(eff.forca, eff.espirito, eff.agilidade);
-    const cd = 8 + maxAttr + prof;
-
-    return {
-      eff, hpRookie, hpMax, def, cd, speed, activeForm,
-      atkBonus: eff.forca + prof,
-      skillBonus: eff.espirito + prof,
-      maxSkills: 2 + (Number(tamer.attrs.intelecto) || 0)
-    };
-  }, [digimon, tamer.level, tamer.attrs.coracao, tamer.attrs.intelecto, prof]);
+  const digiStats = useMemo(
+    () => computeDigimonCalc(digimon, tamer),
+    [digimon, tamer]
+  );
 
   const inventoryStats = useMemo(() => {
     const usedSpace = (currentSheet.inventory.items || []).reduce(
@@ -3246,18 +3279,20 @@ export default function App() {
     updateSheet((s) => {
       const d = [...s.digimons];
       const cur = d[activeDigimonIdx];
-      const oldMax = Math.max(1, digiStats.hpMax);
+      const oldCalc = computeDigimonCalc(cur, s.tamer);
+      const newCalc = computeDigimonCalc(cur, s.tamer, 'normal', stageId);
+      const oldMax = Math.max(1, oldCalc.hpMax);
+      const newMax = Math.max(1, newCalc.hpMax);
       const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldMax;
       const wasFullHp = safeCurHp >= oldMax;
-      const newMax = Math.max(1, digiStats.hpRookie + st.hpBonus);
 
       let nextHp = safeCurHp;
       let nextHpBeforeBebe = cur.hpBeforeBebe;
 
       if (stageId === 'bebe2') {
-        if (cur.stage !== 'bebe2') nextHpBeforeBebe = safeCurHp;
+        if (cur.stage !== 'bebe2' || cur.mode !== 'normal') nextHpBeforeBebe = safeCurHp;
         nextHp = wasFullHp ? newMax : Math.min(newMax, safeCurHp);
-      } else if (cur.stage === 'bebe2') {
+      } else if (cur.mode === 'normal' && cur.stage === 'bebe2') {
         if (wasFullHp) {
           nextHp = newMax;
         } else if (Number.isFinite(Number(cur.hpBeforeBebe))) {
@@ -3304,16 +3339,23 @@ export default function App() {
     updateSheet((s) => {
       const d = [...s.digimons];
       const cur = d[activeDigimonIdx];
-      let nextTemp = cur.hpTemp;
+      const oldCalc = computeDigimonCalc(cur, s.tamer);
+      const newCalc = computeDigimonCalc(cur, s.tamer, mode, cur.stage);
+      const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
+      const wasFull = safeCurHp >= oldCalc.hpMax;
+
+      let nextHp = wasFull ? newCalc.hpMax : Math.min(newCalc.hpMax, safeCurHp);
+      let nextTemp = Number(cur.hpTemp) || 0;
       let nextCond = cur.conditions;
-      if (mode === 'armor') nextTemp = Math.max(cur.hpTemp, cur.armor.pvt || 40);
+      if (mode === 'armor') nextTemp = Math.max(nextTemp, Number(cur.armor?.pvt) || 40);
       if (mode === 'burst') {
-        nextTemp = Math.max(cur.hpTemp, cur.burst.pvt || 100);
+        nextTemp = Math.max(nextTemp, Number(cur.burst?.pvt) || 100);
         nextCond = [];
       }
       d[activeDigimonIdx] = {
         ...cur,
         mode,
+        hpCurrent: Math.max(0, nextHp),
         hpTemp: nextTemp,
         conditions: nextCond,
         burst: mode === 'burst' ? { ...cur.burst, turnsLeft: 3 } : cur.burst
@@ -3333,30 +3375,93 @@ export default function App() {
     showToast(`${label} ativado!`, 'success');
   };
 
+  // Aplica dano ou cura no Digimon respeitando a Regra Crítica de PVT (absorve dano primeiro; Armor quebra em 0 PVT)
+  const handleDigimonHpDelta = (delta) => {
+    let armorBroke = false;
+    updateSheet((s) => {
+      const d = [...s.digimons];
+      const cur = d[activeDigimonIdx];
+      const curCalc = computeDigimonCalc(cur, s.tamer);
+      const maxHp = Math.max(1, curCalc.hpMax);
+      let nextHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : maxHp;
+      let nextTemp = Math.max(0, Number(cur.hpTemp) || 0);
+      let nextMode = cur.mode;
+      let nextStage = cur.stage;
+
+      if (delta < 0) {
+        let dmg = Math.abs(delta);
+        const hadTemp = nextTemp > 0;
+        if (nextTemp > 0) {
+          const absorbed = Math.min(nextTemp, dmg);
+          nextTemp -= absorbed;
+          dmg -= absorbed;
+        }
+        if (dmg > 0) {
+          nextHp = Math.max(0, nextHp - dmg);
+        }
+        // Regra oficial Armor: quando PVT chega a 0 por dano, a armadura quebra e regride para Rookie
+        if (cur.mode === 'armor' && hadTemp && nextTemp === 0) {
+          nextMode = 'normal';
+          nextStage = 'novato';
+          armorBroke = true;
+        }
+      } else {
+        nextHp = Math.min(maxHp, nextHp + delta);
+      }
+
+      d[activeDigimonIdx] = {
+        ...cur,
+        mode: nextMode,
+        stage: nextStage,
+        hpCurrent: Math.max(0, nextHp),
+        hpTemp: nextTemp
+      };
+      return { ...s, digimons: d };
+    });
+
+    if (armorBroke) {
+      addLog({
+        type: 'fail',
+        title: `Armadura Quebrada: ${digimon.armor?.name || 'Armor'}`,
+        detail: 'PVT chegou a 0! A Evolução Armor se desfez e o parceiro regrediu para Novato (Rookie).'
+      });
+      showToast('PVT zerou! A Evolução Armor quebrou e o Digimon regrediu para Novato.', 'error');
+    }
+  };
+
   const handleShortRest = () => {
-    updateSheet((s) => ({
-      ...s,
-      tamer: {
-        ...s.tamer,
-        hpCurrent: Math.min(tamerStats.hpMax, s.tamer.hpCurrent + Math.ceil(tamerStats.hpMax * 0.5)),
-        pvinCurrent: Math.min(tamerStats.pvinMax, s.tamer.pvinCurrent + Math.ceil(tamerStats.pvinMax * 0.5))
-      },
-      digimons: s.digimons.map((d, i) =>
-        i === activeDigimonIdx ? { ...d, hpCurrent: Math.min(digiStats.hpMax, d.hpCurrent + Math.ceil(digiStats.hpMax * 0.5)) } : d
-      )
-    }));
+    updateSheet((s) => {
+      const tc = computeTamerCalc(s.tamer);
+      return {
+        ...s,
+        tamer: {
+          ...s.tamer,
+          hpCurrent: Math.min(tc.hpMax, (Number(s.tamer.hpCurrent) || 0) + Math.ceil(tc.hpMax * 0.5)),
+          pvinCurrent: Math.min(tc.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + Math.ceil(tc.pvinMax * 0.5))
+        },
+        digimons: s.digimons.map((d, i) => {
+          if (i !== activeDigimonIdx) return d;
+          const dc = computeDigimonCalc(d, s.tamer);
+          return { ...d, hpCurrent: Math.min(dc.hpMax, (Number(d.hpCurrent) || 0) + Math.ceil(dc.hpMax * 0.5)) };
+        })
+      };
+    });
     addLog({ type: 'info', title: 'Descanso Curto', detail: 'Recuperou 50% PV e 50% PVin.' });
     showToast('Descanso Curto aplicado!', 'success');
   };
 
   const handleLongRest = () => {
-    updateSheet((s) => ({
-      ...s,
-      tamer: { ...s.tamer, hpCurrent: tamerStats.hpMax, hpTemp: 0, pvinCurrent: tamerStats.pvinMax, conditions: [] },
-      digimons: s.digimons.map((d) => ({
-        ...d, mode: 'normal', stage: 'novato', hpCurrent: digiStats.hpRookie, hpTemp: 0, conditions: []
-      }))
-    }));
+    updateSheet((s) => {
+      const tc = computeTamerCalc(s.tamer);
+      return {
+        ...s,
+        tamer: { ...s.tamer, hpCurrent: tc.hpMax, hpTemp: 0, pvinCurrent: tc.pvinMax, conditions: [] },
+        digimons: s.digimons.map((d) => {
+          const dc = computeDigimonCalc(d, s.tamer, 'normal', 'novato');
+          return { ...d, mode: 'normal', stage: 'novato', hpCurrent: dc.hpRookie, hpTemp: 0, hpBeforeBebe: null, conditions: [] };
+        })
+      };
+    });
     addLog({ type: 'info', title: 'Descanso Longo', detail: 'PV/PVin ao máximo, condições limpas e Digimons regredidos para Novato.' });
     showToast('Descanso Longo completo!', 'success');
   };
@@ -3971,7 +4076,29 @@ export default function App() {
                           <input
                             type="number" min={1} max={20}
                             value={tamer.level}
-                            onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, level: Math.max(1, Math.min(20, Number(e.target.value) || 1)) } }))}
+                            onChange={(e) => {
+                              const nextLvl = Math.max(1, Math.min(20, Number(e.target.value) || 1));
+                              updateSheet((s) => {
+                                const oldTc = computeTamerCalc(s.tamer);
+                                const nextTamerBase = { ...s.tamer, level: nextLvl };
+                                const newTc = computeTamerCalc(nextTamerBase);
+                                const tHp = (Number(s.tamer.hpCurrent) || 0) >= oldTc.hpMax
+                                  ? newTc.hpMax
+                                  : Math.min(newTc.hpMax, Number(s.tamer.hpCurrent) || 0);
+                                const tPvin = (Number(s.tamer.pvinCurrent) || 0) >= oldTc.pvinMax
+                                  ? newTc.pvinMax
+                                  : Math.min(newTc.pvinMax, Number(s.tamer.pvinCurrent) || 0);
+                                const nextTamer = { ...nextTamerBase, hpCurrent: tHp, pvinCurrent: tPvin };
+                                const nextDigimons = s.digimons.map((d) => {
+                                  const oldDc = computeDigimonCalc(d, s.tamer);
+                                  const newDc = computeDigimonCalc(d, nextTamer);
+                                  const curHp = Number.isFinite(Number(d.hpCurrent)) ? Number(d.hpCurrent) : oldDc.hpMax;
+                                  const dHp = curHp >= oldDc.hpMax ? newDc.hpMax : Math.min(newDc.hpMax, curHp);
+                                  return { ...d, hpCurrent: dHp };
+                                });
+                                return { ...s, tamer: nextTamer, digimons: nextDigimons };
+                              });
+                            }}
                             className="mt-1 w-full bg-slate-950 border border-cyan-500/40 rounded-xl px-3 py-2 text-sm font-bold text-cyan-300 outline-none"
                           />
                         </div>
@@ -4054,12 +4181,46 @@ export default function App() {
                         </button>
                         <div className="flex items-center gap-1.5">
                           <button
-                            onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, attrs: { ...s.tamer.attrs, [a.key]: Math.max(0, s.tamer.attrs[a.key] - 1) } } }))}
+                            onClick={() => updateSheet((s) => {
+                              const oldTc = computeTamerCalc(s.tamer);
+                              const nextAttrs = { ...s.tamer.attrs, [a.key]: Math.max(0, (Number(s.tamer.attrs[a.key]) || 0) - 1) };
+                              const nextTamerBase = { ...s.tamer, attrs: nextAttrs };
+                              const newTc = computeTamerCalc(nextTamerBase);
+                              const tHp = Math.min(newTc.hpMax, Number(s.tamer.hpCurrent) || 0);
+                              const tPvin = Math.min(newTc.pvinMax, Number(s.tamer.pvinCurrent) || 0);
+                              const nextTamer = { ...nextTamerBase, hpCurrent: tHp, pvinCurrent: tPvin };
+                              const nextDigimons = a.key === 'coracao'
+                                ? s.digimons.map((d) => {
+                                    const oldDc = computeDigimonCalc(d, s.tamer);
+                                    const newDc = computeDigimonCalc(d, nextTamer);
+                                    const curHp = Number.isFinite(Number(d.hpCurrent)) ? Number(d.hpCurrent) : oldDc.hpMax;
+                                    return { ...d, hpCurrent: Math.min(newDc.hpMax, curHp) };
+                                  })
+                                : s.digimons;
+                              return { ...s, tamer: nextTamer, digimons: nextDigimons };
+                            })}
                             className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center"
                           ><Minus className="w-3 h-3" /></button>
                           <span className="text-2xl font-black text-white w-7 text-center">{tamer.attrs[a.key]}</span>
                           <button
-                            onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, attrs: { ...s.tamer.attrs, [a.key]: s.tamer.attrs[a.key] + 1 } } }))}
+                            onClick={() => updateSheet((s) => {
+                              const oldTc = computeTamerCalc(s.tamer);
+                              const nextAttrs = { ...s.tamer.attrs, [a.key]: (Number(s.tamer.attrs[a.key]) || 0) + 1 };
+                              const nextTamerBase = { ...s.tamer, attrs: nextAttrs };
+                              const newTc = computeTamerCalc(nextTamerBase);
+                              const tHp = (Number(s.tamer.hpCurrent) || 0) >= oldTc.hpMax ? newTc.hpMax : Number(s.tamer.hpCurrent) || 0;
+                              const tPvin = (Number(s.tamer.pvinCurrent) || 0) >= oldTc.pvinMax ? newTc.pvinMax : Number(s.tamer.pvinCurrent) || 0;
+                              const nextTamer = { ...nextTamerBase, hpCurrent: tHp, pvinCurrent: tPvin };
+                              const nextDigimons = a.key === 'coracao'
+                                ? s.digimons.map((d) => {
+                                    const oldDc = computeDigimonCalc(d, s.tamer);
+                                    const newDc = computeDigimonCalc(d, nextTamer);
+                                    const curHp = Number.isFinite(Number(d.hpCurrent)) ? Number(d.hpCurrent) : oldDc.hpMax;
+                                    return { ...d, hpCurrent: curHp >= oldDc.hpMax ? newDc.hpMax : curHp };
+                                  })
+                                : s.digimons;
+                              return { ...s, tamer: nextTamer, digimons: nextDigimons };
+                            })}
                             className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center"
                           ><Plus className="w-3 h-3" /></button>
                         </div>
@@ -4331,7 +4492,7 @@ export default function App() {
                             {locked && <Lock className="w-3 h-3 text-slate-500" />}
                           </div>
                           <div className="text-[10px] text-cyan-400 mt-0.5">
-                            {st.id === 'bebe2' ? 'Atrib -2 • PV -20' : `${st.cost} PVin • Nv ${st.reqLevel}+`}
+                            {st.id === 'bebe2' ? 'Atrib -2 • 0 PVin' : `${st.cost} PVin • Nv ${st.reqLevel}+`}
                           </div>
                         </button>
                       );
@@ -4545,10 +4706,17 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Barra de PV do Digimon */}
+                {/* Barra de PV do Digimon (PVT absorve dano primeiro; Armor quebra em 0 PVT) */}
                 <div className="space-y-2 pt-2 border-t border-slate-800">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> PV do Digimon</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> PV do Digimon</span>
+                      {(Number(digimon.hpTemp) || 0) > 0 && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200">
+                          Efetivo: {(Number(digimon.hpCurrent) || 0) + (Number(digimon.hpTemp) || 0)}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2 text-xs">
                       <input
                         type="number"
@@ -4560,9 +4728,10 @@ export default function App() {
                           if (Number.isNaN(raw)) return;
                           updateSheet((s) => {
                             const d = [...s.digimons];
+                            const curCalc = computeDigimonCalc(d[activeDigimonIdx], s.tamer);
                             d[activeDigimonIdx] = {
                               ...d[activeDigimonIdx],
-                              hpCurrent: Math.max(0, Math.min(digiStats.hpMax, raw))
+                              hpCurrent: Math.max(0, Math.min(curCalc.hpMax, raw))
                             };
                             return { ...s, digimons: d };
                           });
@@ -4579,17 +4748,17 @@ export default function App() {
                       </label>
                     </div>
                   </div>
-                  <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                  <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800 flex">
                     <div className="h-full bg-gradient-to-r from-emerald-600 to-cyan-400 transition-all" style={{ width: `${Math.min(100, ((Number(digimon.hpCurrent) || 0) / Math.max(1, digiStats.hpMax)) * 100)}%` }} />
                   </div>
                   <div className="flex gap-1.5 flex-wrap items-center">
                     {[-10, -5, -1, 1, 5, 10].map((delta) => (
-                      <button key={delta} onClick={() => updateSheet((s) => {
-                        const d = [...s.digimons];
-                        const curHp = Number.isFinite(Number(d[activeDigimonIdx].hpCurrent)) ? Number(d[activeDigimonIdx].hpCurrent) : 0;
-                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpCurrent: Math.max(0, Math.min(digiStats.hpMax, curHp + delta)) };
-                        return { ...s, digimons: d };
-                      })} className={`px-2 py-1 rounded-lg text-xs font-bold border ${delta < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'}`}>
+                      <button
+                        key={delta}
+                        type="button"
+                        onClick={() => handleDigimonHpDelta(delta)}
+                        className={`px-2 py-1 rounded-lg text-xs font-bold border ${delta < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'}`}
+                      >
                         {delta > 0 ? `+${delta}` : delta}
                       </button>
                     ))}
@@ -4597,7 +4766,8 @@ export default function App() {
                       type="button"
                       onClick={() => updateSheet((s) => {
                         const d = [...s.digimons];
-                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpCurrent: digiStats.hpMax };
+                        const curCalc = computeDigimonCalc(d[activeDigimonIdx], s.tamer);
+                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpCurrent: curCalc.hpMax };
                         return { ...s, digimons: d };
                       })}
                       className="px-2.5 py-1 rounded-lg text-xs font-bold border bg-cyan-950/60 hover:bg-cyan-900/70 border-cyan-500/40 text-cyan-300"
@@ -4631,30 +4801,28 @@ export default function App() {
                           <button onClick={() => updateSheet((s) => {
                             const d = [...s.digimons];
                             const cur = d[activeDigimonIdx];
+                            const oldCalc = computeDigimonCalc(cur, s.tamer);
                             const oldVal = Number(cur.attrs[a.key]) || 0;
                             const nextVal = Math.max(0, oldVal - 1);
-                            const nextAttrs = { ...cur.attrs, [a.key]: nextVal };
-                            let nextHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : digiStats.hpMax;
-                            if (a.key === 'resistencia' && nextVal !== oldVal && cur.mode !== 'jogress') {
-                              const newMax = Math.max(1, digiStats.hpMax - (oldVal - nextVal) * 5);
-                              if (nextHp > newMax) nextHp = newMax;
-                            }
-                            d[activeDigimonIdx] = { ...cur, attrs: nextAttrs, hpCurrent: nextHp };
+                            const nextCur = { ...cur, attrs: { ...cur.attrs, [a.key]: nextVal } };
+                            const newCalc = computeDigimonCalc(nextCur, s.tamer);
+                            const curHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
+                            const nextHp = Math.min(newCalc.hpMax, curHp);
+                            d[activeDigimonIdx] = { ...nextCur, hpCurrent: nextHp };
                             return { ...s, digimons: d };
                           })} className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 flex items-center justify-center">-</button>
                           <span className="font-bold text-white w-4 text-center">{digimon.attrs[a.key]}</span>
                           <button onClick={() => updateSheet((s) => {
                             const d = [...s.digimons];
                             const cur = d[activeDigimonIdx];
+                            const oldCalc = computeDigimonCalc(cur, s.tamer);
                             const oldVal = Number(cur.attrs[a.key]) || 0;
                             const nextVal = oldVal + 1;
-                            const nextAttrs = { ...cur.attrs, [a.key]: nextVal };
-                            let nextHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : digiStats.hpMax;
-                            if (a.key === 'resistencia' && cur.mode !== 'jogress') {
-                              const newMax = Math.max(1, digiStats.hpMax + 5);
-                              if (nextHp >= digiStats.hpMax) nextHp = newMax;
-                            }
-                            d[activeDigimonIdx] = { ...cur, attrs: nextAttrs, hpCurrent: nextHp };
+                            const nextCur = { ...cur, attrs: { ...cur.attrs, [a.key]: nextVal } };
+                            const newCalc = computeDigimonCalc(nextCur, s.tamer);
+                            const curHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
+                            const nextHp = curHp >= oldCalc.hpMax ? newCalc.hpMax : curHp;
+                            d[activeDigimonIdx] = { ...nextCur, hpCurrent: nextHp };
                             return { ...s, digimons: d };
                           })} className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 flex items-center justify-center">+</button>
                         </div>
@@ -6423,18 +6591,12 @@ function CampaignDashboard({
 
   const getQuickSheetSummary = (sh) => {
     const t = sh.tamer || {};
-    const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
-    const cor = Number(t.attrs?.coragem) || 0;
-    const cora = Number(t.attrs?.coracao) || 0;
-    const hpMax = 10 + cor * 3 + (lvl - 1) * 3;
-    const pvinMax = 20 + cora + Math.floor(lvl / 2);
+    const tc = computeTamerCalc(t);
     const d0 = sh.digimons?.[0];
-    const digiForm = d0
-      ? (d0.mode === 'normal' ? d0.forms?.[d0.stage] : d0[d0.mode])
-      : null;
-    const digiName = digiForm?.name || 'Sem Digimon';
+    const dc = d0 ? computeDigimonCalc(d0, t) : null;
+    const digiName = dc?.activeForm?.name || 'Sem Digimon';
     const conds = [...(t.conditions || []), ...(d0?.conditions || [])];
-    return { hpMax, pvinMax, digiName, digiHp: d0?.hpCurrent ?? 0, conds };
+    return { hpMax: tc.hpMax, pvinMax: tc.pvinMax, digiName, digiHp: d0?.hpCurrent ?? 0, digiHpMax: dc?.hpMax ?? 0, conds };
   };
 
   return (
@@ -6606,7 +6768,7 @@ function CampaignDashboard({
                     </div>
                     <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
                       <span className="text-[10px] uppercase text-emerald-400 block">PV Digimon</span>
-                      <span className="text-xs font-black text-emerald-300">{sum.digiHp}</span>
+                      <span className="text-xs font-black text-emerald-300">{sum.digiHp} / {sum.digiHpMax}</span>
                     </div>
                   </div>
 
