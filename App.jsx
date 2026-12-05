@@ -1056,6 +1056,69 @@ const formatMod = (n) => {
   return v >= 0 ? `+${v}` : `${v}`;
 };
 
+const addOrStackInventoryItem = (items, incoming) => {
+  const list = Array.isArray(items) ? items : [];
+  const targetName = normalizeText(incoming?.name);
+  const addQty = Math.max(1, Math.floor(Number(incoming?.qty) || 1));
+  if (!targetName) return list;
+
+  let mergedItem = null;
+  const result = [];
+  for (const it of list) {
+    if (normalizeText(it?.name) === targetName) {
+      if (!mergedItem) {
+        mergedItem = {
+          ...it,
+          qty: Math.max(1, Number(it.qty) || 1) + addQty,
+          space: it.space !== undefined ? Number(it.space) : (Number(incoming.space) || 0),
+          category: it.category || incoming.category || 'Consumível',
+          desc: it.desc || incoming.desc || ''
+        };
+        result.push(mergedItem);
+      } else {
+        mergedItem.qty += Math.max(1, Number(it.qty) || 1);
+      }
+    } else {
+      result.push(it);
+    }
+  }
+
+  if (!mergedItem) {
+    result.push({
+      id: `it-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      name: String(incoming.name || '').trim(),
+      qty: addQty,
+      space: Math.max(0, Number(incoming.space) || 0),
+      category: incoming.category || 'Consumível',
+      desc: incoming.desc || ''
+    });
+  }
+  return result;
+};
+
+const mergeDuplicateInventoryItems = (items) => {
+  const list = Array.isArray(items) ? items : [];
+  const byName = new Map();
+  const result = [];
+  for (const it of list) {
+    const key = normalizeText(it?.name);
+    if (!key) {
+      result.push(it);
+      continue;
+    }
+    const existing = byName.get(key);
+    if (existing) {
+      existing.qty = (Number(existing.qty) || 1) + (Number(it.qty) || 1);
+      if (!existing.desc && it.desc) existing.desc = it.desc;
+    } else {
+      const copy = { ...it, qty: Math.max(1, Number(it.qty) || 1) };
+      byName.set(key, copy);
+      result.push(copy);
+    }
+  }
+  return result;
+};
+
 const matchCanonicalElement = (raw) => {
   const n = normalizeText(raw);
   if (!n) return '';
@@ -1598,8 +1661,10 @@ export default function App() {
 
   // Inputs de formulários
   const [newItem, setNewItem] = useState({ name: '', qty: 1, space: 1, category: 'Consumível', desc: '' });
+  const [catalogQtyMap, setCatalogQtyMap] = useState({});
   const [bitsDelta, setBitsDelta] = useState('');
-  const [newSession, setNewSession] = useState({ date: new Date().toISOString().slice(0, 10), title: '', xp: 0, bits: 0 });
+  const [newSession, setNewSession] = useState({ date: new Date().toISOString().slice(0, 10), title: '', xp: '', bits: '' });
+  const [autoApplySession, setAutoApplySession] = useState(true);
   const [tamerPhotoUrlInput, setTamerPhotoUrlInput] = useState('');
   const [showTamerUrlBox, setShowTamerUrlBox] = useState(false);
 
@@ -3299,7 +3364,7 @@ export default function App() {
   // ============================================================================
   // APLICAÇÃO DE SELEÇÃO DO CATÁLOGO AO VIVO
   // ============================================================================
-  const handleSelectFromCatalog = (item, extraAction = null) => {
+  const handleSelectFromCatalog = (item, extraAction = null, qtyOverride = 1) => {
     const type = catalogPicker?.type;
     if (!type) return;
 
@@ -3365,30 +3430,41 @@ export default function App() {
       });
       showToast(`Passiva "${item.name}" adicionada!`, 'success');
     } else if (type === 'itens') {
+      const qty = Math.max(1, Math.floor(Number(qtyOverride) || 1));
+      const unitPrice = Number(item.price) || 0;
+      const totalPrice = unitPrice * qty;
+      const incomingItem = {
+        name: item.name,
+        qty,
+        space: Number(item.space) || 0,
+        category: item.category || 'Consumível',
+        desc: item.desc || ''
+      };
       if (extraAction === 'buy') {
-        const price = Number(item.price) || 0;
-        if (currentSheet.inventory.bits < price) {
-          showToast(`Bits insuficientes! Precisa de ${price} B$.`, 'error');
+        if ((Number(currentSheet.inventory.bits) || 0) < totalPrice) {
+          showToast(`Bits insuficientes! Precisa de ${totalPrice.toLocaleString('pt-BR')} B$ (${qty}x ${unitPrice} B$).`, 'error');
           return;
         }
         updateSheet((s) => ({
           ...s,
           inventory: {
             ...s.inventory,
-            bits: s.inventory.bits - price,
-            items: [...s.inventory.items, { id: 'it-' + Date.now(), name: item.name, qty: 1, space: item.space, category: item.category, desc: item.desc }]
+            bits: Math.max(0, (Number(s.inventory.bits) || 0) - totalPrice),
+            items: addOrStackInventoryItem(s.inventory.items, incomingItem)
           }
         }));
-        showToast(`Comprou ${item.name} por ${price} B$!`, 'success');
+        setCatalogQtyMap((prev) => ({ ...prev, [item.id]: 1 }));
+        showToast(`Comprou ${qty}x ${item.name} por ${totalPrice.toLocaleString('pt-BR')} B$!`, 'success');
       } else {
         updateSheet((s) => ({
           ...s,
           inventory: {
             ...s.inventory,
-            items: [...s.inventory.items, { id: 'it-' + Date.now(), name: item.name, qty: 1, space: item.space, category: item.category, desc: item.desc }]
+            items: addOrStackInventoryItem(s.inventory.items, incomingItem)
           }
         }));
-        showToast(`${item.name} adicionado à mochila!`, 'success');
+        setCatalogQtyMap((prev) => ({ ...prev, [item.id]: 1 }));
+        showToast(`${qty}x ${item.name} adicionado à mochila!`, 'success');
       }
       return;
     }
@@ -4787,43 +4863,171 @@ export default function App() {
                       Espaço: {inventoryStats.usedSpace} / 10
                     </span>
                   </div>
-                  <button
-                    onClick={() => setCatalogPicker({ type: 'itens', search: '' })}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <ShoppingBag className="w-4 h-4" /> Loja / Catálogo Ao Vivo ({catalogs.itens.items.length})
-                  </button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {(() => {
+                      const items = currentSheet.inventory.items || [];
+                      const uniqueCount = new Set(items.map((x) => normalizeText(x.name))).size;
+                      if (items.length <= uniqueCount) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSheet((s) => ({
+                              ...s,
+                              inventory: { ...s.inventory, items: mergeDuplicateInventoryItems(s.inventory.items) }
+                            }));
+                            showToast('Itens repetidos agrupados em uma única linha!', 'success');
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-300 text-xs font-bold"
+                        >
+                          Agrupar Repetidos
+                        </button>
+                      );
+                    })()}
+                    <button
+                      onClick={() => setCatalogPicker({ type: 'itens', search: '' })}
+                      className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <ShoppingBag className="w-4 h-4" /> Loja / Catálogo Ao Vivo ({catalogs.itens.items.length})
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
-                  {(currentSheet.inventory.items || []).map((it) => (
-                    <div key={it.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-white">{it.name}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">{it.category}</span>
-                          <span className="text-[10px] text-slate-400">Qtd: {it.qty} • Espaço: {it.space * it.qty}</span>
+                  {(currentSheet.inventory.items || []).length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-4">Sua mochila está vazia. Use a Loja ou adicione um item abaixo.</p>
+                  ) : (currentSheet.inventory.items || []).map((it) => {
+                    const qty = Math.max(1, Number(it.qty) || 1);
+                    const unitSpace = Math.max(0, Number(it.space) || 0);
+                    return (
+                      <div key={it.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 text-xs font-black">
+                              {qty}x
+                            </span>
+                            <span className="text-xs font-bold text-white">{it.name}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">{it.category}</span>
+                            <span className="text-[10px] text-slate-400">
+                              Espaço: <strong className="text-slate-200">{unitSpace * qty}</strong>
+                              {qty > 1 && unitSpace > 0 ? ` (${unitSpace}/un)` : ''}
+                            </span>
+                          </div>
+                          {it.desc && <p className="text-[11px] text-slate-400 mt-1">{it.desc}</p>}
                         </div>
-                        {it.desc && <p className="text-[11px] text-slate-400 mt-0.5">{it.desc}</p>}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="inline-flex items-center bg-slate-900 border border-slate-700 rounded-lg overflow-hidden">
+                            <button
+                              type="button"
+                              title="Diminuir quantidade (-1)"
+                              onClick={() => updateSheet((s) => ({
+                                ...s,
+                                inventory: {
+                                  ...s.inventory,
+                                  items: s.inventory.items
+                                    .map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x))
+                                    .filter((x) => (Number(x.qty) || 0) > 0)
+                                }
+                              }))}
+                              className="px-2 py-1 hover:bg-rose-950/80 text-rose-300 text-xs font-black"
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              value={qty}
+                              onChange={(e) => {
+                                const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                                updateSheet((s) => ({
+                                  ...s,
+                                  inventory: {
+                                    ...s.inventory,
+                                    items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: val } : x))
+                                  }
+                                }));
+                              }}
+                              className="w-10 bg-transparent text-center text-xs font-black text-white outline-none"
+                            />
+                            <button
+                              type="button"
+                              title="Aumentar quantidade (+1)"
+                              onClick={() => updateSheet((s) => ({
+                                ...s,
+                                inventory: {
+                                  ...s.inventory,
+                                  items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) + 1 } : x))
+                                }
+                              }))}
+                              className="px-2 py-1 hover:bg-emerald-950/80 text-emerald-300 text-xs font-black"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => updateSheet((s) => ({
+                              ...s,
+                              inventory: {
+                                ...s.inventory,
+                                items: s.inventory.items
+                                  .map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x))
+                                  .filter((x) => (Number(x.qty) || 0) > 0)
+                              }
+                            }))}
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                          >
+                            Usar (-1)
+                          </button>
+                          <button
+                            type="button"
+                            title="Remover todos deste item"
+                            onClick={() => updateSheet((s) => ({
+                              ...s,
+                              inventory: { ...s.inventory, items: s.inventory.items.filter((x) => x.id !== it.id) }
+                            }))}
+                            className="p-1 text-slate-500 hover:text-rose-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <button onClick={() => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, items: s.inventory.items.map((x) => x.id === it.id ? { ...x, qty: x.qty - 1 } : x).filter((x) => x.qty > 0) } }))} className="px-2 py-1 rounded-lg bg-slate-800 text-xs">Usar (-1)</button>
-                        <button onClick={() => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, items: s.inventory.items.filter((x) => x.id !== it.id) } }))} className="p-1 text-slate-500 hover:text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-800">
-                  <input type="text" placeholder="Item customizado" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} className="sm:col-span-4 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
-                  <input type="number" min={1} value={newItem.qty} onChange={(e) => setNewItem({ ...newItem, qty: Math.max(1, Number(e.target.value) || 1) })} className="sm:col-span-1 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-center outline-none" title="Qtd" />
-                  <input type="number" min={0} value={newItem.space} onChange={(e) => setNewItem({ ...newItem, space: Math.max(0, Number(e.target.value) || 0) })} className="sm:col-span-1 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-center outline-none" title="Espaço" />
-                  <input type="text" placeholder="Descrição" value={newItem.desc} onChange={(e) => setNewItem({ ...newItem, desc: e.target.value })} className="sm:col-span-4 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
-                  <button onClick={() => {
-                    if (!newItem.name.trim()) return;
-                    updateSheet((s) => ({ ...s, inventory: { ...s.inventory, items: [...s.inventory.items, { id: 'it-' + Date.now(), ...newItem }] } }));
-                    setNewItem({ name: '', qty: 1, space: 1, category: 'Consumível', desc: '' });
-                  }} className="sm:col-span-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold py-1.5">Adicionar</button>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-3 border-t border-slate-800 items-end">
+                  <div className="sm:col-span-4">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Item Customizado</label>
+                    <input type="text" placeholder="Ex.: Kit Médico" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs outline-none" />
+                  </div>
+                  <div className="sm:col-span-1">
+                    <label className="text-[10px] uppercase font-bold text-cyan-400 block mb-1">Qtd</label>
+                    <input type="number" min={1} value={newItem.qty} onChange={(e) => setNewItem({ ...newItem, qty: Math.max(1, Number(e.target.value) || 1) })} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-center font-bold outline-none" />
+                  </div>
+                  <div className="sm:col-span-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Espaço</label>
+                    <input type="number" min={0} value={newItem.space} onChange={(e) => setNewItem({ ...newItem, space: Math.max(0, Number(e.target.value) || 0) })} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-center outline-none" />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Descrição</label>
+                    <input type="text" placeholder="Efeito ou observação..." value={newItem.desc} onChange={(e) => setNewItem({ ...newItem, desc: e.target.value })} className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newItem.name.trim()) return;
+                      updateSheet((s) => ({
+                        ...s,
+                        inventory: { ...s.inventory, items: addOrStackInventoryItem(s.inventory.items, newItem) }
+                      }));
+                      showToast(`${newItem.qty}x ${newItem.name.trim()} adicionado à mochila!`, 'success');
+                      setNewItem({ name: '', qty: 1, space: 1, category: 'Consumível', desc: '' });
+                    }}
+                    className="sm:col-span-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold py-2"
+                  >
+                    Adicionar
+                  </button>
                 </div>
               </section>
             </div>
@@ -4852,42 +5056,152 @@ export default function App() {
               </section>
 
               <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
-                <h2 className="text-sm font-bold uppercase text-orange-400">Diário de Sessões</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                  <input type="date" value={newSession.date} onChange={(e) => setNewSession({ ...newSession, date: e.target.value })} className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none" />
-                  <input type="text" placeholder="Resumo da Sessão" value={newSession.title} onChange={(e) => setNewSession({ ...newSession, title: e.target.value })} className="sm:col-span-4 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
-                  <input type="number" placeholder="XP" value={newSession.xp} onChange={(e) => setNewSession({ ...newSession, xp: Number(e.target.value) || 0 })} className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none" />
-                  <input type="number" placeholder="Bits" value={newSession.bits} onChange={(e) => setNewSession({ ...newSession, bits: Number(e.target.value) || 0 })} className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none" />
-                  <button onClick={() => {
-                    if (!newSession.title.trim()) return;
-                    updateSheet((s) => ({ ...s, sessions: [{ id: 'ses-' + Date.now(), ...newSession, applied: false }, ...(s.sessions || [])] }));
-                    setNewSession({ date: new Date().toISOString().slice(0, 10), title: '', xp: 0, bits: 0 });
-                  }} className="sm:col-span-2 bg-orange-600 text-white rounded-xl text-xs font-bold py-1.5">Registrar</button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold uppercase text-orange-400">Diário de Sessões</h2>
+                  <div className="flex items-center gap-2 text-[11px] flex-wrap">
+                    <span className="px-2 py-0.5 rounded-lg bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 font-bold">
+                      XP Atual: {(Number(tamer.xp) || 0).toLocaleString('pt-BR')} XP
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-950/60 border border-amber-500/30 text-amber-300 font-bold">
+                      Bits Atuais: {(Number(currentSheet.inventory.bits) || 0).toLocaleString('pt-BR')} B$
+                    </span>
+                  </div>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Data</label>
+                    <input
+                      type="date"
+                      value={newSession.date}
+                      onChange={(e) => setNewSession({ ...newSession, date: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-2 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Resumo da Sessão</label>
+                    <input
+                      type="text"
+                      placeholder="Ex.: Sessão 02 — Emboscada na Praia"
+                      value={newSession.title}
+                      onChange={(e) => setNewSession({ ...newSession, title: e.target.value })}
+                      className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] uppercase font-bold text-cyan-400 block mb-1">XP Ganho</label>
+                    <input
+                      type="number"
+                      min={0}
+                      placeholder="Ex.: 300"
+                      value={newSession.xp}
+                      onChange={(e) => setNewSession({ ...newSession, xp: e.target.value })}
+                      className="w-full bg-slate-950 border border-cyan-500/40 focus:border-cyan-400 rounded-xl px-2.5 py-1.5 text-xs font-bold text-cyan-200 outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] uppercase font-bold text-amber-400 block mb-1">Bits (B$)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      placeholder="Ex.: 250"
+                      value={newSession.bits}
+                      onChange={(e) => setNewSession({ ...newSession, bits: e.target.value })}
+                      className="w-full bg-slate-950 border border-amber-500/40 focus:border-amber-400 rounded-xl px-2.5 py-1.5 text-xs font-bold text-amber-200 outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const xpVal = Math.max(0, Number(newSession.xp) || 0);
+                      const bitsVal = Math.max(0, Number(newSession.bits) || 0);
+                      const cleanTitle = newSession.title.trim() || (xpVal > 0 || bitsVal > 0 ? `Sessão ${(currentSheet.sessions?.length || 0) + 1}` : '');
+                      if (!cleanTitle) {
+                        showToast('Digite o resumo da sessão ou informe XP / Bits ganhos.', 'info');
+                        return;
+                      }
+                      const sesObj = {
+                        id: 'ses-' + Date.now(),
+                        date: newSession.date || new Date().toISOString().slice(0, 10),
+                        title: cleanTitle,
+                        xp: xpVal,
+                        bits: bitsVal,
+                        applied: Boolean(autoApplySession)
+                      };
+                      updateSheet((s) => ({
+                        ...s,
+                        tamer: autoApplySession
+                          ? { ...s.tamer, xp: (Number(s.tamer.xp) || 0) + xpVal }
+                          : s.tamer,
+                        inventory: autoApplySession
+                          ? { ...s.inventory, bits: (Number(s.inventory.bits) || 0) + bitsVal }
+                          : s.inventory,
+                        sessions: [sesObj, ...(s.sessions || [])]
+                      }));
+                      setNewSession({ date: new Date().toISOString().slice(0, 10), title: '', xp: '', bits: '' });
+                      showToast(
+                        autoApplySession
+                          ? `Sessão registrada! +${xpVal} XP e +${bitsVal} B$ aplicados à ficha.`
+                          : `Sessão registrada! Clique em "Aplicar" quando quiser somar XP e Bits.`,
+                        'success'
+                      );
+                    }}
+                    className="sm:col-span-2 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-xs font-bold py-2"
+                  >
+                    Registrar
+                  </button>
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoApplySession}
+                    onChange={(e) => setAutoApplySession(e.target.checked)}
+                    className="accent-orange-400"
+                  />
+                  Somar XP e Bits na ficha automaticamente ao clicar em Registrar
+                </label>
+
                 <div className="space-y-2">
-                  {(currentSheet.sessions || []).map((ses) => (
+                  {(currentSheet.sessions || []).length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-4">Nenhuma sessão registrada ainda.</p>
+                  ) : (currentSheet.sessions || []).map((ses) => (
                     <div key={ses.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="text-[11px] text-slate-400 mr-2">{ses.date}</span>
                         <span className="text-xs font-bold text-white">{ses.title}</span>
-                        <div className="text-[11px] text-cyan-300">+{ses.xp} XP • +{ses.bits} B$</div>
+                        <div className="flex items-center gap-2 mt-1 text-[11px]">
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">+{Number(ses.xp) || 0} XP</span>
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">+{Number(ses.bits) || 0} B$</span>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         {ses.applied ? (
                           <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Aplicado</span>
                         ) : (
-                          <button onClick={() => {
-                            updateSheet((s) => ({
-                              ...s,
-                              tamer: { ...s.tamer, xp: s.tamer.xp + (Number(ses.xp) || 0) },
-                              inventory: { ...s.inventory, bits: s.inventory.bits + (Number(ses.bits) || 0) },
-                              sessions: s.sessions.map((x) => x.id === ses.id ? { ...x, applied: true } : x)
-                            }));
-                            showToast('XP e Bits aplicados!', 'success');
-                          }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Aplicar</button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateSheet((s) => ({
+                                ...s,
+                                tamer: { ...s.tamer, xp: (Number(s.tamer.xp) || 0) + (Number(ses.xp) || 0) },
+                                inventory: { ...s.inventory, bits: (Number(s.inventory.bits) || 0) + (Number(ses.bits) || 0) },
+                                sessions: s.sessions.map((x) => (x.id === ses.id ? { ...x, applied: true } : x))
+                              }));
+                              showToast(`+${Number(ses.xp) || 0} XP e +${Number(ses.bits) || 0} B$ aplicados!`, 'success');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                          >
+                            Aplicar
+                          </button>
                         )}
-                        <button onClick={() => updateSheet((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== ses.id) }))} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                        <button
+                          type="button"
+                          onClick={() => updateSheet((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== ses.id) }))}
+                          className="text-slate-500 hover:text-rose-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -5067,10 +5381,17 @@ export default function App() {
       {catalogPicker && (
         <div className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-2xl w-full p-5 space-y-3 shadow-2xl max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-cyan-300 uppercase">
-                Catálogo: {catalogPicker.type} ({catalogs[catalogPicker.type]?.items.length || 0})
-              </h2>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base font-bold text-cyan-300 uppercase">
+                  Catálogo: {catalogPicker.type} ({catalogs[catalogPicker.type]?.items.length || 0})
+                </h2>
+                {catalogPicker.type === 'itens' && (
+                  <span className="text-xs font-black px-2.5 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300">
+                    Saldo: {(Number(currentSheet.inventory.bits) || 0).toLocaleString('pt-BR')} B$
+                  </span>
+                )}
+              </div>
               <button onClick={() => setCatalogPicker(null)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
             </div>
             <div className="relative">
@@ -5092,37 +5413,78 @@ export default function App() {
                   if (!q) return true;
                   return normalizeText(it.name).includes(q) || normalizeText(it.element).includes(q) || normalizeText(it.type).includes(q) || normalizeText(it.desc).includes(q);
                 })
-                .map((it) => (
-                  <div key={it.id} className="bg-slate-950/80 border border-slate-800 hover:border-cyan-500/40 rounded-xl p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-bold text-white">{it.name}</span>
-                        {it.type && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{it.type}</span>}
-                        {it.element && <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300">{it.element}</span>}
-                        {it.price !== undefined && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">{it.price} B$ • Esp {it.space}</span>}
-                        {it.rawCost && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{it.rawCost}</span>}
-                        {it.pvt && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">+{it.pvt} PVT</span>}
+                .map((it) => {
+                  const shopQty = Math.max(1, Number(catalogQtyMap[it.id]) || 1);
+                  const ownedQty = catalogPicker.type === 'itens'
+                    ? (currentSheet.inventory.items || [])
+                        .filter((x) => normalizeText(x.name) === normalizeText(it.name))
+                        .reduce((acc, x) => acc + (Number(x.qty) || 1), 0)
+                    : 0;
+                  const totalCost = (Number(it.price) || 0) * shopQty;
+                  return (
+                    <div key={it.id} className="bg-slate-950/80 border border-slate-800 hover:border-cyan-500/40 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-white">{it.name}</span>
+                          {it.type && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{it.type}</span>}
+                          {it.element && <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300">{it.element}</span>}
+                          {it.price !== undefined && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">{it.price} B$/un • Esp {it.space}</span>}
+                          {ownedQty > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/30 text-cyan-200 font-bold">Na mochila: {ownedQty}x</span>}
+                          {it.rawCost && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{it.rawCost}</span>}
+                          {it.pvt && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">+{it.pvt} PVT</span>}
+                        </div>
+                        {it.desc && <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{it.desc}</p>}
                       </div>
-                      {it.desc && <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{it.desc}</p>}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {catalogPicker.type === 'itens' ? (
-                        <>
-                          <button onClick={() => handleSelectFromCatalog(it, 'buy')} className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold">
-                            Comprar
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        {catalogPicker.type === 'itens' ? (
+                          <>
+                            <div className="inline-flex items-center bg-slate-900 border border-slate-700 rounded-lg overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => setCatalogQtyMap((p) => ({ ...p, [it.id]: Math.max(1, (Number(p[it.id]) || 1) - 1) }))}
+                                className="px-2 py-1 text-xs font-black text-slate-300 hover:bg-slate-800"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min={1}
+                                value={shopQty}
+                                onChange={(e) => setCatalogQtyMap((p) => ({ ...p, [it.id]: Math.max(1, Math.floor(Number(e.target.value) || 1)) }))}
+                                className="w-9 bg-transparent text-center text-xs font-black text-white outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setCatalogQtyMap((p) => ({ ...p, [it.id]: (Number(p[it.id]) || 1) + 1 }))}
+                                className="px-2 py-1 text-xs font-black text-slate-300 hover:bg-slate-800"
+                              >
+                                +
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectFromCatalog(it, 'buy', shopQty)}
+                              className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold"
+                            >
+                              Comprar{shopQty > 1 ? ` (${totalCost.toLocaleString('pt-BR')} B$)` : ''}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectFromCatalog(it, 'free', shopQty)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold"
+                            >
+                              Grátis
+                            </button>
+                          </>
+                        ) : (
+                          <button type="button" onClick={() => handleSelectFromCatalog(it)} className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
+                            Selecionar
                           </button>
-                          <button onClick={() => handleSelectFromCatalog(it, 'free')} className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">
-                            Grátis
-                          </button>
-                        </>
-                      ) : (
-                        <button onClick={() => handleSelectFromCatalog(it)} className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
-                          Selecionar
-                        </button>
-                      )}
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
             </div>
           </div>
         </div>
