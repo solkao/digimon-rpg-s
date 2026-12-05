@@ -1256,7 +1256,8 @@ const computeTamerCalc = (tamer) => {
     maxSkills: 3 + int,
     maxPowers: getMaxPowers(lvl),
     totalAttrPoints: cor + int + cora,
-    expectedAttrPoints: 6 + getExtraAttrPoints(lvl)
+    expectedAttrPoints: 6 + getExtraAttrPoints(lvl),
+    remainingAttrPoints: (6 + getExtraAttrPoints(lvl)) - (cor + int + cora)
   };
 };
 
@@ -1356,7 +1357,10 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     atkBonus: eff.forca + prof,
     agiBonus: eff.agilidade + prof,
     skillBonus: eff.espirito + prof,
-    maxSkills: 2 + int
+    maxSkills: 2 + int,
+    totalAttrPoints: baseFor + baseEsp + baseAgi + baseRes,
+    expectedAttrPoints: 8 + getExtraAttrPoints(lvl),
+    remainingAttrPoints: (8 + getExtraAttrPoints(lvl)) - (baseFor + baseEsp + baseAgi + baseRes)
   };
 };
 
@@ -4293,12 +4297,26 @@ export default function App() {
               {/* Atributos + PV / PVin */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <section className="lg:col-span-5 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
                       <Activity className="w-4 h-4" /> Atributos
                     </h2>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                    <span
+                      title="5 pontos iniciais + 1 do Arquétipo (6 pts no Nv 1) + 1 ponto nos níveis 4, 8, 12, 16 e 19"
+                      className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                        tamerStats.remainingAttrPoints < 0
+                          ? 'bg-rose-950/70 border-rose-500/50 text-rose-300'
+                          : tamerStats.remainingAttrPoints > 0
+                            ? 'bg-amber-950/70 border-amber-500/50 text-amber-300'
+                            : 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                      }`}
+                    >
                       {tamerStats.totalAttrPoints} / {tamerStats.expectedAttrPoints} pts
+                      {tamerStats.remainingAttrPoints > 0
+                        ? ` (+${tamerStats.remainingAttrPoints} livre${tamerStats.remainingAttrPoints > 1 ? 's' : ''})`
+                        : tamerStats.remainingAttrPoints < 0
+                          ? ` (${Math.abs(tamerStats.remainingAttrPoints)} acima)`
+                          : ' ✓'}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -4916,7 +4934,31 @@ export default function App() {
               {/* Atributos + Perícias do Digimon */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <section className="lg:col-span-5 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
-                  <h2 className="text-sm font-bold uppercase text-cyan-400">Atributos (Base → Efetivo)</h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
+                      <Activity className="w-4 h-4" /> Atributos (Base → Efetivo)
+                    </h2>
+                    <span
+                      title="8 pontos iniciais na base Novato (máx. 4 por atributo no Nv 1) + 1 ponto nos níveis 4, 8, 12, 16 e 19"
+                      className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                        digiStats.remainingAttrPoints < 0
+                          ? 'bg-rose-950/70 border-rose-500/50 text-rose-300'
+                          : digiStats.remainingAttrPoints > 0
+                            ? 'bg-amber-950/70 border-amber-500/50 text-amber-300'
+                            : 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                      }`}
+                    >
+                      {digiStats.totalAttrPoints} / {digiStats.expectedAttrPoints} pts
+                      {digiStats.remainingAttrPoints > 0
+                        ? ` (+${digiStats.remainingAttrPoints} livre${digiStats.remainingAttrPoints > 1 ? 's' : ''})`
+                        : digiStats.remainingAttrPoints < 0
+                          ? ` (${Math.abs(digiStats.remainingAttrPoints)} acima)`
+                          : ' ✓'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Base Novato: <strong className="text-slate-300">8 pts</strong> iniciais (máx. 4/atrib no Nv 1) e <strong className="text-cyan-300">+1 pt</strong> nos níveis 4, 8, 12, 16 e 19.
+                  </p>
                   <div className="grid grid-cols-2 gap-2.5">
                     {[
                       { key: 'forca', label: 'Força' },
