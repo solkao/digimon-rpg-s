@@ -1428,6 +1428,43 @@ const compressMapImageFile = (file) =>
     reader.readAsDataURL(file);
   });
 
+// Compressão leve (< 240KB) para banners de mesa sincronizarem rápido no Firestore
+const compressBannerImageFile = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const renderAt = (maxW, q) => {
+          const scale = Math.min(1, maxW / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/jpeg', q);
+        };
+        const presets = [
+          [1200, 0.78],
+          [960, 0.72],
+          [800, 0.64],
+          [640, 0.56],
+          [520, 0.48]
+        ];
+        let dataUrl = '';
+        for (const [dim, q] of presets) {
+          dataUrl = renderAt(dim, q);
+          if (dataUrl.length <= 240000) break;
+        }
+        resolve(dataUrl);
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
 const DEFAULT_SCENE_ID = 'scene-default';
 
 const createDefaultScene = (overrides = {}) => ({
@@ -2649,7 +2686,7 @@ export default function App() {
   // ============================================================================
   // AÇÕES DAS MESAS / AVENTURAS (MESTRE & JOGADORES)
   // ============================================================================
-  const handleCreateCampaign = useCallback(async (name, description = '') => {
+  const handleCreateCampaign = useCallback(async (name, description = '', bannerImage = '') => {
     if (!user || !db) {
       showToast('Faça login na sua conta para criar uma Mesa.', 'error');
       return false;
@@ -2662,11 +2699,13 @@ export default function App() {
     try {
       const inviteCode = generateInviteCode();
       const now = Date.now();
+      const cleanBanner = isValidImageUrl(bannerImage) ? String(bannerImage).trim() : '';
       const campaignObj = {
         id: inviteCode,
         inviteCode,
         name: cleanName,
         description: String(description || '').trim(),
+        bannerImage: cleanBanner,
         gmId: user.uid,
         gmName: user.displayName || user.email?.split('@')[0] || 'Mestre',
         memberIds: [user.uid],
@@ -2685,6 +2724,32 @@ export default function App() {
       return false;
     }
   }, [user, showToast]);
+
+  const handleUpdateCampaignBanner = useCallback(async (campaignId, bannerImage = '') => {
+    if (!user || !db || !campaignId) return false;
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (!camp || camp.gmId !== user.uid) {
+      showToast('Apenas o Mestre pode alterar o banner da mesa.', 'error');
+      return false;
+    }
+    const cleanBanner = bannerImage ? (isValidImageUrl(bannerImage) ? String(bannerImage).trim() : '') : '';
+    if (bannerImage && !cleanBanner) {
+      showToast('Informe uma imagem válida (upload ou link http/https).', 'error');
+      return false;
+    }
+    try {
+      await updateDoc(doc(db, 'artifacts', appId, 'campaigns', campaignId), {
+        bannerImage: cleanBanner,
+        updatedAt: Date.now()
+      });
+      showToast(cleanBanner ? 'Banner da mesa atualizado!' : 'Banner da mesa removido.', 'success');
+      return true;
+    } catch (err) {
+      console.error('Erro ao atualizar banner da mesa:', err);
+      showToast('Não foi possível atualizar o banner. Tente uma imagem menor.', 'error');
+      return false;
+    }
+  }, [user, campaigns, showToast]);
 
   const handleJoinCampaign = useCallback(async (rawCode) => {
     if (!user || !db) {
@@ -3923,12 +3988,25 @@ export default function App() {
         <main className={isVttMode ? 'flex-1 min-w-0 h-full relative flex flex-col overflow-hidden' : 'flex-1 min-w-0 space-y-4'}>
           {/* BARRA DE CONTEXTO DA MESA ATIVA (fora do modo VTT) */}
           {activeCampaign && !isVttMode && (
-            <div className={`rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
-              isReadOnly
-                ? 'bg-amber-950/40 border-amber-500/50'
-                : 'bg-purple-950/35 border-purple-500/40'
-            }`}>
-              <div className="flex items-center gap-2.5 flex-wrap text-xs">
+            <div
+              className={`relative overflow-hidden rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
+                isReadOnly
+                  ? 'bg-amber-950/40 border-amber-500/50'
+                  : 'bg-purple-950/35 border-purple-500/40'
+              }`}
+            >
+              {isValidImageUrl(activeCampaign.bannerImage) && (
+                <>
+                  <img
+                    src={activeCampaign.bannerImage}
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center opacity-35"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070b14]/92 via-[#070b14]/75 to-[#070b14]/88" />
+                </>
+              )}
+              <div className="relative z-10 flex items-center gap-2.5 flex-wrap text-xs">
                 <span className={`px-2 py-0.5 rounded-lg font-extrabold flex items-center gap-1 ${
                   isGM ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-purple-500/20 text-purple-200 border border-purple-500/40'
                 }`}>
@@ -3941,7 +4019,7 @@ export default function App() {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative z-10 flex items-center gap-2 flex-wrap">
                 {campaignView !== 'dashboard' && (
                   <button
                     onClick={() => setCampaignView('dashboard')}
@@ -4037,6 +4115,8 @@ export default function App() {
               onCreateBlank={() => handleCreateCampaignSheet(null)}
               onImportPersonal={(sh) => handleCreateCampaignSheet(sh)}
               onDeleteSheet={handleDeleteCampaignSheet}
+              onUpdateBanner={(bannerImg) => handleUpdateCampaignBanner(activeCampaign.id, bannerImg)}
+              showToast={showToast}
             />
           )}
 
@@ -5927,6 +6007,7 @@ export default function App() {
           }}
           onCopyCode={handleCopyInviteCode}
           onLeaveOrDelete={handleLeaveOrDeleteCampaign}
+          showToast={showToast}
         />
       )}
 
@@ -7060,15 +7141,37 @@ function AuthScreen({ isModal = false, onContinueLocal, onAuthSuccess }) {
 // ============================================================================
 function CampaignsModal({
   user, campaigns, activeCampaignId, onClose, onOpenLogin,
-  onCreateCampaign, onJoinCampaign, onOpenCampaign, onCopyCode, onLeaveOrDelete
+  onCreateCampaign, onJoinCampaign, onOpenCampaign, onCopyCode, onLeaveOrDelete, showToast
 }) {
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newBanner, setNewBanner] = useState('');
+  const [bannerUrlInput, setBannerUrlInput] = useState('');
+  const [showBannerUrlBox, setShowBannerUrlBox] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const bannerFileRef = useRef(null);
 
   const gmCampaigns = campaigns.filter((c) => user && c.gmId === user.uid);
   const playerCampaigns = campaigns.filter((c) => user && c.gmId !== user.uid);
+
+  const handleBannerFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingBanner(true);
+    try {
+      const dataUrl = await compressBannerImageFile(file);
+      setNewBanner(dataUrl);
+      setBannerUrlInput('');
+      setShowBannerUrlBox(false);
+    } catch {
+      showToast?.('Não foi possível processar esta imagem de banner.', 'error');
+    } finally {
+      setUploadingBanner(false);
+      e.target.value = '';
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -7107,8 +7210,14 @@ function CampaignsModal({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setBusy(true);
-                  const ok = await onCreateCampaign(newName, newDesc);
-                  if (ok) { setNewName(''); setNewDesc(''); }
+                  const ok = await onCreateCampaign(newName, newDesc, newBanner);
+                  if (ok) {
+                    setNewName('');
+                    setNewDesc('');
+                    setNewBanner('');
+                    setBannerUrlInput('');
+                    setShowBannerUrlBox(false);
+                  }
                   setBusy(false);
                 }}
                 className="bg-slate-950/90 border border-amber-500/30 rounded-xl p-3.5 space-y-2.5"
@@ -7131,9 +7240,96 @@ function CampaignsModal({
                   onChange={(e) => setNewDesc(e.target.value)}
                   className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs outline-none"
                 />
+
+                {/* Banner opcional da Mesa */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={uploadingBanner}
+                      onClick={() => bannerFileRef.current?.click()}
+                      className="flex-1 py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/35 text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{uploadingBanner ? 'Processando...' : newBanner ? 'Trocar Banner' : 'Enviar Banner'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowBannerUrlBox((p) => !p)}
+                      className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
+                        showBannerUrlBox
+                          ? 'bg-amber-600/30 border-amber-400 text-amber-200'
+                          : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                      }`}
+                      title="Colar link de imagem (URL)"
+                    >
+                      <LinkIcon className="w-3.5 h-3.5" /> URL
+                    </button>
+                    <input
+                      ref={bannerFileRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleBannerFileChange}
+                      className="hidden"
+                    />
+                  </div>
+
+                  {showBannerUrlBox && (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="url"
+                        placeholder="https://... (link direto da imagem)"
+                        value={bannerUrlInput}
+                        onChange={(e) => setBannerUrlInput(e.target.value)}
+                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = bannerUrlInput.trim();
+                          if (!isValidImageUrl(clean)) {
+                            showToast?.('Cole uma URL começando com http:// ou https://', 'error');
+                            return;
+                          }
+                          setNewBanner(clean);
+                          setShowBannerUrlBox(false);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold"
+                      >
+                        Usar
+                      </button>
+                    </div>
+                  )}
+
+                  {isValidImageUrl(newBanner) && (
+                    <div className="relative h-20 rounded-xl overflow-hidden border border-amber-400/50 bg-slate-950">
+                      <img
+                        src={newBanner}
+                        alt="Prévia do banner"
+                        className="w-full h-full object-cover object-center"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-r from-[#070b14]/90 via-[#070b14]/55 to-transparent" />
+                      <div className="absolute inset-0 p-2.5 flex flex-col justify-end">
+                        <span className="text-[9px] uppercase tracking-wider font-extrabold text-amber-300">Prévia do Banner</span>
+                        <span className="text-xs font-black text-white truncate drop-shadow">
+                          {newName.trim() || 'Nome da sua Aventura'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => { setNewBanner(''); setBannerUrlInput(''); }}
+                        title="Remover banner"
+                        className="absolute top-1.5 right-1.5 p-1 rounded-lg bg-black/70 hover:bg-rose-600 text-white transition"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="submit"
-                  disabled={busy}
+                  disabled={busy || uploadingBanner}
                   className="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold"
                 >
                   + Criar Aventura
@@ -7185,30 +7381,49 @@ function CampaignsModal({
                 <p className="text-xs text-slate-500 bg-slate-950/50 border border-slate-800 rounded-xl p-3">
                   Você ainda não criou nenhuma mesa.
                 </p>
-              ) : gmCampaigns.map((c) => (
-                <div key={c.id} className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
-                  c.id === activeCampaignId ? 'bg-amber-950/30 border-amber-400' : 'bg-slate-950/80 border-slate-800'
-                }`}>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-white flex items-center gap-2">
-                      <span className="truncate">{c.name}</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">{c.inviteCode}</span>
+              ) : gmCampaigns.map((c) => {
+                const hasBanner = isValidImageUrl(c.bannerImage);
+                return (
+                  <div
+                    key={c.id}
+                    className={`relative overflow-hidden rounded-xl border transition ${
+                      hasBanner ? 'p-3.5 min-h-[78px]' : 'p-3'
+                    } flex flex-wrap items-center justify-between gap-2 ${
+                      c.id === activeCampaignId ? 'bg-amber-950/30 border-amber-400 shadow-lg shadow-amber-950/40' : 'bg-slate-950/80 border-slate-800 hover:border-amber-500/50'
+                    }`}
+                  >
+                    {hasBanner && (
+                      <>
+                        <img
+                          src={c.bannerImage}
+                          alt=""
+                          aria-hidden="true"
+                          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+                        />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070b14]/92 via-[#070b14]/72 to-[#070b14]/65" />
+                      </>
+                    )}
+                    <div className="relative z-10 min-w-0 flex-1">
+                      <div className="text-sm font-black text-white flex items-center gap-2 flex-wrap drop-shadow">
+                        <span className="truncate">{c.name}</span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900/90 border border-cyan-500/30 text-cyan-300">{c.inviteCode}</span>
+                      </div>
+                      {c.description && <p className="text-[11px] text-slate-200/90 truncate drop-shadow mt-0.5">{c.description}</p>}
                     </div>
-                    {c.description && <p className="text-[11px] text-slate-400 truncate">{c.description}</p>}
+                    <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+                      <button onClick={() => onCopyCode(c.inviteCode)} className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-cyan-300 text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm">
+                        <Copy className="w-3 h-3" /> Código
+                      </button>
+                      <button onClick={() => onOpenCampaign(c.id)} className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow">
+                        Abrir Painel
+                      </button>
+                      <button onClick={() => onLeaveOrDelete(c)} className="p-1.5 text-rose-300 bg-slate-950/60 hover:bg-rose-950 rounded-lg backdrop-blur-sm" title="Excluir mesa">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <button onClick={() => onCopyCode(c.inviteCode)} className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-bold flex items-center gap-1">
-                      <Copy className="w-3 h-3" /> Código
-                    </button>
-                    <button onClick={() => onOpenCampaign(c.id)} className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">
-                      Abrir Painel
-                    </button>
-                    <button onClick={() => onLeaveOrDelete(c)} className="p-1.5 text-rose-400 hover:bg-rose-950 rounded-lg" title="Excluir mesa">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Lista: Mesas que eu Jogo */}
@@ -7220,24 +7435,44 @@ function CampaignsModal({
                 <p className="text-xs text-slate-500 bg-slate-950/50 border border-slate-800 rounded-xl p-3">
                   Você ainda não entrou em nenhuma mesa como jogador.
                 </p>
-              ) : playerCampaigns.map((c) => (
-                <div key={c.id} className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
-                  c.id === activeCampaignId ? 'bg-cyan-950/40 border-cyan-400' : 'bg-slate-950/80 border-slate-800'
-                }`}>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">{c.name}</div>
-                    <div className="text-[11px] text-slate-400">Mestre: {c.gmName}</div>
+              ) : playerCampaigns.map((c) => {
+                const hasBanner = isValidImageUrl(c.bannerImage);
+                return (
+                  <div
+                    key={c.id}
+                    className={`relative overflow-hidden rounded-xl border transition ${
+                      hasBanner ? 'p-3.5 min-h-[78px]' : 'p-3'
+                    } flex flex-wrap items-center justify-between gap-2 ${
+                      c.id === activeCampaignId ? 'bg-cyan-950/40 border-cyan-400 shadow-lg shadow-cyan-950/40' : 'bg-slate-950/80 border-slate-800 hover:border-cyan-500/50'
+                    }`}
+                  >
+                    {hasBanner && (
+                      <>
+                        <img
+                          src={c.bannerImage}
+                          alt=""
+                          aria-hidden="true"
+                          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+                        />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070b14]/92 via-[#070b14]/72 to-[#070b14]/65" />
+                      </>
+                    )}
+                    <div className="relative z-10 min-w-0 flex-1">
+                      <div className="text-sm font-black text-white truncate drop-shadow">{c.name}</div>
+                      <div className="text-[11px] text-slate-200/85 drop-shadow">Mestre: {c.gmName}</div>
+                      {c.description && <p className="text-[11px] text-slate-300/85 truncate drop-shadow mt-0.5">{c.description}</p>}
+                    </div>
+                    <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+                      <button onClick={() => onOpenCampaign(c.id)} className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow">
+                        Abrir Mesa
+                      </button>
+                      <button onClick={() => onLeaveOrDelete(c)} className="p-1.5 text-slate-200 bg-slate-950/60 hover:text-rose-400 rounded-lg backdrop-blur-sm" title="Sair da mesa">
+                        <LogOut className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <button onClick={() => onOpenCampaign(c.id)} className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
-                      Abrir Mesa
-                    </button>
-                    <button onClick={() => onLeaveOrDelete(c)} className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg" title="Sair da mesa">
-                      <LogOut className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -7251,9 +7486,32 @@ function CampaignsModal({
 // ============================================================================
 function CampaignDashboard({
   campaign, isGM, campaignSheets, personalSheets, tokenCount = 0, onOpenBoard,
-  onCopyCode, onOpenSheet, onCreateBlank, onImportPersonal, onDeleteSheet
+  onCopyCode, onOpenSheet, onCreateBlank, onImportPersonal, onDeleteSheet,
+  onUpdateBanner, showToast
 }) {
   const [selectedImportId, setSelectedImportId] = useState(personalSheets[0]?.id || '');
+  const [editingBanner, setEditingBanner] = useState(false);
+  const [bannerUrlDraft, setBannerUrlDraft] = useState('');
+  const [savingBanner, setSavingBanner] = useState(false);
+  const dashBannerFileRef = useRef(null);
+
+  const hasBanner = isValidImageUrl(campaign.bannerImage);
+
+  const handleDashboardBannerUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !onUpdateBanner) return;
+    setSavingBanner(true);
+    try {
+      const dataUrl = await compressBannerImageFile(file);
+      const ok = await onUpdateBanner(dataUrl);
+      if (ok) setEditingBanner(false);
+    } catch {
+      showToast?.('Erro ao processar a imagem do banner.', 'error');
+    } finally {
+      setSavingBanner(false);
+      e.target.value = '';
+    }
+  };
 
   const getQuickSheetSummary = (sh) => {
     const t = sh.tamer || {};
@@ -7267,23 +7525,49 @@ function CampaignDashboard({
 
   return (
     <div className="space-y-4">
-      {/* Cabeçalho da Aventura */}
-      <section className="bg-gradient-to-br from-slate-900 via-slate-900 to-purple-950/30 border border-purple-500/30 rounded-2xl p-5 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+      {/* Cabeçalho da Aventura (com Banner de Fundo opcional) */}
+      <section className={`relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900 to-purple-950/30 border border-purple-500/30 rounded-2xl p-5 space-y-3 ${hasBanner ? 'min-h-[190px] shadow-xl shadow-black/40' : ''}`}>
+        {hasBanner && (
+          <>
+            <img
+              src={campaign.bannerImage}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070b14]/92 via-[#070b14]/70 to-[#070b14]/82" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070b14]/90 via-transparent to-[#070b14]/35" />
+          </>
+        )}
+
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1.5 flex-1 min-w-[220px]">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className={`text-[11px] font-black px-2 py-0.5 rounded-lg ${
-                isGM ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+              <span className={`text-[11px] font-black px-2 py-0.5 rounded-lg backdrop-blur-sm ${
+                isGM ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50' : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50'
               }`}>
                 {isGM ? 'PAINEL DO MESTRE (SOMENTE LEITURA)' : 'ÁREA DO JOGADOR'}
               </span>
-              <span className="text-xs text-slate-400">Mestre: <strong className="text-slate-200">{campaign.gmName}</strong></span>
+              <span className="text-xs text-slate-300 drop-shadow">Mestre: <strong className="text-white">{campaign.gmName}</strong></span>
+              {isGM && onUpdateBanner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBanner((p) => !p);
+                    setBannerUrlDraft(campaign.bannerImage?.startsWith('http') ? campaign.bannerImage : '');
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-slate-950/80 hover:bg-slate-900 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm transition"
+                >
+                  <Camera className="w-3 h-3 text-amber-400" />
+                  <span>{hasBanner ? 'Alterar Banner' : 'Adicionar Banner'}</span>
+                </button>
+              )}
             </div>
-            <h2 className="text-xl font-black text-white mt-1.5">{campaign.name}</h2>
-            {campaign.description && <p className="text-xs text-slate-300 mt-1">{campaign.description}</p>}
+            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight drop-shadow-md">{campaign.name}</h2>
+            {campaign.description && <p className="text-xs sm:text-sm text-slate-200/95 max-w-2xl drop-shadow">{campaign.description}</p>}
           </div>
 
-          <div className="bg-slate-950/90 border border-cyan-500/30 rounded-xl p-3 text-center space-y-1">
+          <div className="bg-slate-950/85 backdrop-blur-md border border-cyan-500/35 rounded-xl p-3 text-center space-y-1 shadow-lg">
             <span className="text-[10px] uppercase tracking-wider text-slate-400 block">Código de Convite</span>
             <div className="text-lg font-mono font-black text-cyan-300 tracking-wider">{campaign.inviteCode}</div>
             <button
@@ -7294,9 +7578,86 @@ function CampaignDashboard({
             </button>
           </div>
         </div>
+
+        {/* Barra de Edição do Banner (Somente Mestre) */}
+        {isGM && editingBanner && (
+          <div className="relative z-10 bg-slate-950/90 backdrop-blur-md border border-amber-500/40 rounded-xl p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                <ImageIcon className="w-4 h-4" /> Banner de Fundo da Mesa
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingBanner(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={savingBanner}
+                onClick={() => dashBannerFileRef.current?.click()}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{savingBanner ? 'Salvando...' : 'Enviar do PC / Celular'}</span>
+              </button>
+              <input
+                ref={dashBannerFileRef}
+                type="file"
+                accept="image/*"
+                onChange={handleDashboardBannerUpload}
+                className="hidden"
+              />
+              <div className="flex items-center gap-1.5 flex-1 min-w-[210px]">
+                <input
+                  type="url"
+                  placeholder="Ou cole a URL da imagem (https://...)"
+                  value={bannerUrlDraft}
+                  onChange={(e) => setBannerUrlDraft(e.target.value)}
+                  className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={savingBanner}
+                  onClick={async () => {
+                    setSavingBanner(true);
+                    const ok = await onUpdateBanner(bannerUrlDraft.trim());
+                    if (ok) setEditingBanner(false);
+                    setSavingBanner(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-bold"
+                >
+                  Aplicar URL
+                </button>
+              </div>
+              {hasBanner && (
+                <button
+                  type="button"
+                  disabled={savingBanner}
+                  onClick={async () => {
+                    setSavingBanner(true);
+                    const ok = await onUpdateBanner('');
+                    if (ok) {
+                      setBannerUrlDraft('');
+                      setEditingBanner(false);
+                    }
+                    setSavingBanner(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Remover
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {onOpenBoard && (
-          <div className="pt-2 border-t border-purple-500/20 flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs text-slate-300 flex items-center gap-2">
+          <div className="relative z-10 pt-2.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-slate-200 flex items-center gap-2 drop-shadow">
               <MapIcon className="w-4 h-4 text-cyan-400 shrink-0" />
               <span>
                 <strong className="text-cyan-200">Tabuleiro / Grid Tático (1 qd = 1,5m)</strong> — Mapa ao vivo, tokens com PV/PVin e régua de distância.
