@@ -1143,6 +1143,29 @@ const splitDualElements = (rawElement, rawElement2 = '') => {
   return { element: e1, element2: e2 };
 };
 
+const TYPE_CHART = {
+  Vacina: { strong: ['Vírus'], weak: ['Data'], neutral: ['Vacina', 'Livre'] },
+  Vírus: { strong: ['Data'], weak: ['Vacina'], neutral: ['Vírus', 'Livre'] },
+  Data: { strong: ['Vacina'], weak: ['Vírus'], neutral: ['Data', 'Livre'] },
+  Livre: { strong: [], weak: [], neutral: ['Vacina', 'Vírus', 'Data', 'Livre'] }
+};
+
+const ELEMENT_DISPLAY_NAMES = {
+  Fogo: 'Fogo',
+  Água: 'Água',
+  Madeira: 'Madeira (Planta)',
+  Terra: 'Terra',
+  Trovão: 'Trovão (Elétrico)',
+  Vento: 'Vento',
+  Gelo: 'Gelo',
+  Metal: 'Metal',
+  Luz: 'Luz',
+  Trevas: 'Trevas',
+  Neutro: 'Neutro (Físico)'
+};
+
+const COMBAT_ELEMENTS = ['Fogo', 'Água', 'Madeira', 'Terra', 'Trovão', 'Vento', 'Gelo', 'Metal', 'Luz', 'Trevas'];
+
 const ELEMENT_CHART = {
   Fogo: { strong: ['Madeira', 'Gelo'], weak: ['Água', 'Terra'] },
   Água: { strong: ['Fogo', 'Metal'], weak: ['Trovão', 'Madeira'] },
@@ -1156,6 +1179,14 @@ const ELEMENT_CHART = {
   Trevas: { strong: ['Luz'], weak: ['Trevas'] },
   Neutro: { strong: [], weak: [] }
 };
+
+const DAMAGE_ADV_OPTIONS = [
+  { mod: 2, label: 'Vantagem Dupla', short: '+2 dados', desc: 'Vantagem no Tipo E no Elemento', tone: 'emerald' },
+  { mod: 1, label: 'Vantagem Normal', short: '+1 dado', desc: 'Vantagem em Tipo ou Elemento', tone: 'cyan' },
+  { mod: 0, label: 'Neutro', short: '0 dados', desc: 'Sem vantagem ou vantagem e desvantagem se anulam', tone: 'slate' },
+  { mod: -1, label: 'Desvantagem Normal', short: '-1 dado', desc: 'Desvantagem em Tipo ou Elemento', tone: 'amber' },
+  { mod: -2, label: 'Desvantagem Dupla', short: '-2 dados', desc: 'Desvantagem no Tipo E no Elemento', tone: 'rose' }
+];
 
 const calculateAdvantage = (atkType, atkElem, defType, defElem, defElem2 = '') => {
   let typeMod = 0;
@@ -1174,15 +1205,17 @@ const calculateAdvantage = (atkType, atkElem, defType, defElem, defElem2 = '') =
   let elemMod = 0;
   const canonicalAtk = matchCanonicalElement(atkElem) || atkElem;
   const chart = ELEMENT_CHART[canonicalAtk];
-  if (chart) {
+  if (chart && canonicalAtk !== 'Neutro') {
     const defList = [matchCanonicalElement(defElem) || defElem, matchCanonicalElement(defElem2) || defElem2]
       .filter((el, idx, arr) => el && arr.indexOf(el) === idx);
     defList.forEach((defEl) => {
       if (chart.strong.includes(defEl)) elemMod += 1;
       else if (chart.weak.includes(defEl)) elemMod -= 1;
     });
+    elemMod = Math.max(-1, Math.min(1, elemMod));
   }
-  return { typeMod, elemMod, total: typeMod + elemMod };
+  const total = Math.max(-2, Math.min(2, typeMod + elemMod));
+  return { typeMod, elemMod, total };
 };
 
 const NORMAL_STAGES = [
@@ -1564,23 +1597,87 @@ const createBlankSheet = (name = 'Novo Domador') => ({
 // ============================================================================
 const rollDie = (sides) => Math.floor(Math.random() * sides) + 1;
 
+const previewDamageRoll = (diceStr, totalDiceMod = 0, flatBonus = 0) => {
+  const match = String(diceStr || '').trim().match(/(\d+)d(\d+)/i);
+  if (!match) {
+    return {
+      hasDice: false,
+      baseCount: 0,
+      finalCount: 0,
+      sides: 0,
+      isMinDamage: false,
+      fixedDmg: 0,
+      formula: 'Habilidade de Efeito (sem dados de dano)'
+    };
+  }
+  const baseCount = parseInt(match[1], 10);
+  const sides = parseInt(match[2], 10);
+  const finalCount = baseCount + totalDiceMod;
+  const bonusNum = Number(flatBonus) || 0;
+  if (finalCount <= 0) {
+    const fixedDmg = Math.max(1, bonusNum);
+    return {
+      hasDice: true,
+      baseCount,
+      finalCount: 0,
+      sides,
+      isMinDamage: true,
+      fixedDmg,
+      formula: `${fixedDmg} (dano fixo — raspão)`
+    };
+  }
+  const bonusStr = bonusNum >= 0 ? ` + ${bonusNum}` : ` - ${Math.abs(bonusNum)}`;
+  return {
+    hasDice: true,
+    baseCount,
+    finalCount,
+    sides,
+    isMinDamage: false,
+    fixedDmg: 0,
+    formula: `${finalCount}d${sides}${bonusStr}`
+  };
+};
+
 const parseAndRollDice = (diceStr, extraDiceMod = 0, flatBonus = 0) => {
-  const match = String(diceStr || '1d6').trim().match(/(\d+)d(\d+)/i);
-  if (!match) return { rolls: [], sides: 6, total: Math.max(1, flatBonus), formula: `${diceStr}+${flatBonus}` };
+  const match = String(diceStr || '').trim().match(/(\d+)d(\d+)/i);
+  const bonusNum = Number(flatBonus) || 0;
+  if (!match) {
+    return {
+      hasDice: false,
+      rolls: [],
+      sides: 6,
+      finalCount: 0,
+      isMinDamage: false,
+      total: Math.max(1, bonusNum),
+      formula: `${diceStr || 'Efeito'}`
+    };
+  }
   const baseCount = parseInt(match[1], 10);
   const sides = parseInt(match[2], 10);
   const finalCount = baseCount + extraDiceMod;
 
   if (finalCount <= 0) {
-    return { rolls: [], sides, total: Math.max(1, flatBonus), formula: `0d${sides} (Dano Mínimo) + ${flatBonus}` };
+    const minTotal = Math.max(1, bonusNum);
+    return {
+      hasDice: true,
+      rolls: [],
+      sides,
+      finalCount: 0,
+      isMinDamage: true,
+      total: minTotal,
+      formula: `0 dados (Raspão) → ${minTotal} de dano fixo`
+    };
   }
   const rolls = Array.from({ length: finalCount }, () => rollDie(sides));
   const sum = rolls.reduce((a, b) => a + b, 0);
   return {
+    hasDice: true,
     rolls,
     sides,
-    total: Math.max(1, sum + flatBonus),
-    formula: `${finalCount}d${sides}${flatBonus >= 0 ? `+${flatBonus}` : flatBonus}`
+    finalCount,
+    isMinDamage: false,
+    total: Math.max(1, sum + bonusNum),
+    formula: `${finalCount}d${sides}${bonusNum >= 0 ? ` + ${bonusNum}` : ` - ${Math.abs(bonusNum)}`}`
   };
 };
 
@@ -1767,6 +1864,7 @@ export default function App() {
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [catalogPicker, setCatalogPicker] = useState(null); // { type: 'digimons'|'armor'|'jogress'|'burst'|'poderes'|'itens'|'passivas', search: '' }
+  const [damageRollModal, setDamageRollModal] = useState(null); // { atk, selectedMod }
   const [confirmModal, setConfirmModal] = useState(null);
   const [toast, setToast] = useState(null);
   const [newCsvUrlInput, setNewCsvUrlInput] = useState('');
@@ -3243,6 +3341,18 @@ export default function App() {
   };
 
   const handleRollAttackDamage = (atk) => {
+    const atkElem = atk.element || digiStats.activeForm.element || 'Neutro';
+    const hasTargetSet = Boolean(targetType || targetElement || targetElement2);
+    const suggested = hasTargetSet
+      ? calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2).total
+      : 0;
+    setDamageRollModal({
+      atk,
+      selectedMod: Math.max(-2, Math.min(2, suggested))
+    });
+  };
+
+  const executeRollAttackDamage = (atk, selectedMod = 0) => {
     const cost = Number(atk.pvin) || 0;
     if (cost > 0 && tamer.pvinCurrent < cost) {
       showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
@@ -3253,18 +3363,43 @@ export default function App() {
     }
 
     const atkElem = atk.element || digiStats.activeForm.element || 'Neutro';
-    const adv = calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2);
+    const mod = Math.max(-2, Math.min(2, Number(selectedMod) || 0));
+    const modOpt = DAMAGE_ADV_OPTIONS.find((o) => o.mod === mod) || DAMAGE_ADV_OPTIONS[2];
     const ruinBonus = digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0;
-    const attrBonus = digiStats.eff[atk.attr] || 0;
-    const res = parseAndRollDice(atk.dice, adv.total + ruinBonus, attrBonus);
+    const attrBonus = Number(digiStats.eff[atk.attr]) || 0;
+    const hasDice = /\d+d\d+/i.test(String(atk.dice || ''));
 
-    addLog({
-      type: 'damage',
-      title: `Dano: ${atk.name} (${atkElem})`,
-      total: res.total,
-      detail: `${res.formula} → [${res.rolls.join(', ')}]${adv.total !== 0 ? ` | Vantagem: ${adv.total > 0 ? '+' : ''}${adv.total}d` : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
-      dice3d: { sides: res.sides || 6, rolls: res.rolls.length > 0 ? res.rolls : [res.total], bonus: attrBonus, mode: 'damage' }
-    });
+    if (!hasDice) {
+      addLog({
+        type: 'power',
+        title: `Habilidade: ${atk.name} (${atkElem})`,
+        detail: `${atk.desc || 'Habilidade de efeito (sem rolagem de dano).'}${cost > 0 ? ` | -${cost} PVin` : ''}`
+      });
+      setDamageRollModal(null);
+      if (window.innerWidth < 1024) setMobileRollerOpen(true);
+      return;
+    }
+
+    const res = parseAndRollDice(atk.dice, mod + ruinBonus, attrBonus);
+
+    if (res.isMinDamage) {
+      addLog({
+        type: 'damage',
+        title: `Dano (Raspão): ${atk.name} (${atkElem})`,
+        total: res.total,
+        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
+      });
+    } else {
+      addLog({
+        type: 'damage',
+        title: `Dano: ${atk.name} (${atkElem})`,
+        total: res.total,
+        detail: `${res.formula} → [${res.rolls.join(', ')}] ${attrBonus >= 0 ? `+ ${attrBonus}` : `- ${Math.abs(attrBonus)}`}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: attrBonus, mode: 'damage' }
+      });
+    }
+
+    setDamageRollModal(null);
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   };
 
@@ -4991,6 +5126,14 @@ export default function App() {
                   }}
                 />
               </div>
+
+              {/* Tabela Dinâmica de Vantagens & Fraquezas (Tipo e Elemento) */}
+              <AdvantagesSection
+                digimonName={digiStats.activeForm.name}
+                type={digiStats.activeForm.type}
+                element={digiStats.activeForm.element}
+                element2={digiStats.activeForm.element2}
+              />
             </div>
           )}
 
@@ -5695,6 +5838,22 @@ export default function App() {
         </div>
       )}
 
+      {/* MODAL: SELETOR DE VANTAGEM / DESVANTAGEM ANTES DE ROLAR DANO */}
+      {damageRollModal && (
+        <DamageRollModal
+          atk={damageRollModal.atk}
+          selectedMod={damageRollModal.selectedMod}
+          onChangeMod={(mod) => setDamageRollModal((prev) => (prev ? { ...prev, selectedMod: mod } : null))}
+          digimonType={digiStats.activeForm.type}
+          digimonElement={digiStats.activeForm.element}
+          attrBonus={Number(digiStats.eff[damageRollModal.atk.attr]) || 0}
+          ruinBonus={digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0}
+          pvinCurrent={Number(tamer.pvinCurrent) || 0}
+          onConfirm={() => executeRollAttackDamage(damageRollModal.atk, damageRollModal.selectedMod)}
+          onClose={() => setDamageRollModal(null)}
+        />
+      )}
+
       {/* MODAL DE CONFIRMAÇÃO */}
       {confirmModal && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
@@ -6118,6 +6277,471 @@ function ConditionsSection({ title, activeConditions, allConditions, isLive, onT
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: MODAL DE ROLAGEM DE DANO (SELETOR DE VANTAGEM / DESVANTAGEM)
+// ============================================================================
+function DamageRollModal({
+  atk, selectedMod, onChangeMod, digimonType, digimonElement,
+  attrBonus, ruinBonus, pvinCurrent, onConfirm, onClose
+}) {
+  const atkElem = atk.element || digimonElement || 'Neutro';
+  const canonicalElem = matchCanonicalElement(atkElem) || atkElem || 'Neutro';
+  const isNeutralAttack = canonicalElem === 'Neutro';
+  const cost = Number(atk.pvin) || 0;
+  const insufficientPvin = cost > 0 && pvinCurrent < cost;
+  const basePreview = previewDamageRoll(atk.dice, 0, attrBonus);
+  const selectedPreview = previewDamageRoll(atk.dice, selectedMod + ruinBonus, attrBonus);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const toneClasses = (tone, active) => {
+    if (!active) {
+      return 'bg-slate-950/75 border-slate-800 hover:border-slate-600 text-slate-300';
+    }
+    if (tone === 'emerald') return 'bg-emerald-950/70 border-emerald-400 text-emerald-100 shadow-lg shadow-emerald-500/20 ring-1 ring-emerald-400/50';
+    if (tone === 'cyan') return 'bg-cyan-950/70 border-cyan-400 text-cyan-100 shadow-lg shadow-cyan-500/20 ring-1 ring-cyan-400/50';
+    if (tone === 'amber') return 'bg-amber-950/65 border-amber-400 text-amber-100 shadow-lg shadow-amber-500/20 ring-1 ring-amber-400/50';
+    if (tone === 'rose') return 'bg-rose-950/70 border-rose-400 text-rose-100 shadow-lg shadow-rose-500/20 ring-1 ring-rose-400/50';
+    return 'bg-slate-800/95 border-cyan-400/80 text-white shadow-lg shadow-cyan-500/15 ring-1 ring-cyan-400/40';
+  };
+
+  const badgeTone = (tone) => {
+    if (tone === 'emerald') return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+    if (tone === 'cyan') return 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40';
+    if (tone === 'amber') return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+    if (tone === 'rose') return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+    return 'bg-slate-800 text-slate-300 border-slate-700';
+  };
+
+  return (
+    <div className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-slate-900 border border-orange-500/40 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Swords className="w-4 h-4 text-orange-400 shrink-0" />
+              <h2 className="text-base font-black text-white truncate">{atk.name}</h2>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap mt-1.5 text-[11px]">
+              <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono font-bold">
+                Base: {basePreview.hasDice ? basePreview.formula : (atk.dice || 'Efeito')}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold">
+                Tipo: {digimonType || 'Livre'}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-300 font-semibold">
+                Elem: {ELEMENT_DISPLAY_NAMES[canonicalElem] || atkElem}
+              </span>
+              {cost > 0 && (
+                <span className={`px-2 py-0.5 rounded font-bold ${insufficientPvin ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40' : 'bg-sky-500/15 text-sky-300'}`}>
+                  Custo: {cost} PVin
+                </span>
+              )}
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {insufficientPvin && (
+          <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>PVin insuficiente! Você tem <strong>{pvinCurrent}</strong> e precisa de <strong>{cost} PVin</strong>.</span>
+          </div>
+        )}
+
+        {!basePreview.hasDice ? (
+          <div className="bg-slate-950/80 border border-cyan-500/30 rounded-xl p-4 space-y-2 text-xs text-slate-300">
+            <p className="font-bold text-cyan-300">Habilidade de Efeito (Sem Rolagem de Dano)</p>
+            <p>Esta habilidade não possui dados de dano ({atk.dice || 'efeito'}). Modificadores de vantagem e desvantagem não se aplicam.</p>
+            {atk.desc && <p className="text-slate-400 pt-1 border-t border-slate-800">{atk.desc}</p>}
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-300">
+                Selecione a Vantagem / Desvantagem
+              </span>
+              {ruinBonus > 0 && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200">
+                  Modo Ruína: +2 dados
+                </span>
+              )}
+            </div>
+
+            {isNeutralAttack && (
+              <div className="px-3 py-2 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px] text-slate-400 flex items-center gap-2">
+                <Info className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>Golpe físico/neutro: afinidade elemental não se aplica (considere apenas vantagem/desvantagem de <strong>Tipo</strong>).</span>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              {DAMAGE_ADV_OPTIONS.map((opt) => {
+                const active = selectedMod === opt.mod;
+                const optPreview = previewDamageRoll(atk.dice, opt.mod + ruinBonus, attrBonus);
+                return (
+                  <button
+                    key={opt.mod}
+                    type="button"
+                    onClick={() => onChangeMod(opt.mod)}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition flex items-center justify-between gap-3 ${toneClasses(opt.tone, active)}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs sm:text-sm font-black">{opt.label}</span>
+                        <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${badgeTone(opt.tone)}`}>
+                          {opt.short}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">{opt.desc}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className={`text-xs sm:text-sm font-mono font-black ${
+                        optPreview.isMinDamage ? 'text-amber-300' : active ? 'text-white' : 'text-cyan-300'
+                      }`}>
+                        {optPreview.isMinDamage ? `${optPreview.fixedDmg} fixo` : optPreview.formula}
+                      </div>
+                      {optPreview.isMinDamage && (
+                        <span className="text-[9px] uppercase font-bold text-amber-400/90 block">Raspão (0 dados)</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="text-[11px] text-slate-400 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 leading-relaxed">
+              <strong className="text-slate-200">Regra do Dano Mínimo:</strong> se a quantidade de dados chegar a 0 ou menos, nenhum dado é rolado e o golpe causa apenas o bônus fixo de atributo (mínimo 1).
+            </p>
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={insufficientPvin}
+            onClick={onConfirm}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 disabled:opacity-40 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 shadow-lg shadow-orange-950/50"
+          >
+            <Dices className="w-4 h-4" />
+            {!basePreview.hasDice
+              ? 'Usar Habilidade'
+              : selectedPreview.isMinDamage
+                ? `Aplicar Dano Fixo (${selectedPreview.fixedDmg})`
+                : `Rolar Dano (${selectedPreview.formula})`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: PAINEL DINÂMICO DE VANTAGENS & FRAQUEZAS (TIPO E ELEMENTO)
+// ============================================================================
+function AdvantagesSection({ digimonName, type, element, element2 }) {
+  const [showFullTable, setShowFullTable] = useState(false);
+  const [elemFilter, setElemFilter] = useState('all'); // 'all' | 'elem1' | 'elem2'
+
+  const canonicalType = DIGIMON_TYPES.includes(type) ? type : 'Livre';
+  const canonicalEl1 = matchCanonicalElement(element) || 'Neutro';
+  const canonicalEl2 = matchCanonicalElement(element2) || '';
+  const hasDualElem = Boolean(canonicalEl2 && canonicalEl2 !== canonicalEl1 && canonicalEl2 !== 'Neutro');
+
+  useEffect(() => {
+    if (!hasDualElem && elemFilter !== 'all') setElemFilter('all');
+  }, [hasDualElem, elemFilter]);
+
+  const activeElements = useMemo(() => {
+    if (elemFilter === 'elem1') return canonicalEl1 !== 'Neutro' ? [canonicalEl1] : [];
+    if (elemFilter === 'elem2' && hasDualElem) return [canonicalEl2];
+    return [canonicalEl1, hasDualElem ? canonicalEl2 : ''].filter((el) => el && el !== 'Neutro');
+  }, [canonicalEl1, canonicalEl2, hasDualElem, elemFilter]);
+
+  const typeInfo = TYPE_CHART[canonicalType] || TYPE_CHART.Livre;
+
+  const getElementRelation = (targetEl) => {
+    if (activeElements.length === 0) return { status: 'neutral', strongFrom: [], weakFrom: [] };
+    const strongFrom = [];
+    const weakFrom = [];
+    activeElements.forEach((srcEl) => {
+      const ch = ELEMENT_CHART[srcEl];
+      if (!ch) return;
+      if (ch.strong.includes(targetEl)) strongFrom.push(srcEl);
+      if (ch.weak.includes(targetEl)) weakFrom.push(srcEl);
+    });
+    if (strongFrom.length > 0 && weakFrom.length === 0) return { status: 'strong', strongFrom, weakFrom };
+    if (weakFrom.length > 0 && strongFrom.length === 0) return { status: 'weak', strongFrom, weakFrom };
+    if (strongFrom.length > 0 && weakFrom.length > 0) return { status: 'mixed', strongFrom, weakFrom };
+    return { status: 'neutral', strongFrom, weakFrom };
+  };
+
+  return (
+    <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <h2 className="text-xs sm:text-sm font-bold uppercase text-emerald-400 flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 text-emerald-400" /> Vantagens & Fraquezas ({digimonName || 'Digimon'})
+          </h2>
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
+            Tipo: {canonicalType}
+          </span>
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-orange-500/15 border border-orange-500/30 text-orange-300">
+            Elem: {ELEMENT_DISPLAY_NAMES[canonicalEl1] || canonicalEl1}
+            {hasDualElem ? ` / ${ELEMENT_DISPLAY_NAMES[canonicalEl2] || canonicalEl2}` : ''}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowFullTable((prev) => !prev)}
+          className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold flex items-center gap-1 transition"
+        >
+          <Info className="w-3.5 h-3.5" />
+          <span>{showFullTable ? 'Ocultar Regras & Tabela' : 'Consultar Regras & Tabela'}</span>
+        </button>
+      </div>
+
+      {/* Legenda rápida */}
+      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow shadow-emerald-400/60" />
+          <strong className="text-emerald-300">Vantagem (+1 dado)</strong>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
+          <strong className="text-rose-300">Desvantagem (-1 dado)</strong>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-slate-600" />
+          <span>Neutro (cinza — 0 dados)</span>
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* BLOCO 1: TRIÂNGULO DE TIPO */}
+        <div className="lg:col-span-5 bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase text-cyan-300">Relação de Tipo</span>
+            <span className="text-[10px] text-slate-500">Vacina &gt; Vírus &gt; Data &gt; Vacina</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {DIGIMON_TYPES.map((t) => {
+              const isOwn = t === canonicalType;
+              const isStrong = typeInfo.strong.includes(t);
+              const isWeak = typeInfo.weak.includes(t);
+
+              let cardClass = 'bg-slate-950/50 border-slate-800/80 text-slate-500 opacity-50';
+              if (isStrong) {
+                cardClass = 'bg-emerald-500/20 border-emerald-400 text-emerald-100 shadow-md shadow-emerald-500/15 opacity-100';
+              } else if (isWeak) {
+                cardClass = 'bg-rose-500/15 border-rose-500/50 text-rose-200 opacity-100';
+              } else if (isOwn) {
+                cardClass = 'bg-cyan-950/50 border-cyan-500/50 text-cyan-200 opacity-95';
+              }
+
+              return (
+                <div key={t} className={`rounded-xl border px-3 py-2 transition ${cardClass}`}>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-black">{t === 'Livre' ? 'Livre / Desc.' : t}</span>
+                    {isOwn && (
+                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-cyan-500/25 text-cyan-200 border border-cyan-400/40">
+                        SEU
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-[10px] font-bold">
+                    {isStrong && <span className="text-emerald-300">+1 dado (VANTAGEM)</span>}
+                    {isWeak && <span className="text-rose-300">-1 dado (DESVANTAGEM)</span>}
+                    {!isStrong && !isWeak && <span className="text-slate-500">Neutro (0)</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {canonicalType === 'Livre' && (
+            <p className="text-[11px] text-slate-400">
+              Tipo <strong>Livre / Desconhecido</strong> é sempre neutro (0) contra todos os tipos.
+            </p>
+          )}
+        </div>
+
+        {/* BLOCO 2: AFINIDADE ELEMENTAL */}
+        <div className="lg:col-span-7 bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase text-orange-300">Afinidade Elemental</span>
+            {hasDualElem ? (
+              <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px] font-bold">
+                {[
+                  { id: 'all', label: 'Ambos' },
+                  { id: 'elem1', label: canonicalEl1 },
+                  { id: 'elem2', label: canonicalEl2 }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setElemFilter(opt.id)}
+                    className={`px-2 py-0.5 rounded-md transition ${
+                      elemFilter === opt.id ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="text-[10px] text-slate-500">
+                {activeElements.length === 0 ? 'Neutro (Físico Puro)' : `Destacando para ${ELEMENT_DISPLAY_NAMES[canonicalEl1]}`}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {COMBAT_ELEMENTS.map((el) => {
+              const rel = getElementRelation(el);
+              const isOwn = el === canonicalEl1 || (hasDualElem && el === canonicalEl2);
+
+              let cardClass = 'bg-slate-950/50 border-slate-800/80 text-slate-500 opacity-45';
+              if (rel.status === 'strong') {
+                cardClass = 'bg-emerald-500/20 border-emerald-400 text-emerald-100 shadow-md shadow-emerald-500/20 opacity-100';
+              } else if (rel.status === 'weak') {
+                cardClass = 'bg-rose-500/15 border-rose-500/50 text-rose-200 opacity-100';
+              } else if (rel.status === 'mixed') {
+                cardClass = 'bg-amber-500/15 border-amber-400/60 text-amber-200 opacity-100';
+              } else if (isOwn) {
+                cardClass = 'bg-cyan-950/45 border-cyan-500/45 text-cyan-200 opacity-90';
+              }
+
+              return (
+                <div key={el} className={`rounded-xl border px-2.5 py-2 transition flex flex-col justify-between ${cardClass}`}>
+                  <div className="flex items-start justify-between gap-1">
+                    <span className="text-[11px] font-black leading-tight">
+                      {ELEMENT_DISPLAY_NAMES[el]}
+                    </span>
+                    {isOwn && (
+                      <span className="text-[8px] font-black px-1 py-0.5 rounded bg-cyan-500/25 text-cyan-200 border border-cyan-400/40 shrink-0">
+                        SEU
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1.5 text-[10px] font-bold">
+                    {rel.status === 'strong' && <span className="text-emerald-300">+1d VANTAGEM</span>}
+                    {rel.status === 'weak' && <span className="text-rose-300">-1d DESVANT.</span>}
+                    {rel.status === 'mixed' && <span className="text-amber-300">MISTO (±1d)</span>}
+                    {rel.status === 'neutral' && <span className="text-slate-500">Neutro</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {activeElements.length === 0 && (
+            <p className="text-[11px] text-slate-400">
+              Elemento <strong>Neutro (Físico)</strong> não tem vantagem nem desvantagem elemental — selecione um Elemento na ficha acima para acender automaticamente as vantagens!
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* GUIA COMPLETO DE REGRAS & TABELA DE CONSULTA (EXPANDÍVEL) */}
+      {showFullTable && (
+        <div className="pt-3 border-t border-slate-800 space-y-4">
+          {/* Explicação da Regra de Dados Extras e Subtraídos */}
+          <div className="bg-slate-950/90 border border-cyan-500/25 rounded-xl p-3 space-y-2 text-xs text-slate-300">
+            <h3 className="text-xs font-bold uppercase text-cyan-300">
+              Regra dos Dados Extras e Subtraídos (Tipo + Elemento)
+            </h3>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Vantagens e desvantagens não multiplicam dano: cada relação altera apenas a quantidade de dados rolados (+1 dado ou -1 dado), mantendo o mesmo dado da habilidade e o bônus fixo de atributo inalterado.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5 pt-1">
+              {DAMAGE_ADV_OPTIONS.map((o) => (
+                <div key={o.mod} className="bg-slate-900/90 border border-slate-800 rounded-lg p-2 text-center">
+                  <div className={`text-[11px] font-black ${
+                    o.mod === 2 ? 'text-emerald-300' :
+                    o.mod === 1 ? 'text-cyan-300' :
+                    o.mod === -1 ? 'text-amber-300' :
+                    o.mod === -2 ? 'text-rose-300' : 'text-slate-300'
+                  }`}>
+                    {o.label}
+                  </div>
+                  <div className="text-xs font-mono font-bold text-white mt-0.5">{o.short}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">{o.desc}</div>
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] text-amber-200/90 pt-1">
+              <strong>Dano Mínimo (Raspão):</strong> se <code>dadosBase + modificador &lt;= 0</code>, nenhum dado é rolado e o ataque causa apenas o bônus fixo de atributo (mínimo <strong>1</strong>). Ataques físicos puros são <strong>Neutros</strong> no elemento.
+            </p>
+          </div>
+
+          {/* Tabela Completa de Elementos */}
+          <div className="overflow-x-auto rounded-xl border border-slate-800">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-950 text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                  <th className="py-2 px-3">Elemento do Ataque</th>
+                  <th className="py-2 px-3 text-emerald-400">Vantagem (+1 dado) contra</th>
+                  <th className="py-2 px-3 text-rose-400">Desvantagem (-1 dado) contra</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {COMBAT_ELEMENTS.map((el) => {
+                  const row = ELEMENT_CHART[el];
+                  const isSelected = activeElements.includes(el);
+                  return (
+                    <tr
+                      key={el}
+                      className={
+                        isSelected
+                          ? 'bg-cyan-950/45 text-white font-semibold'
+                          : 'bg-slate-950/40 text-slate-500'
+                      }
+                    >
+                      <td className="py-2 px-3 font-bold">
+                        <span className={isSelected ? 'text-cyan-300' : 'text-slate-400'}>
+                          {ELEMENT_DISPLAY_NAMES[el]}
+                        </span>
+                        {isSelected && (
+                          <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/25 text-cyan-200 font-black">
+                            SEU
+                          </span>
+                        )}
+                      </td>
+                      <td className={`py-2 px-3 ${isSelected ? 'text-emerald-300 font-bold' : 'text-slate-500'}`}>
+                        {row.strong.map((x) => ELEMENT_DISPLAY_NAMES[x]).join(', ')}
+                      </td>
+                      <td className={`py-2 px-3 ${isSelected ? 'text-rose-300 font-bold' : 'text-slate-500'}`}>
+                        {row.weak.map((x) => ELEMENT_DISPLAY_NAMES[x]).join(', ')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
