@@ -1193,7 +1193,7 @@ const NORMAL_STAGES = [
   { id: 'mega', short: 'Mega', cost: 6, reqLevel: 15, attrMod: 6, hpBonus: 60, healOnEvo: 60, speed: 9 }
 ];
 
-// Motor oficial de cálculo do Domador (Especificação Digimon RPG S v1.0)
+// Motor oficial de cálculo do Domador (Especificação Digimon RPG S v1.1)
 const computeTamerCalc = (tamer) => {
   const t = tamer || {};
   const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
@@ -1241,9 +1241,9 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
   const baseAgi = Number(base.agilidade) || 0;
   const baseRes = Number(base.resistencia) || 0;
 
-  // Fórmulas oficiais de PV base
+  // Fórmulas oficiais de PV base (Especificação v1.1)
   const hpRookie = 20 + baseRes * 5 + cora * 5 + (lvl - 1) * 5;
-  const hpBebe2 = Math.max(1, 5 + (baseRes - 2) * 5);
+  const hpBebe2 = Math.max(1, 5 + ((baseRes - 2) * 2) + (cora * 2));
 
   const mode = modeOverride || d.mode || 'normal';
   const stage = stageOverride || d.stage || 'novato';
@@ -1302,7 +1302,7 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
       agilidade: baseAgi + mod,
       resistencia: baseRes + mod
     };
-    // Bebê II: Math.max(1, 5 + (res_rookie - 2) * 5) | Champion/Ultimate/Mega: pv_rookie + 20/40/60
+    // Bebê II: Math.max(1, 5 + ((res_rookie - 2) * 2) + (coracao * 2)) | Champion/Ultimate/Mega: pv_rookie + 20/40/60 (SEM recalcular res_fase * 5)
     hpMax = stage === 'bebe2' ? hpBebe2 : (hpRookie + stageObj.hpBonus);
     speed = stageObj.speed;
   }
