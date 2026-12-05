@@ -1051,6 +1051,35 @@ const DIGIMON_ELEMENTS = [
   'Fogo', 'Água', 'Madeira', 'Terra', 'Trovão', 'Vento', 'Gelo', 'Metal', 'Luz', 'Trevas', 'Neutro'
 ];
 
+const formatMod = (n) => {
+  const v = Number(n) || 0;
+  return v >= 0 ? `+${v}` : `${v}`;
+};
+
+const matchCanonicalElement = (raw) => {
+  const n = normalizeText(raw);
+  if (!n) return '';
+  if (n.includes('PLANTA') || n.includes('NATUREZA') || n.includes('MADEIRA')) return 'Madeira';
+  if (n.includes('SANTO') || n.includes('SAGRADO') || n.includes('OURO') || n.includes('LUZ')) return 'Luz';
+  if (n.includes('RAIO') || n.includes('ELETR') || n.includes('TROVAO')) return 'Trovão';
+  if (n.includes('AGUA')) return 'Água';
+  if (n.includes('TREVA') || n.includes('ESCURID')) return 'Trevas';
+  const exact = DIGIMON_ELEMENTS.find((el) => normalizeText(el) === n);
+  return exact || '';
+};
+
+const splitDualElements = (rawElement, rawElement2 = '') => {
+  const parts = String(rawElement || '')
+    .split(/\s*(?:\/|\||,|;|e)\s*/i)
+    .map((p) => matchCanonicalElement(p))
+    .filter(Boolean);
+  const e1 = parts[0] || 'Neutro';
+  const fromSecond = matchCanonicalElement(rawElement2);
+  const candidate2 = fromSecond || parts[1] || '';
+  const e2 = candidate2 && candidate2 !== e1 ? candidate2 : '';
+  return { element: e1, element2: e2 };
+};
+
 const ELEMENT_CHART = {
   Fogo: { strong: ['Madeira', 'Gelo'], weak: ['Água', 'Terra'] },
   Água: { strong: ['Fogo', 'Metal'], weak: ['Trovão', 'Madeira'] },
@@ -1065,7 +1094,7 @@ const ELEMENT_CHART = {
   Neutro: { strong: [], weak: [] }
 };
 
-const calculateAdvantage = (atkType, atkElem, defType, defElem) => {
+const calculateAdvantage = (atkType, atkElem, defType, defElem, defElem2 = '') => {
   let typeMod = 0;
   if (atkType && defType && atkType !== 'Livre' && defType !== 'Livre') {
     if (
@@ -1080,15 +1109,21 @@ const calculateAdvantage = (atkType, atkElem, defType, defElem) => {
     ) typeMod = -1;
   }
   let elemMod = 0;
-  if (atkElem && defElem && ELEMENT_CHART[atkElem]) {
-    if (ELEMENT_CHART[atkElem].strong.includes(defElem)) elemMod = 1;
-    else if (ELEMENT_CHART[atkElem].weak.includes(defElem)) elemMod = -1;
+  const canonicalAtk = matchCanonicalElement(atkElem) || atkElem;
+  const chart = ELEMENT_CHART[canonicalAtk];
+  if (chart) {
+    const defList = [matchCanonicalElement(defElem) || defElem, matchCanonicalElement(defElem2) || defElem2]
+      .filter((el, idx, arr) => el && arr.indexOf(el) === idx);
+    defList.forEach((defEl) => {
+      if (chart.strong.includes(defEl)) elemMod += 1;
+      else if (chart.weak.includes(defEl)) elemMod -= 1;
+    });
   }
   return { typeMod, elemMod, total: typeMod + elemMod };
 };
 
 const NORMAL_STAGES = [
-  { id: 'bebe2', short: 'Bebê II', cost: 0, reqLevel: 1, attrMod: -2, hpBonus: 0, healOnEvo: 0, speed: 6 },
+  { id: 'bebe2', short: 'Bebê II', cost: 0, reqLevel: 1, attrMod: -2, hpBonus: -20, healOnEvo: 0, speed: 6 },
   { id: 'novato', short: 'Novato', cost: 0, reqLevel: 1, attrMod: 0, hpBonus: 0, healOnEvo: 0, speed: 9 },
   { id: 'campeao', short: 'Campeão', cost: 2, reqLevel: 5, attrMod: 2, hpBonus: 20, healOnEvo: 20, speed: 9 },
   { id: 'perfeito', short: 'Perfeito', cost: 4, reqLevel: 10, attrMod: 4, hpBonus: 40, healOnEvo: 40, speed: 9 },
@@ -1243,7 +1278,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
     activeForm = d.burst || {};
   } else {
     const stObj = NORMAL_STAGES.find((s) => s.id === d.stage) || NORMAL_STAGES[1];
-    hpMax = d.stage === 'bebe2' ? 1 : hpRookie + stObj.hpBonus;
+    hpMax = Math.max(1, hpRookie + stObj.hpBonus);
   }
 
   return {
@@ -1268,7 +1303,7 @@ const createDigimonTemplate = (isExample = false, index = 1) => ({
   attrs: isExample && index === 1
     ? { forca: 3, espirito: 2, agilidade: 1, resistencia: 2 }
     : { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 },
-  hpCurrent: isExample && index === 1 ? 45 : 30,
+  hpCurrent: isExample && index === 1 ? 60 : 40,
   hpTemp: 0,
   trainedSkills: isExample && index === 1 ? ['brutalidade', 'luta', 'fortitude'] : [],
   conditions: [],
@@ -1276,21 +1311,21 @@ const createDigimonTemplate = (isExample = false, index = 1) => ({
     ? [{ id: 'p1', name: 'Coração Valente', desc: '+1 em testes contra Amedrontado e +1d4 de dano abaixo de 50% PV.' }]
     : [],
   forms: isExample && index === 1 ? {
-    bebe2: { name: 'Koromon', type: 'Livre', element: 'Fogo', photo: '', attacks: [{ id: 'k1', name: 'Bolhas', dice: '1d4', attr: 'espirito', pvin: 0, element: 'Fogo', action: 'Padrão', desc: 'Ataque básico.' }] },
-    novato: { name: 'Agumon', type: 'Vacina', element: 'Fogo', photo: '', attacks: FALLBACK_DIGIMONS[0].attacks },
-    campeao: { name: 'Greymon', type: 'Vacina', element: 'Fogo', photo: '', attacks: FALLBACK_DIGIMONS[2].attacks },
-    perfeito: { name: 'MetalGreymon', type: 'Vacina', element: 'Fogo', photo: '', attacks: [{ id: 'mg1', name: 'Giga Destruidor', dice: '4d10', attr: 'espirito', pvin: 6, element: 'Fogo', action: 'Padrão', desc: 'Dispara mísseis do peito.' }] },
-    mega: { name: 'WarGreymon', type: 'Vacina', element: 'Fogo', photo: '', attacks: FALLBACK_DIGIMONS[3].attacks }
+    bebe2: { name: 'Koromon', type: 'Livre', element: 'Fogo', element2: '', photo: '', attacks: [{ id: 'k1', name: 'Bolhas', dice: '1d4', attr: 'espirito', pvin: 0, element: 'Fogo', action: 'Padrão', desc: 'Ataque básico.' }] },
+    novato: { name: 'Agumon', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: FALLBACK_DIGIMONS[0].attacks },
+    campeao: { name: 'Greymon', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: FALLBACK_DIGIMONS[2].attacks },
+    perfeito: { name: 'MetalGreymon', type: 'Vacina', element: 'Fogo', element2: 'Metal', photo: '', attacks: [{ id: 'mg1', name: 'Giga Destruidor', dice: '4d10', attr: 'espirito', pvin: 6, element: 'Fogo', action: 'Padrão', desc: 'Dispara mísseis do peito.' }] },
+    mega: { name: 'WarGreymon', type: 'Vacina', element: 'Fogo', element2: 'Metal', photo: '', attacks: FALLBACK_DIGIMONS[3].attacks }
   } : {
-    bebe2: { name: 'Bebê II', type: 'Livre', element: 'Neutro', photo: '', attacks: [] },
-    novato: { name: index === 1 ? 'Parceiro Novato' : 'Parceiro 2', type: 'Vacina', element: 'Neutro', photo: '', attacks: [] },
-    campeao: { name: 'Forma Campeão', type: 'Vacina', element: 'Neutro', photo: '', attacks: [] },
-    perfeito: { name: 'Forma Perfeita', type: 'Vacina', element: 'Neutro', photo: '', attacks: [] },
-    mega: { name: 'Forma Mega', type: 'Vacina', element: 'Neutro', photo: '', attacks: [] }
+    bebe2: { name: 'Bebê II', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] },
+    novato: { name: index === 1 ? 'Parceiro Novato' : 'Parceiro 2', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] },
+    campeao: { name: 'Forma Campeão', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] },
+    perfeito: { name: 'Forma Perfeita', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] },
+    mega: { name: 'Forma Mega', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] }
   },
-  armor: { ...FALLBACK_ARMOR[0] },
-  jogress: { ...FALLBACK_JOGRESS[0] },
-  burst: { ...FALLBACK_BURST[0], turnsLeft: 3, ruinMode: false }
+  armor: { ...FALLBACK_ARMOR[0], element2: '' },
+  jogress: { ...FALLBACK_JOGRESS[0], element2: '' },
+  burst: { ...FALLBACK_BURST[0], element2: '', turnsLeft: 3, ruinMode: false }
 });
 
 const createExampleSheet = () => ({
@@ -1528,6 +1563,7 @@ export default function App() {
   const [autoEvoCost, setAutoEvoCost] = useState(true);
   const [targetType, setTargetType] = useState('');
   const [targetElement, setTargetElement] = useState('');
+  const [targetElement2, setTargetElement2] = useState('');
   const [expandedArchetype, setExpandedArchetype] = useState(true);
 
   // Rolador & Log
@@ -1571,6 +1607,8 @@ export default function App() {
   const tamerPhotoRef = useRef(null);
   const manualCsvRef = useRef(null);
   const saveTimeoutRef = useRef(null);
+  const pendingSaveRef = useRef(null);
+  const lastLocalSaveAtRef = useRef({});
   const campaignLogCtxRef = useRef({ campaignId: null, userId: null, isGM: false, actorName: 'Domador' });
   const dice3dEnabledRef = useRef(dice3dEnabled);
   const animatedRollIdsRef = useRef(new Set());
@@ -1771,7 +1809,17 @@ export default function App() {
         snapshot.forEach((d) => loaded.push({ ...d.data(), id: d.id }));
         loaded.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         if (loaded.length > 0) {
-          setSheets(loaded);
+          setSheets((prev) => {
+            const prevById = new Map(prev.map((s) => [s.id, s]));
+            return loaded.map((remote) => {
+              const localTs = lastLocalSaveAtRef.current[remote.id] || 0;
+              const localVer = prevById.get(remote.id);
+              if (localVer && localTs > (remote.updatedAt || 0)) {
+                return localVer;
+              }
+              return remote;
+            });
+          });
           setActiveSheetId((prev) => (prev && loaded.some((s) => s.id === prev) ? prev : loaded[0].id));
           setSyncStatus('saved');
         } else {
@@ -1857,7 +1905,17 @@ export default function App() {
         const list = [];
         snapshot.forEach((d) => list.push({ ...d.data(), id: d.id }));
         list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-        setCampaignSheets(list);
+        setCampaignSheets((prev) => {
+          const prevById = new Map(prev.map((s) => [s.id, s]));
+          return list.map((remote) => {
+            const localTs = lastLocalSaveAtRef.current[remote.id] || 0;
+            const localVer = prevById.get(remote.id);
+            if (localVer && localTs > (remote.updatedAt || 0)) {
+              return localVer;
+            }
+            return remote;
+          });
+        });
         setActiveCampaignSheetId((prev) => (prev && list.some((s) => s.id === prev) ? prev : null));
       },
       (err) => {
@@ -2121,6 +2179,122 @@ export default function App() {
     };
   }, [activeCampaign, user, isSpeakingAsGM, currentActorName]);
 
+  const persistSheetNow = useCallback((payload) => {
+    if (!payload || !db) return;
+    const { isCampaign, campaignId, userId, sheet } = payload;
+    if (!sheet?.id || !userId) return;
+
+    if (isCampaign && campaignId) {
+      setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', campaignId, 'sheets', sheet.id),
+        sanitizeForFirestore(sheet)
+      )
+        .then(() => {
+          setSyncStatus('saved');
+          const linked = (boardTokensRef.current || []).filter(
+            (tk) => !tk.deleted && tk.linkedSheetId === sheet.id && tk.ownerId === userId
+          );
+          linked.forEach((tk) => {
+            const stats = computeSheetTokenStats(sheet, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
+            if (
+              tk.hp !== stats.hp ||
+              tk.hpMax !== stats.hpMax ||
+              tk.hpTemp !== stats.hpTemp ||
+              tk.pvin !== stats.pvin ||
+              tk.pvinMax !== stats.pvinMax ||
+              tk.name !== stats.name ||
+              (stats.photo && tk.photo !== stats.photo)
+            ) {
+              const evNow = Date.now();
+              const evDocId = `__tkev_${evNow}-${Math.floor(Math.random() * 9999)}`;
+              const logicalTokenId = tk.tokenId || tk.id;
+              const prevDocId = tk._docId;
+              setDoc(
+                doc(db, 'artifacts', appId, 'campaigns', campaignId, 'rolls', evDocId),
+                sanitizeForFirestore({
+                  ...tk,
+                  id: evDocId,
+                  tokenId: logicalTokenId,
+                  type: 'board_token',
+                  name: stats.name,
+                  photo: stats.photo || tk.photo || '',
+                  hp: stats.hp,
+                  hpMax: stats.hpMax,
+                  hpTemp: stats.hpTemp,
+                  pvin: stats.pvin,
+                  pvinMax: stats.pvinMax,
+                  userId,
+                  actorName: stats.name,
+                  createdAt: tk.createdAt || evNow,
+                  updatedAt: evNow
+                })
+              ).then(() => {
+                if (prevDocId && prevDocId !== evDocId) {
+                  deleteDoc(doc(db, 'artifacts', appId, 'campaigns', campaignId, 'rolls', prevDocId)).catch(() => {});
+                }
+              }).catch(() => {});
+            }
+          });
+        })
+        .catch((err) => {
+          console.error('Erro ao salvar ficha na mesa:', err);
+          setSyncStatus('error');
+        });
+    } else {
+      setDoc(
+        doc(db, 'artifacts', appId, 'users', userId, 'sheets', sheet.id),
+        sanitizeForFirestore(sheet)
+      )
+        .then(() => setSyncStatus('saved'))
+        .catch((err) => {
+          console.error('Erro ao salvar ficha:', err);
+          setSyncStatus('error');
+        });
+    }
+  }, []);
+
+  const flushPendingSave = useCallback(() => {
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+    if (pendingSaveRef.current) {
+      const toSave = pendingSaveRef.current;
+      pendingSaveRef.current = null;
+      persistSheetNow(toSave);
+    }
+  }, [persistSheetNow]);
+
+  // Garante gravação imediata ao sair da ficha, trocar de aba/mesa ou fechar o navegador
+  useEffect(() => {
+    flushPendingSave();
+  }, [activeSheetId, activeCampaignSheetId, activeCampaignId, campaignView, boardSheetDrawerOpen, flushPendingSave]);
+
+  useEffect(() => {
+    const onHide = () => flushPendingSave();
+    window.addEventListener('beforeunload', onHide);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('beforeunload', onHide);
+      document.removeEventListener('visibilitychange', onHide);
+      flushPendingSave();
+    };
+  }, [flushPendingSave]);
+
+  const scheduleSheetSave = useCallback((payload) => {
+    if (!db || !payload?.userId || !payload?.sheet?.id) return;
+    // Se havia outra ficha pendente na fila, salva ela imediatamente antes de agendar a nova
+    if (pendingSaveRef.current && pendingSaveRef.current.sheet?.id !== payload.sheet.id) {
+      flushPendingSave();
+    }
+    pendingSaveRef.current = payload;
+    setSyncStatus('saving');
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    saveTimeoutRef.current = setTimeout(() => {
+      flushPendingSave();
+    }, 250);
+  }, [flushPendingSave]);
+
   const updateSheet = useCallback((updater) => {
     if (isReadOnly) {
       showToast('Modo Visualização do Mestre: apenas o dono pode editar esta ficha.', 'info');
@@ -2131,76 +2305,25 @@ export default function App() {
       setCampaignSheets((prev) => {
         const idx = prev.findIndex((s) => s.id === activeCampaignSheetId);
         if (idx === -1) return prev;
+        // Clona profundamente antes de passar ao updater para evitar mutação em React/useMemo
+        const cloned = JSON.parse(JSON.stringify(prev[idx]));
+        const now = Date.now();
         const nextSheet = {
-          ...(typeof updater === 'function' ? updater(prev[idx]) : updater),
+          ...(typeof updater === 'function' ? updater(cloned) : updater),
           ownerId: prev[idx].ownerId || user.uid,
           ownerName: prev[idx].ownerName || user.displayName || user.email?.split('@')[0] || 'Jogador',
           campaignId: activeCampaign.id,
-          updatedAt: Date.now()
+          updatedAt: now
         };
+        lastLocalSaveAtRef.current[nextSheet.id] = now;
         const nextList = [...prev];
         nextList[idx] = nextSheet;
-
-        setSyncStatus('saving');
-        if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-        saveTimeoutRef.current = setTimeout(() => {
-          setDoc(
-            doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'sheets', nextSheet.id),
-            sanitizeForFirestore(nextSheet)
-          )
-            .then(() => {
-              setSyncStatus('saved');
-              // Sincroniza PV, PVT e PVin com tokens vinculados no Tabuleiro Tático
-              const linked = (boardTokensRef.current || []).filter(
-                (tk) => !tk.deleted && tk.linkedSheetId === nextSheet.id && tk.ownerId === user.uid
-              );
-              linked.forEach((tk) => {
-                const stats = computeSheetTokenStats(nextSheet, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
-                if (
-                  tk.hp !== stats.hp ||
-                  tk.hpMax !== stats.hpMax ||
-                  tk.hpTemp !== stats.hpTemp ||
-                  tk.pvin !== stats.pvin ||
-                  tk.pvinMax !== stats.pvinMax ||
-                  tk.name !== stats.name ||
-                  (stats.photo && tk.photo !== stats.photo)
-                ) {
-                  const evNow = Date.now();
-                  const evDocId = `__tkev_${evNow}-${Math.floor(Math.random() * 9999)}`;
-                  const logicalTokenId = tk.tokenId || tk.id;
-                  const prevDocId = tk._docId;
-                  setDoc(
-                    doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', evDocId),
-                    sanitizeForFirestore({
-                      ...tk,
-                      id: evDocId,
-                      tokenId: logicalTokenId,
-                      type: 'board_token',
-                      name: stats.name,
-                      photo: stats.photo || tk.photo || '',
-                      hp: stats.hp,
-                      hpMax: stats.hpMax,
-                      hpTemp: stats.hpTemp,
-                      pvin: stats.pvin,
-                      pvinMax: stats.pvinMax,
-                      userId: user.uid,
-                      actorName: stats.name,
-                      createdAt: tk.createdAt || evNow,
-                      updatedAt: evNow
-                    })
-                  ).then(() => {
-                    if (prevDocId && prevDocId !== evDocId) {
-                      deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevDocId)).catch(() => {});
-                    }
-                  }).catch(() => {});
-                }
-              });
-            })
-            .catch((err) => {
-              console.error('Erro ao salvar ficha na mesa:', err);
-              setSyncStatus('error');
-            });
-        }, 700);
+        scheduleSheetSave({
+          isCampaign: true,
+          campaignId: activeCampaign.id,
+          userId: user.uid,
+          sheet: nextSheet
+        });
         return nextList;
       });
       return;
@@ -2209,31 +2332,26 @@ export default function App() {
     setSheets((prev) => {
       const idx = prev.findIndex((s) => s.id === (activeSheetId || prev[0]?.id));
       if (idx === -1) return prev;
+      const cloned = JSON.parse(JSON.stringify(prev[idx]));
+      const now = Date.now();
       const nextSheet = {
-        ...(typeof updater === 'function' ? updater(prev[idx]) : updater),
-        updatedAt: Date.now()
+        ...(typeof updater === 'function' ? updater(cloned) : updater),
+        updatedAt: now
       };
+      lastLocalSaveAtRef.current[nextSheet.id] = now;
       const nextList = [...prev];
       nextList[idx] = nextSheet;
-
       if (user && db) {
-        setSyncStatus('saving');
-        if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-        saveTimeoutRef.current = setTimeout(() => {
-          setDoc(
-            doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', nextSheet.id),
-            sanitizeForFirestore(nextSheet)
-          )
-            .then(() => setSyncStatus('saved'))
-            .catch((err) => {
-              console.error('Erro ao salvar ficha:', err);
-              setSyncStatus('error');
-            });
-        }, 700);
+        scheduleSheetSave({
+          isCampaign: false,
+          campaignId: null,
+          userId: user.uid,
+          sheet: nextSheet
+        });
       }
       return nextList;
     });
-  }, [activeSheetId, activeCampaignSheetId, activeCampaign, isViewingCampaignSheet, isReadOnly, user, showToast]);
+  }, [activeSheetId, activeCampaignSheetId, activeCampaign, isViewingCampaignSheet, isReadOnly, user, showToast, scheduleSheetSave]);
 
   const addNewSheet = useCallback((newSheet) => {
     setSheets((prev) => [newSheet, ...prev]);
@@ -2946,19 +3064,18 @@ export default function App() {
     } else {
       const stageObj = NORMAL_STAGES.find((s) => s.id === digimon.stage) || NORMAL_STAGES[1];
       const mod = stageObj.attrMod;
+      // Ficha Oficial: Bebê II = Atributo Novato - 2 (pode ficar negativo, ex.: -2 se Base=0) e PV = max(1, PV Novato - 20)
       eff = {
-        forca: digimon.stage === 'bebe2' ? Math.max(1, (Number(base.forca) || 0) + mod) : (Number(base.forca) || 0) + mod,
-        espirito: digimon.stage === 'bebe2' ? Math.max(1, (Number(base.espirito) || 0) + mod) : (Number(base.espirito) || 0) + mod,
-        agilidade: digimon.stage === 'bebe2' ? Math.max(1, (Number(base.agilidade) || 0) + mod) : (Number(base.agilidade) || 0) + mod,
-        resistencia: digimon.stage === 'bebe2' ? Math.max(1, (Number(base.resistencia) || 0) + mod) : (Number(base.resistencia) || 0) + mod
+        forca: (Number(base.forca) || 0) + mod,
+        espirito: (Number(base.espirito) || 0) + mod,
+        agilidade: (Number(base.agilidade) || 0) + mod,
+        resistencia: (Number(base.resistencia) || 0) + mod
       };
-      hpMax = digimon.stage === 'bebe2' ? 1 : hpRookie + stageObj.hpBonus;
+      hpMax = Math.max(1, hpRookie + stageObj.hpBonus);
       speed = stageObj.speed;
     }
 
-    const def = digimon.mode === 'normal' && digimon.stage === 'bebe2'
-      ? 8 + (Number(base.agilidade) || 0)
-      : 10 + eff.agilidade;
+    const def = 10 + eff.agilidade;
     const maxAttr = Math.max(eff.forca, eff.espirito, eff.agilidade);
     const cd = 8 + maxAttr + prof;
 
@@ -2985,7 +3102,8 @@ export default function App() {
     const count = mode === 'abs' ? 3 : mode === 'adv' || mode === 'dis' ? 2 : 1;
     const rolls = Array.from({ length: count }, () => rollDie(20));
     const chosen = mode === 'dis' ? Math.min(...rolls) : Math.max(...rolls);
-    const total = chosen + bonus;
+    const rawTotal = chosen + bonus;
+    const total = Math.max(1, rawTotal);
     const isCrit = chosen === 20;
     const isFail = chosen === 1;
     const modeLabel = mode === 'adv' ? 'Vantagem 2d20' : mode === 'dis' ? 'Desvantagem 2d20' : mode === 'abs' ? 'Sobrecarga 3d20' : 'Normal';
@@ -2994,7 +3112,7 @@ export default function App() {
       type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
       title: label,
       total,
-      detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${bonus >= 0 ? `+ ${bonus}` : `- ${Math.abs(bonus)}`}`,
+      detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${bonus >= 0 ? `+ ${bonus}` : `- ${Math.abs(bonus)}`}${rawTotal < 1 ? ' (Mínimo 1)' : ''}`,
       dice3d: { sides: 20, rolls, chosen, bonus, mode }
     });
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
@@ -3037,7 +3155,7 @@ export default function App() {
     }
 
     const atkElem = atk.element || digiStats.activeForm.element || 'Neutro';
-    const adv = calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement);
+    const adv = calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2);
     const ruinBonus = digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0;
     const attrBonus = digiStats.eff[atk.attr] || 0;
     const res = parseAndRollDice(atk.dice, adv.total + ruinBonus, attrBonus);
@@ -3063,9 +3181,39 @@ export default function App() {
     updateSheet((s) => {
       const d = [...s.digimons];
       const cur = d[activeDigimonIdx];
-      const newMax = stageId === 'bebe2' ? 1 : digiStats.hpRookie + st.hpBonus;
-      const nextHp = stageId === 'bebe2' ? 1 : Math.min(newMax, cur.hpCurrent + (autoEvoCost ? st.healOnEvo : 0));
-      d[activeDigimonIdx] = { ...cur, mode: 'normal', stage: stageId, hpCurrent: nextHp };
+      const oldMax = Math.max(1, digiStats.hpMax);
+      const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldMax;
+      const wasFullHp = safeCurHp >= oldMax;
+      const newMax = Math.max(1, digiStats.hpRookie + st.hpBonus);
+
+      let nextHp = safeCurHp;
+      let nextHpBeforeBebe = cur.hpBeforeBebe;
+
+      if (stageId === 'bebe2') {
+        if (cur.stage !== 'bebe2') nextHpBeforeBebe = safeCurHp;
+        nextHp = wasFullHp ? newMax : Math.min(newMax, safeCurHp);
+      } else if (cur.stage === 'bebe2') {
+        if (wasFullHp) {
+          nextHp = newMax;
+        } else if (Number.isFinite(Number(cur.hpBeforeBebe))) {
+          nextHp = Math.min(newMax, Number(cur.hpBeforeBebe) + (autoEvoCost ? st.healOnEvo : 0));
+        } else {
+          nextHp = Math.min(newMax, safeCurHp + (autoEvoCost ? st.healOnEvo : 0));
+        }
+        nextHpBeforeBebe = null;
+      } else {
+        nextHp = wasFullHp && !autoEvoCost
+          ? newMax
+          : Math.min(newMax, safeCurHp + (autoEvoCost ? st.healOnEvo : 0));
+      }
+
+      d[activeDigimonIdx] = {
+        ...cur,
+        mode: 'normal',
+        stage: stageId,
+        hpCurrent: Math.max(0, nextHp),
+        hpBeforeBebe: nextHpBeforeBebe
+      };
       return {
         ...s,
         tamer: { ...s.tamer, pvinCurrent: Math.max(0, s.tamer.pvinCurrent - cost) },
@@ -3078,7 +3226,7 @@ export default function App() {
       title: `DIGIEVOLUÇÃO: ${formName}!`,
       detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${autoEvoCost && st.healOnEvo ? ` | Cura de Batalha +${st.healOnEvo} PV` : ''}`
     });
-    showToast(`Evoluiu para ${formName}!`, 'success');
+    showToast(`Forma alterada para ${formName}!`, 'success');
   };
 
   const handleActivateSpecialMode = (mode) => {
@@ -3156,6 +3304,7 @@ export default function App() {
     if (!type) return;
 
     if (type === 'digimons') {
+      const elems = splitDualElements(item.element, item.element2);
       updateSheet((s) => {
         const d = [...s.digimons];
         const cur = d[activeDigimonIdx];
@@ -3163,7 +3312,8 @@ export default function App() {
         forms[cur.stage] = {
           name: item.name,
           type: item.type,
-          element: item.element,
+          element: elems.element,
+          element2: elems.element2,
           photo: item.photo || '',
           attacks: item.attacks.map((a) => ({ ...a, id: 'atk-' + Date.now() + Math.random() }))
         };
@@ -3172,26 +3322,29 @@ export default function App() {
       });
       showToast(`${item.name} preenchido automaticamente!`, 'success');
     } else if (type === 'armor') {
+      const elems = splitDualElements(item.element, item.element2);
       updateSheet((s) => {
         const d = [...s.digimons];
-        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'armor', armor: { ...item } };
+        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'armor', armor: { ...item, element: elems.element, element2: elems.element2 } };
         return { ...s, digimons: d };
       });
       showToast(`Forma Armor ${item.name} carregada!`, 'success');
     } else if (type === 'jogress') {
+      const elems = splitDualElements(item.element, item.element2);
       updateSheet((s) => {
         const d = [...s.digimons];
-        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'jogress', jogress: { ...item } };
+        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'jogress', jogress: { ...item, element: elems.element, element2: elems.element2 } };
         return { ...s, digimons: d };
       });
       showToast(`Forma Jogress ${item.name} carregada!`, 'success');
     } else if (type === 'burst') {
+      const elems = splitDualElements(item.element, item.element2);
       updateSheet((s) => {
         const d = [...s.digimons];
         d[activeDigimonIdx] = {
           ...d[activeDigimonIdx],
           mode: 'burst',
-          burst: { ...item, turnsLeft: 3, ruinMode: false }
+          burst: { ...item, element: elems.element, element2: elems.element2, turnsLeft: 3, ruinMode: false }
         };
         return { ...s, digimons: d };
       });
@@ -3277,7 +3430,7 @@ export default function App() {
   };
 
   const liveCatalogCount = Object.values(catalogs).filter((c) => c.live).length;
-  const advPreview = calculateAdvantage(digiStats.activeForm.type, digiStats.activeForm.element, targetType, targetElement);
+  const advPreview = calculateAdvantage(digiStats.activeForm.type, digiStats.activeForm.element, targetType, targetElement, targetElement2);
 
   // ============================================================================
   // TELAS DE CARREGAMENTO E LOGIN INICIAL
@@ -3858,26 +4011,47 @@ export default function App() {
                 <section className="lg:col-span-7 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-4">
                   {/* PV */}
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-bold text-rose-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> PV do Domador</span>
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="font-black text-base text-white">{tamer.hpCurrent}</span>
-                        <span className="text-slate-400">/ {tamerStats.hpMax}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={tamerStats.hpMax}
+                          value={tamer.hpCurrent ?? 0}
+                          onChange={(e) => {
+                            const raw = e.target.value === '' ? 0 : Number(e.target.value);
+                            if (Number.isNaN(raw)) return;
+                            updateSheet((s) => ({
+                              ...s,
+                              tamer: { ...s.tamer, hpCurrent: Math.max(0, Math.min(tamerStats.hpMax, raw)) }
+                            }));
+                          }}
+                          className="w-14 bg-slate-950 border border-rose-500/40 focus:border-rose-400 rounded-lg px-1.5 py-0.5 text-center font-black text-base text-white outline-none"
+                        />
+                        <span className="text-slate-400 font-bold">/ {tamerStats.hpMax}</span>
                         <label className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-0.5 text-[11px] text-sky-300">
-                          PVT: <input type="number" min={0} value={tamer.hpTemp} onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, hpTemp: Math.max(0, Number(e.target.value) || 0) } }))} className="w-10 bg-transparent outline-none font-bold text-center" />
+                          PVT: <input type="number" min={0} value={tamer.hpTemp ?? 0} onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, hpTemp: Math.max(0, Number(e.target.value) || 0) } }))} className="w-10 bg-transparent outline-none font-bold text-center" />
                         </label>
                       </div>
                     </div>
                     <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                      <div className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all" style={{ width: `${Math.min(100, (tamer.hpCurrent / Math.max(1, tamerStats.hpMax)) * 100)}%` }} />
+                      <div className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all" style={{ width: `${Math.min(100, ((Number(tamer.hpCurrent) || 0) / Math.max(1, tamerStats.hpMax)) * 100)}%` }} />
                     </div>
-                    <div className="flex gap-1.5 flex-wrap">
+                    <div className="flex gap-1.5 flex-wrap items-center">
                       {[-5, -1, 1, 5].map((d) => (
-                        <button key={d} onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, hpCurrent: Math.max(0, Math.min(tamerStats.hpMax, s.tamer.hpCurrent + d)) } }))}
+                        <button key={d} onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, hpCurrent: Math.max(0, Math.min(tamerStats.hpMax, (Number(s.tamer.hpCurrent) || 0) + d)) } }))}
                           className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${d < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'}`}>
                           {d > 0 ? `+${d}` : d}
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        onClick={() => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, hpCurrent: tamerStats.hpMax } }))}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold border bg-cyan-950/60 hover:bg-cyan-900/70 border-cyan-500/40 text-cyan-300"
+                      >
+                        Máx ({tamerStats.hpMax})
+                      </button>
                     </div>
                   </div>
                   {/* PVin */}
@@ -4080,7 +4254,9 @@ export default function App() {
                             <span className="text-xs font-bold text-white">{st.short}</span>
                             {locked && <Lock className="w-3 h-3 text-slate-500" />}
                           </div>
-                          <div className="text-[10px] text-cyan-400 mt-0.5">{st.cost} PVin • Nv {st.reqLevel}+</div>
+                          <div className="text-[10px] text-cyan-400 mt-0.5">
+                            {st.id === 'bebe2' ? 'Atrib -2 • PV -20' : `${st.cost} PVin • Nv ${st.reqLevel}+`}
+                          </div>
                         </button>
                       );
                     })}
@@ -4208,7 +4384,7 @@ export default function App() {
                   </div>
 
                   <div className="flex-1 w-full space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                       <div>
                         <label className="text-[11px] uppercase text-slate-400 font-semibold">Nome do Digimon</label>
                         <input
@@ -4241,9 +4417,9 @@ export default function App() {
                         </select>
                       </div>
                       <div>
-                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Elemento</label>
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Elemento 1</label>
                         <select
-                          value={digiStats.activeForm.element}
+                          value={digiStats.activeForm.element || 'Neutro'}
                           onChange={(e) => updateSheet((s) => {
                             const d = [...s.digimons];
                             const cur = d[activeDigimonIdx];
@@ -4256,6 +4432,23 @@ export default function App() {
                           {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
                         </select>
                       </div>
+                      <div>
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Elemento 2 (Opc.)</label>
+                        <select
+                          value={digiStats.activeForm.element2 || ''}
+                          onChange={(e) => updateSheet((s) => {
+                            const d = [...s.digimons];
+                            const cur = d[activeDigimonIdx];
+                            if (cur.mode === 'normal') cur.forms[cur.stage].element2 = e.target.value;
+                            else cur[cur.mode].element2 = e.target.value;
+                            return { ...s, digimons: d };
+                          })}
+                          className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-orange-400 rounded-xl px-3 py-2 text-sm text-amber-200 outline-none"
+                        >
+                          <option value="">Nenhum</option>
+                          {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+                        </select>
+                      </div>
                     </div>
 
                     {/* 5 Boxes de Combate */}
@@ -4263,8 +4456,8 @@ export default function App() {
                       {[
                         { label: 'Armadura', val: digiStats.def, color: 'text-cyan-300' },
                         { label: 'CD Hab.', val: digiStats.cd, color: 'text-purple-300' },
-                        { label: 'Bôn. For', val: `+${digiStats.atkBonus}`, color: 'text-orange-300' },
-                        { label: 'Bôn. Esp', val: `+${digiStats.skillBonus}`, color: 'text-sky-300' },
+                        { label: 'Bôn. For', val: formatMod(digiStats.atkBonus), color: 'text-orange-300' },
+                        { label: 'Bôn. Esp', val: formatMod(digiStats.skillBonus), color: 'text-sky-300' },
                         { label: 'Desloc.', val: `${digiStats.speed}m`, color: 'text-emerald-300' }
                       ].map((b) => (
                         <div key={b.label} className="bg-slate-950 border border-slate-800 rounded-xl p-2 text-center">
@@ -4281,10 +4474,28 @@ export default function App() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> PV do Digimon</span>
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="text-base font-black text-white">{digimon.hpCurrent}</span>
-                      <span className="text-slate-400">/ {digiStats.hpMax}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={digiStats.hpMax}
+                        value={digimon.hpCurrent ?? 0}
+                        onChange={(e) => {
+                          const raw = e.target.value === '' ? 0 : Number(e.target.value);
+                          if (Number.isNaN(raw)) return;
+                          updateSheet((s) => {
+                            const d = [...s.digimons];
+                            d[activeDigimonIdx] = {
+                              ...d[activeDigimonIdx],
+                              hpCurrent: Math.max(0, Math.min(digiStats.hpMax, raw))
+                            };
+                            return { ...s, digimons: d };
+                          });
+                        }}
+                        className="w-16 bg-slate-950 border border-emerald-500/40 focus:border-emerald-400 rounded-lg px-1.5 py-0.5 text-center text-base font-black text-white outline-none"
+                      />
+                      <span className="text-slate-400 font-bold">/ {digiStats.hpMax}</span>
                       <label className="bg-slate-950 border border-amber-500/40 rounded-lg px-2 py-0.5 text-[11px] text-amber-300">
-                        PVT: <input type="number" min={0} value={digimon.hpTemp} onChange={(e) => updateSheet((s) => {
+                        PVT: <input type="number" min={0} value={digimon.hpTemp ?? 0} onChange={(e) => updateSheet((s) => {
                           const d = [...s.digimons];
                           d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpTemp: Math.max(0, Number(e.target.value) || 0) };
                           return { ...s, digimons: d };
@@ -4293,18 +4504,30 @@ export default function App() {
                     </div>
                   </div>
                   <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                    <div className="h-full bg-gradient-to-r from-emerald-600 to-cyan-400 transition-all" style={{ width: `${Math.min(100, (digimon.hpCurrent / Math.max(1, digiStats.hpMax)) * 100)}%` }} />
+                    <div className="h-full bg-gradient-to-r from-emerald-600 to-cyan-400 transition-all" style={{ width: `${Math.min(100, ((Number(digimon.hpCurrent) || 0) / Math.max(1, digiStats.hpMax)) * 100)}%` }} />
                   </div>
-                  <div className="flex gap-1.5 flex-wrap">
+                  <div className="flex gap-1.5 flex-wrap items-center">
                     {[-10, -5, -1, 1, 5, 10].map((delta) => (
                       <button key={delta} onClick={() => updateSheet((s) => {
                         const d = [...s.digimons];
-                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpCurrent: Math.max(0, Math.min(digiStats.hpMax, d[activeDigimonIdx].hpCurrent + delta)) };
+                        const curHp = Number.isFinite(Number(d[activeDigimonIdx].hpCurrent)) ? Number(d[activeDigimonIdx].hpCurrent) : 0;
+                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpCurrent: Math.max(0, Math.min(digiStats.hpMax, curHp + delta)) };
                         return { ...s, digimons: d };
                       })} className={`px-2 py-1 rounded-lg text-xs font-bold border ${delta < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'}`}>
                         {delta > 0 ? `+${delta}` : delta}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => updateSheet((s) => {
+                        const d = [...s.digimons];
+                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpCurrent: digiStats.hpMax };
+                        return { ...s, digimons: d };
+                      })}
+                      className="px-2.5 py-1 rounded-lg text-xs font-bold border bg-cyan-950/60 hover:bg-cyan-900/70 border-cyan-500/40 text-cyan-300"
+                    >
+                      Máx ({digiStats.hpMax})
+                    </button>
                   </div>
                 </div>
               </section>
@@ -4324,20 +4547,40 @@ export default function App() {
                         <button onClick={() => rollD20(`${digiStats.activeForm.name}: ${a.label}`, digiStats.eff[a.key])} className="text-xs font-bold uppercase text-slate-300 hover:text-cyan-300 flex items-center gap-1">
                           {a.label} <Dices className="w-3 h-3 text-cyan-400" />
                         </button>
-                        <div className="text-2xl font-black text-cyan-300">{digiStats.eff[a.key]}</div>
+                        <div className={`text-2xl font-black ${digiStats.eff[a.key] < 0 ? 'text-rose-400' : 'text-cyan-300'}`}>
+                          {digiStats.eff[a.key]}
+                        </div>
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                          <span>Base:</span>
+                          <span>Base (Novato):</span>
                           <button onClick={() => updateSheet((s) => {
                             const d = [...s.digimons];
-                            d[activeDigimonIdx].attrs[a.key] = Math.max(0, d[activeDigimonIdx].attrs[a.key] - 1);
+                            const cur = d[activeDigimonIdx];
+                            const oldVal = Number(cur.attrs[a.key]) || 0;
+                            const nextVal = Math.max(0, oldVal - 1);
+                            const nextAttrs = { ...cur.attrs, [a.key]: nextVal };
+                            let nextHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : digiStats.hpMax;
+                            if (a.key === 'resistencia' && nextVal !== oldVal && cur.mode !== 'jogress') {
+                              const newMax = Math.max(1, digiStats.hpMax - (oldVal - nextVal) * 5);
+                              if (nextHp > newMax) nextHp = newMax;
+                            }
+                            d[activeDigimonIdx] = { ...cur, attrs: nextAttrs, hpCurrent: nextHp };
                             return { ...s, digimons: d };
-                          })} className="w-5 h-5 rounded bg-slate-800 flex items-center justify-center">-</button>
+                          })} className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 flex items-center justify-center">-</button>
                           <span className="font-bold text-white w-4 text-center">{digimon.attrs[a.key]}</span>
                           <button onClick={() => updateSheet((s) => {
                             const d = [...s.digimons];
-                            d[activeDigimonIdx].attrs[a.key] += 1;
+                            const cur = d[activeDigimonIdx];
+                            const oldVal = Number(cur.attrs[a.key]) || 0;
+                            const nextVal = oldVal + 1;
+                            const nextAttrs = { ...cur.attrs, [a.key]: nextVal };
+                            let nextHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : digiStats.hpMax;
+                            if (a.key === 'resistencia' && cur.mode !== 'jogress') {
+                              const newMax = Math.max(1, digiStats.hpMax + 5);
+                              if (nextHp >= digiStats.hpMax) nextHp = newMax;
+                            }
+                            d[activeDigimonIdx] = { ...cur, attrs: nextAttrs, hpCurrent: nextHp };
                             return { ...s, digimons: d };
-                          })} className="w-5 h-5 rounded bg-slate-800 flex items-center justify-center">+</button>
+                          })} className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 flex items-center justify-center">+</button>
                         </div>
                       </div>
                     ))}
@@ -4368,7 +4611,7 @@ export default function App() {
                             <span className="truncate font-medium">{sk.name}</span>
                           </label>
                           <button onClick={() => rollD20(`${digiStats.activeForm.name}: ${sk.name}`, bonus)} className="ml-2 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-orange-500 text-orange-300 hover:text-white font-bold">
-                            +{bonus}
+                            {formatMod(bonus)}
                           </button>
                         </div>
                       );
@@ -4390,7 +4633,11 @@ export default function App() {
                       {DIGIMON_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                     </select>
                     <select value={targetElement} onChange={(e) => setTargetElement(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs outline-none">
-                      <option value="">Elemento</option>
+                      <option value="">Elem. 1</option>
+                      {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+                    </select>
+                    <select value={targetElement2} onChange={(e) => setTargetElement2(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs outline-none">
+                      <option value="">Elem. 2</option>
                       {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
                     </select>
                     <span className={`px-2 py-0.5 rounded text-xs font-black ${
