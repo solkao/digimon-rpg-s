@@ -48,6 +48,29 @@ let db = null;
 const appId = typeof __app_id !== 'undefined' ? __app_id : 'digimon-rpg-s';
 const LOCAL_SHEETS_KEY = 'digimon_rpg_s_local_sheets_v1';
 const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
+const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
+
+const COMMUNITY_CATEGORIES = [
+  'Linha Completa',
+  'Digimon Original (OC)',
+  'Build Pronta',
+  'Variante / X-Antibody',
+  'Armor / Espírito',
+  'Chefe / Bestiário'
+];
+
+const FIRESTORE_COMMUNITY_RULES_SNIPPET = `match /artifacts/{appId}/communityDigimons/{postId} {
+  allow read: if true;
+  allow create: if request.auth != null
+    && request.resource.data.authorId == request.auth.uid;
+  allow update: if request.auth != null && (
+    resource.data.authorId == request.auth.uid ||
+    request.resource.data.diff(resource.data).affectedKeys()
+      .hasOnly(['likes', 'importCount', 'comments', 'updatedAt'])
+  );
+  allow delete: if request.auth != null
+    && resource.data.authorId == request.auth.uid;
+}`;
 
 try {
   const firebaseConfig =
@@ -1773,6 +1796,182 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   };
 };
 
+// Helpers de conversão entre Ficha <-> Database do Digi-Blog da Comunidade
+const createEmptyCommunityDigimonData = () => ({
+  attrs: { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 },
+  trainedSkills: [],
+  passives: [],
+  tokenPixelated: true,
+  evolutionTokens: {},
+  includeSpecials: { armor: false, jogress: false, burst: false },
+  forms: {
+    bebe2: { name: '', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] },
+    novato: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] },
+    campeao: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] },
+    perfeito: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] },
+    mega: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] }
+  },
+  armor: {
+    name: '', photo: '', digimental: 'Coragem', element: 'Fogo', element2: '', type: 'Livre',
+    pvt: 40, bonus: { forca: 2, espirito: 0, agilidade: 0, resistencia: 1 },
+    passiveName: '', passiveDesc: '', attacks: []
+  },
+  jogress: {
+    name: '', photo: '', fusion: '', element: 'Neutro', element2: '', type: 'Vacina',
+    hpMax: 200, attrs: { forca: 8, espirito: 8, agilidade: 8, resistencia: 8 }, speed: 12,
+    passiveName: '', passiveDesc: '', attacks: []
+  },
+  burst: {
+    name: '', photo: '', baseForm: '', element: 'Neutro', element2: '', type: 'Vacina',
+    pvt: 100, bonus: { forca: 9, espirito: 9, agilidade: 9, resistencia: 9 }, speed: 12,
+    passiveName: '', passiveDesc: '', attacks: []
+  }
+});
+
+const extractDigimonForCommunityPost = (digimonObj) => {
+  const base = createEmptyCommunityDigimonData();
+  if (!digimonObj) return base;
+  const clone = JSON.parse(JSON.stringify(digimonObj));
+  const evoTokens = { ...(clone.evolutionTokens || {}) };
+  if (!evoTokens.novato && isValidImageUrl(clone.tokenPhoto)) {
+    evoTokens.novato = clone.tokenPhoto;
+  }
+
+  const normalizeForm = (f, fallback) => ({
+    ...fallback,
+    ...(f || {}),
+    name: String(f?.name || '').trim(),
+    type: f?.type || fallback.type,
+    element: f?.element || fallback.element,
+    element2: f?.element2 || '',
+    photo: f?.photo || '',
+    attacks: Array.isArray(f?.attacks)
+      ? f.attacks.map((a, idx) => ({
+          id: a.id || `catk-${Date.now()}-${idx}`,
+          name: a.name || '',
+          dice: a.dice || '1d6',
+          attr: a.attr || 'forca',
+          pvin: Number(a.pvin) || 0,
+          element: a.element || f?.element || 'Neutro',
+          action: a.action || 'Padrão',
+          desc: a.desc || ''
+        }))
+      : []
+  });
+
+  const hasCustomArmor = Boolean(clone.armor?.name && clone.armor.name !== FALLBACK_ARMOR[0].name) || clone.mode === 'armor';
+  const hasCustomJogress = Boolean(clone.jogress?.name && clone.jogress.name !== FALLBACK_JOGRESS[0].name) || clone.mode === 'jogress';
+  const hasCustomBurst = Boolean(clone.burst?.name && clone.burst.name !== FALLBACK_BURST[0].name) || clone.mode === 'burst';
+
+  return {
+    attrs: {
+      forca: Number(clone.attrs?.forca) || 0,
+      espirito: Number(clone.attrs?.espirito) || 0,
+      agilidade: Number(clone.attrs?.agilidade) || 0,
+      resistencia: Number(clone.attrs?.resistencia) || 0
+    },
+    trainedSkills: Array.isArray(clone.trainedSkills) ? clone.trainedSkills : [],
+    passives: Array.isArray(clone.passives)
+      ? clone.passives.map((p, idx) => ({ id: p.id || `cpas-${Date.now()}-${idx}`, name: p.name || '', desc: p.desc || '' }))
+      : [],
+    tokenPixelated: clone.tokenPixelated !== false,
+    evolutionTokens: evoTokens,
+    includeSpecials: {
+      armor: hasCustomArmor,
+      jogress: hasCustomJogress,
+      burst: hasCustomBurst
+    },
+    forms: {
+      bebe2: normalizeForm(clone.forms?.bebe2, base.forms.bebe2),
+      novato: normalizeForm(clone.forms?.novato, base.forms.novato),
+      campeao: normalizeForm(clone.forms?.campeao, base.forms.campeao),
+      perfeito: normalizeForm(clone.forms?.perfeito, base.forms.perfeito),
+      mega: normalizeForm(clone.forms?.mega, base.forms.mega)
+    },
+    armor: normalizeForm(clone.armor, base.armor),
+    jogress: normalizeForm(clone.jogress, base.jogress),
+    burst: normalizeForm(clone.burst, base.burst)
+  };
+};
+
+const buildSheetDigimonFromCommunityPost = (post, tamerForCalc) => {
+  const data = post?.digimonData || createEmptyCommunityDigimonData();
+  const baseTemplate = createDigimonTemplate(false, 1);
+
+  const reIdAttacks = (list, prefix) =>
+    (Array.isArray(list) ? list : []).map((a, idx) => ({
+      ...a,
+      id: `${prefix}-${Date.now()}-${idx}-${Math.floor(Math.random() * 999)}`
+    }));
+
+  const mapNormalForm = (key, fallbackName) => {
+    const src = data.forms?.[key] || {};
+    return {
+      name: String(src.name || '').trim() || fallbackName,
+      type: src.type || 'Vacina',
+      element: src.element || 'Neutro',
+      element2: src.element2 || '',
+      photo: src.photo ? normalizeImageUrl(src.photo) : '',
+      attacks: reIdAttacks(src.attacks, `imp-${key}`)
+    };
+  };
+
+  const hasArmor = Boolean(data.includeSpecials?.armor && data.armor?.name?.trim());
+  const hasJogress = Boolean(data.includeSpecials?.jogress && data.jogress?.name?.trim());
+  const hasBurst = Boolean(data.includeSpecials?.burst && data.burst?.name?.trim());
+
+  const initialStage = data.forms?.novato?.name?.trim()
+    ? 'novato'
+    : (NORMAL_STAGES.find((st) => data.forms?.[st.id]?.name?.trim())?.id || 'novato');
+
+  const assembled = {
+    ...baseTemplate,
+    mode: 'normal',
+    stage: initialStage,
+    attrs: {
+      forca: Number(data.attrs?.forca) || 2,
+      espirito: Number(data.attrs?.espirito) || 2,
+      agilidade: Number(data.attrs?.agilidade) || 2,
+      resistencia: Number(data.attrs?.resistencia) || 2
+    },
+    hpTemp: 0,
+    trainedSkills: Array.isArray(data.trainedSkills) ? [...data.trainedSkills] : [],
+    conditions: [],
+    passives: (Array.isArray(data.passives) ? data.passives : []).map((p, idx) => ({
+      id: `imp-pas-${Date.now()}-${idx}`,
+      name: p.name || 'Passiva',
+      desc: p.desc || ''
+    })),
+    tokenPhoto: '',
+    tokenPixelated: data.tokenPixelated !== false,
+    evolutionTokens: { ...(data.evolutionTokens || {}) },
+    forms: {
+      bebe2: mapNormalForm('bebe2', 'Bebê II'),
+      novato: mapNormalForm('novato', post?.title || 'Parceiro Novato'),
+      campeao: mapNormalForm('campeao', 'Forma Campeão'),
+      perfeito: mapNormalForm('perfeito', 'Forma Perfeita'),
+      mega: mapNormalForm('mega', 'Forma Mega')
+    },
+    armor: hasArmor
+      ? { ...baseTemplate.armor, ...data.armor, photo: data.armor.photo ? normalizeImageUrl(data.armor.photo) : '', attacks: reIdAttacks(data.armor.attacks, 'imp-ar') }
+      : baseTemplate.armor,
+    jogress: hasJogress
+      ? { ...baseTemplate.jogress, ...data.jogress, photo: data.jogress.photo ? normalizeImageUrl(data.jogress.photo) : '', attacks: reIdAttacks(data.jogress.attacks, 'imp-jg') }
+      : baseTemplate.jogress,
+    burst: hasBurst
+      ? { ...baseTemplate.burst, ...data.burst, photo: data.burst.photo ? normalizeImageUrl(data.burst.photo) : '', turnsLeft: 3, ruinMode: false, attacks: reIdAttacks(data.burst.attacks, 'imp-br') }
+      : baseTemplate.burst
+  };
+
+  if (post?.coverPhoto && !assembled.forms[initialStage].photo) {
+    assembled.forms[initialStage].photo = normalizeImageUrl(post.coverPhoto);
+  }
+
+  const calc = computeDigimonCalc(assembled, tamerForCalc || {});
+  assembled.hpCurrent = calc.hpMax;
+  return assembled;
+};
+
 // ============================================================================
 // GERADORES DE FICHAS
 // ============================================================================
@@ -2099,6 +2298,22 @@ export default function App() {
   const [bestiary, setBestiary] = useState([]);
   const [isSyncingBestiary, setIsSyncingBestiary] = useState(false);
   const [bestiaryLastSync, setBestiaryLastSync] = useState(null);
+
+  // Comunidade — Digi-Blog & Database de Digimons Criados
+  const [communityPosts, setCommunityPosts] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_COMMUNITY_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignora erro local
+    }
+    return [];
+  });
+  const [communityDbStatus, setCommunityDbStatus] = useState(db ? 'connecting' : 'local');
+  const [communityShowcaseModalOpen, setCommunityShowcaseModalOpen] = useState(false);
 
   // Navegação e UI
   const [activeTab, setActiveTab] = useState('tamer');
@@ -2443,6 +2658,39 @@ export default function App() {
       },
       (err) => {
         console.error('Erro ao carregar mesas:', err);
+      }
+    );
+    return () => unsub();
+  }, [user]);
+
+  // Escuta a Database Pública do Digi-Blog em tempo real (artifacts/{appId}/communityDigimons)
+  useEffect(() => {
+    if (!db) {
+      setCommunityDbStatus('local');
+      return;
+    }
+    const colRef = collection(db, 'artifacts', appId, 'communityDigimons');
+    const unsub = onSnapshot(
+      colRef,
+      (snapshot) => {
+        const loaded = [];
+        snapshot.forEach((d) => loaded.push({ ...d.data(), id: d.id }));
+        loaded.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setCommunityPosts(loaded);
+        setCommunityDbStatus('live');
+        try {
+          localStorage.setItem(LOCAL_COMMUNITY_KEY, JSON.stringify(loaded.slice(0, 40)));
+        } catch {
+          // ignora limite localStorage
+        }
+      },
+      (err) => {
+        console.warn('Digi-Blog Firestore listener:', err?.code || err);
+        if (err?.code === 'permission-denied') {
+          setCommunityDbStatus('permission_denied');
+        } else {
+          setCommunityDbStatus('local');
+        }
       }
     );
     return () => unsub();
@@ -3728,6 +3976,200 @@ export default function App() {
   }, [showToast]);
 
   // ============================================================================
+  // AÇÕES DA DATABASE DO DIGI-BLOG DA COMUNIDADE
+  // ============================================================================
+  const persistLocalCommunityPosts = useCallback((nextList) => {
+    setCommunityPosts(nextList);
+    try {
+      localStorage.setItem(LOCAL_COMMUNITY_KEY, JSON.stringify(nextList));
+    } catch {
+      // ignora limite localStorage
+    }
+  }, []);
+
+  const handleSaveCommunityPost = useCallback(async (postPayload, existingPost = null) => {
+    const now = Date.now();
+    const isEditing = Boolean(existingPost?.id);
+    const postId = isEditing ? existingPost.id : `cdigi-${now}-${Math.floor(Math.random() * 9999)}`;
+    const authorId = user?.uid || 'local-guest';
+    const authorName = user?.displayName || user?.email?.split('@')[0] || currentSheet?.tamer?.name || 'Domador Local';
+    const authorPhoto = user?.photoURL || '';
+
+    const fullDoc = sanitizeForFirestore({
+      ...postPayload,
+      id: postId,
+      authorId: isEditing ? (existingPost.authorId || authorId) : authorId,
+      authorName: isEditing ? (existingPost.authorName || authorName) : authorName,
+      authorPhoto: isEditing ? (existingPost.authorPhoto || authorPhoto) : authorPhoto,
+      likes: isEditing && Array.isArray(existingPost.likes) ? existingPost.likes : [],
+      comments: isEditing && Array.isArray(existingPost.comments) ? existingPost.comments : [],
+      importCount: isEditing ? (Number(existingPost.importCount) || 0) : 0,
+      createdAt: isEditing ? (existingPost.createdAt || now) : now,
+      updatedAt: now
+    });
+
+    const serializedSize = JSON.stringify(fullDoc).length;
+    if (serializedSize > 900000) {
+      showToast('Post acima de 900KB (muitas imagens pesadas). Remova algum token pesado ou use links do Google Drive.', 'error');
+      return false;
+    }
+
+    if (user && db && communityDbStatus !== 'permission_denied') {
+      try {
+        await setDoc(doc(db, 'artifacts', appId, 'communityDigimons', postId), fullDoc);
+        showToast(isEditing ? `Post "${fullDoc.title}" atualizado na Database!` : `"${fullDoc.title}" publicado no Digi-Blog!`, 'success');
+        return true;
+      } catch (err) {
+        console.error('Erro ao publicar no Digi-Blog:', err);
+        if (err?.code === 'permission-denied') {
+          setCommunityDbStatus('permission_denied');
+          showToast('Permissão pendente no Firestore! Clique em "Ver Regras do Banco" no Digi-Blog para liberar.', 'error');
+          return false;
+        }
+        showToast('Erro ao salvar na Database do Firebase. Tente novamente.', 'error');
+        return false;
+      }
+    }
+
+    const nextList = isEditing
+      ? communityPosts.map((p) => (p.id === postId ? fullDoc : p))
+      : [fullDoc, ...communityPosts];
+    persistLocalCommunityPosts(nextList);
+    showToast(
+      user
+        ? 'Salvo localmente (ative a regra do Firestore para publicar para todos).'
+        : 'Salvo no Digi-Blog local! Faça login para publicar para toda a comunidade.',
+      'info'
+    );
+    return true;
+  }, [user, currentSheet, communityDbStatus, communityPosts, persistLocalCommunityPosts, showToast]);
+
+  const handleDeleteCommunityPost = useCallback((post) => {
+    if (!post?.id) return;
+    setConfirmModal({
+      title: 'Excluir Post do Digi-Blog',
+      message: `Deseja excluir "${post.title}" permanentemente da database?`,
+      onConfirm: async () => {
+        try {
+          if (user && db && communityDbStatus === 'live') {
+            await deleteDoc(doc(db, 'artifacts', appId, 'communityDigimons', post.id));
+          } else {
+            persistLocalCommunityPosts(communityPosts.filter((p) => p.id !== post.id));
+          }
+          showToast(`"${post.title}" removido do Digi-Blog.`, 'info');
+        } catch (err) {
+          console.error('Erro ao excluir post:', err);
+          showToast('Não foi possível excluir este post.', 'error');
+        } finally {
+          setConfirmModal(null);
+        }
+      }
+    });
+  }, [user, communityDbStatus, communityPosts, persistLocalCommunityPosts, showToast]);
+
+  const handleToggleLikeCommunityPost = useCallback(async (post) => {
+    if (!post?.id) return;
+    const uid = user?.uid || 'local-guest';
+    const currentLikes = Array.isArray(post.likes) ? post.likes : [];
+    const alreadyLiked = currentLikes.includes(uid);
+
+    if (user && db && communityDbStatus === 'live') {
+      try {
+        await updateDoc(doc(db, 'artifacts', appId, 'communityDigimons', post.id), {
+          likes: alreadyLiked ? arrayRemove(uid) : arrayUnion(uid)
+        });
+      } catch (err) {
+        console.warn('Erro ao curtir post:', err);
+        showToast('Verifique as regras do Digi-Blog no Firestore para curtir online.', 'info');
+      }
+      return;
+    }
+
+    if (!user && communityDbStatus === 'live') {
+      setAuthModalOpen(true);
+      showToast('Faça login na sua conta para curtir posts da comunidade!', 'info');
+      return;
+    }
+
+    const nextLikes = alreadyLiked ? currentLikes.filter((id) => id !== uid) : [...currentLikes, uid];
+    persistLocalCommunityPosts(communityPosts.map((p) => (p.id === post.id ? { ...p, likes: nextLikes } : p)));
+  }, [user, communityDbStatus, communityPosts, persistLocalCommunityPosts, showToast]);
+
+  const handleAddCommunityComment = useCallback(async (post, rawText) => {
+    const clean = String(rawText || '').trim();
+    if (!post?.id || !clean) return false;
+
+    if (!user && communityDbStatus === 'live') {
+      setAuthModalOpen(true);
+      showToast('Faça login para comentar nos posts da comunidade!', 'info');
+      return false;
+    }
+
+    const commentObj = sanitizeForFirestore({
+      id: `cmt-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      authorId: user?.uid || 'local-guest',
+      authorName: user?.displayName || user?.email?.split('@')[0] || currentSheet?.tamer?.name || 'Domador',
+      authorPhoto: user?.photoURL || '',
+      text: clean,
+      createdAt: Date.now()
+    });
+
+    if (user && db && communityDbStatus === 'live') {
+      try {
+        await updateDoc(doc(db, 'artifacts', appId, 'communityDigimons', post.id), {
+          comments: arrayUnion(commentObj)
+        });
+        return true;
+      } catch (err) {
+        console.warn('Erro ao comentar:', err);
+        showToast('Erro ao enviar comentário. Verifique as regras do Firestore.', 'error');
+        return false;
+      }
+    }
+
+    persistLocalCommunityPosts(
+      communityPosts.map((p) =>
+        p.id === post.id ? { ...p, comments: [...(p.comments || []), commentObj] } : p
+      )
+    );
+    return true;
+  }, [user, currentSheet, communityDbStatus, communityPosts, persistLocalCommunityPosts, showToast]);
+
+  const handleImportCommunityDigimon = useCallback((post, partnerIdx = 0) => {
+    if (!post) return;
+    if (isReadOnly) {
+      showToast('Você está visualizando a ficha de outro jogador (somente leitura). Volte para a sua ficha para importar.', 'error');
+      return;
+    }
+    const targetIdx = partnerIdx === 1 ? 1 : 0;
+    const importedDigi = buildSheetDigimonFromCommunityPost(post, currentSheet?.tamer);
+
+    updateSheet((s) => {
+      const nextDigis = [...(s.digimons || [])];
+      while (nextDigis.length <= targetIdx) {
+        nextDigis.push(createDigimonTemplate(false, nextDigis.length + 1));
+      }
+      nextDigis[targetIdx] = importedDigi;
+      return { ...s, digimons: nextDigis };
+    });
+
+    setActiveDigimonIdx(targetIdx);
+    setActiveTab('digimon');
+    setCommunityShowcaseModalOpen(false);
+    showToast(`"${post.title}" importado com todas as evoluções, fotos e habilidades no Parceiro ${targetIdx + 1}!`, 'success');
+
+    if (user && db && communityDbStatus === 'live' && post.id) {
+      updateDoc(doc(db, 'artifacts', appId, 'communityDigimons', post.id), {
+        importCount: (Number(post.importCount) || 0) + 1
+      }).catch(() => {});
+    } else if (communityDbStatus !== 'live') {
+      persistLocalCommunityPosts(
+        communityPosts.map((p) => (p.id === post.id ? { ...p, importCount: (Number(p.importCount) || 0) + 1 } : p))
+      );
+    }
+  }, [isReadOnly, currentSheet, updateSheet, user, communityDbStatus, communityPosts, persistLocalCommunityPosts, showToast]);
+
+  // ============================================================================
   // CÁLCULOS AUTOMÁTICOS (DOMADOR & DIGIMON)
   // ============================================================================
   const tamer = currentSheet.tamer;
@@ -4345,6 +4787,29 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+            {/* Botão Digi-Blog da Comunidade */}
+            <button
+              onClick={() => {
+                if (activeCampaign && campaignView === 'dashboard') {
+                  setCommunityShowcaseModalOpen(true);
+                } else {
+                  setActiveTab('community');
+                }
+              }}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
+                activeTab === 'community' && (!activeCampaign || campaignView === 'sheet')
+                  ? 'bg-gradient-to-r from-fuchsia-600/40 to-cyan-500/40 border-fuchsia-400 text-white shadow shadow-fuchsia-500/20'
+                  : 'bg-fuchsia-950/50 hover:bg-fuchsia-900/50 border-fuchsia-500/40 text-fuchsia-200'
+              }`}
+              title="Digi-Blog da Comunidade: publique e importe ideias de Digimons completos"
+            >
+              <Dna className="w-3.5 h-3.5 text-fuchsia-400" />
+              <span className="hidden sm:inline">Digi-Blog</span>
+              {communityPosts.length > 0 && (
+                <span className="bg-fuchsia-500/25 px-1.5 rounded text-[10px]">{communityPosts.length}</span>
+              )}
+            </button>
+
             {/* Botão Divulgação & Livros do Sistema */}
             <button
               onClick={() => {
@@ -4650,12 +5115,13 @@ export default function App() {
               )}
               <div className={isVttMode ? 'flex-1 overflow-y-auto p-3 sm:p-5 space-y-4' : 'space-y-4'}>
               {/* ABAS */}
-              <nav className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
+              <nav className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
                 {[
                   { id: 'tamer', label: 'Domador', icon: User },
                   { id: 'digimon', label: 'Digimon Parceiro', icon: Flame },
                   { id: 'inventory', label: 'Inventário & Loja', icon: Backpack },
                   { id: 'lore', label: 'Personagem & Sessões', icon: BookOpen },
+                  { id: 'community', label: 'Digi-Blog', icon: Dna, badge: communityPosts.length },
                   { id: 'system', label: 'O Sistema', icon: BookMarked }
                 ].map((tab) => {
                   const Icon = tab.icon;
@@ -4670,8 +5136,13 @@ export default function App() {
                           : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
                       }`}
                     >
-                      <Icon className={`w-4 h-4 ${active ? 'text-orange-400' : ''}`} />
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-orange-400' : ''}`} />
                       <span className="truncate">{tab.label}</span>
+                      {tab.badge > 0 && (
+                        <span className="px-1.5 rounded-full text-[10px] font-black bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-500/35 shrink-0">
+                          {tab.badge}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -6530,7 +7001,28 @@ export default function App() {
           )}
 
           {/* ============================================================== */}
-          {/* ABA 5: O SISTEMA (DIVULGAÇÃO, CAPA OFICIAL & LINKS)            */}
+          {/* ABA 5: DIGI-BLOG DA COMUNIDADE (IDEIAS & DATABASE DE DIGIMONS) */}
+          {/* ============================================================== */}
+          {activeTab === 'community' && (
+            <CommunityDigiBlog
+              posts={communityPosts}
+              dbStatus={communityDbStatus}
+              user={user}
+              currentSheet={currentSheet}
+              activeDigimonIdx={activeDigimonIdx}
+              isReadOnly={isReadOnly}
+              onSavePost={handleSaveCommunityPost}
+              onDeletePost={handleDeleteCommunityPost}
+              onToggleLike={handleToggleLikeCommunityPost}
+              onAddComment={handleAddCommunityComment}
+              onImportToSheet={handleImportCommunityDigimon}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              showToast={showToast}
+            />
+          )}
+
+          {/* ============================================================== */}
+          {/* ABA 6: O SISTEMA (DIVULGAÇÃO, CAPA OFICIAL & LINKS)            */}
           {/* ============================================================== */}
           {activeTab === 'system' && (
             <SystemShowcaseSection showToast={showToast} />
@@ -6868,6 +7360,31 @@ export default function App() {
           onConfirm={() => executeRollAttackDamage(damageRollModal)}
           onClose={() => setDamageRollModal(null)}
         />
+      )}
+
+      {/* MODAL: DIGI-BLOG DA COMUNIDADE (ACESSO RÁPIDO PELO PAINEL DA MESA) */}
+      {communityShowcaseModalOpen && (
+        <div className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+          <div className="w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#070b14] border border-fuchsia-500/40 p-4 sm:p-5 shadow-2xl">
+            <CommunityDigiBlog
+              isModal
+              onClose={() => setCommunityShowcaseModalOpen(false)}
+              posts={communityPosts}
+              dbStatus={communityDbStatus}
+              user={user}
+              currentSheet={currentSheet}
+              activeDigimonIdx={activeDigimonIdx}
+              isReadOnly={isReadOnly}
+              onSavePost={handleSaveCommunityPost}
+              onDeletePost={handleDeleteCommunityPost}
+              onToggleLike={handleToggleLikeCommunityPost}
+              onAddComment={handleAddCommunityComment}
+              onImportToSheet={handleImportCommunityDigimon}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              showToast={showToast}
+            />
+          </div>
+        </div>
       )}
 
       {/* MODAL: DIVULGAÇÃO DO SISTEMA (ACESSO RÁPIDO PELO PAINEL DA MESA) */}
@@ -7781,6 +8298,1968 @@ function AdvantagesSection({ digimonName, type, element, element2 }) {
         </div>
       )}
     </section>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: ARTE AUTOMÁTICA PARA O DIGI-BLOG (CUSTOM / DRIVE / DIGI-API)
+// ============================================================================
+function CommunityArtImage({ name, photo, className = 'w-full h-full object-contain', fallbackIconSize = 'w-10 h-10' }) {
+  const [apiPhoto, setApiPhoto] = useState('');
+  const cleanPhoto = photo ? normalizeImageUrl(photo) : '';
+
+  useEffect(() => {
+    if (isValidImageUrl(cleanPhoto)) {
+      setApiPhoto('');
+      return;
+    }
+    const cleanName = String(name || '').trim();
+    if (!cleanName || cleanName.length < 3) {
+      setApiPhoto('');
+      return;
+    }
+    const key = normalizeText(cleanName);
+    if (digiApiImageCache[key]) {
+      setApiPhoto(digiApiImageCache[key]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(cleanName)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          const img = data?.images?.[0]?.href || '';
+          if (img) {
+            digiApiImageCache[key] = img;
+            setApiPhoto(img);
+          }
+        })
+        .catch(() => {});
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [name, cleanPhoto]);
+
+  const src = isValidImageUrl(cleanPhoto) ? cleanPhoto : apiPhoto;
+  if (src) {
+    return <img src={src} alt={name || 'Digimon'} className={className} />;
+  }
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center text-slate-600">
+      <Dna className={`${fallbackIconSize} text-fuchsia-500/40`} />
+      <span className="text-[10px] mt-1 font-semibold text-slate-500">Sem Imagem</span>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: DIGI-BLOG DA COMUNIDADE & DATABASE DE DIGIMONS
+// ============================================================================
+function CommunityDigiBlog({
+  isModal = false,
+  onClose,
+  posts = [],
+  dbStatus = 'live',
+  user,
+  currentSheet,
+  activeDigimonIdx = 0,
+  isReadOnly = false,
+  onSavePost,
+  onDeletePost,
+  onToggleLike,
+  onAddComment,
+  onImportToSheet,
+  onRequireLogin,
+  showToast
+}) {
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [elemFilter, setElemFilter] = useState('ALL');
+  const [catFilter, setCatFilter] = useState('ALL');
+  const [sortBy, setSortBy] = useState('recent');
+  const [onlyMine, setOnlyMine] = useState(false);
+
+  const [showRulesModal, setShowRulesModal] = useState(false);
+  const [detailPostId, setDetailPostId] = useState(null);
+  const [editorState, setEditorState] = useState(null);
+
+  const detailPost = useMemo(
+    () => posts.find((p) => p.id === detailPostId) || null,
+    [posts, detailPostId]
+  );
+
+  const myUid = user?.uid || 'local-guest';
+
+  const getPrimaryFormInfo = (post) => {
+    const d = post?.digimonData || {};
+    const slotKey = post?.featuredStage || 'novato';
+    const featured = slotKey === 'armor'
+      ? d.armor
+      : slotKey === 'jogress'
+        ? d.jogress
+        : slotKey === 'burst'
+          ? d.burst
+          : (d.forms?.[slotKey] || d.forms?.novato);
+    const fallback = d.forms?.novato?.name ? d.forms.novato : (Object.values(d.forms || {}).find((f) => f?.name) || {});
+    const chosen = featured?.name ? featured : fallback;
+    return {
+      name: chosen?.name || post?.title || 'Digimon',
+      type: post?.primaryType || chosen?.type || 'Vacina',
+      element: post?.primaryElement || chosen?.element || 'Neutro',
+      element2: chosen?.element2 || '',
+      photo: post?.coverPhoto || chosen?.photo || ''
+    };
+  };
+
+  const getEvoSummary = (post) => {
+    const d = post?.digimonData || {};
+    const chain = NORMAL_STAGES
+      .map((st) => ({ key: st.id, label: st.short, name: String(d.forms?.[st.id]?.name || '').trim(), attacks: d.forms?.[st.id]?.attacks?.length || 0 }))
+      .filter((x) => Boolean(x.name));
+    const specials = [];
+    if (d.includeSpecials?.armor && d.armor?.name?.trim()) specials.push({ key: 'armor', label: 'Armor', name: d.armor.name.trim() });
+    if (d.includeSpecials?.jogress && d.jogress?.name?.trim()) specials.push({ key: 'jogress', label: 'Jogress', name: d.jogress.name.trim() });
+    if (d.includeSpecials?.burst && d.burst?.name?.trim()) specials.push({ key: 'burst', label: 'Burst', name: d.burst.name.trim() });
+
+    const totalAttacks =
+      NORMAL_STAGES.reduce((acc, st) => acc + (d.forms?.[st.id]?.attacks?.length || 0), 0) +
+      (d.includeSpecials?.armor ? (d.armor?.attacks?.length || 0) : 0) +
+      (d.includeSpecials?.jogress ? (d.jogress?.attacks?.length || 0) : 0) +
+      (d.includeSpecials?.burst ? (d.burst?.attacks?.length || 0) : 0);
+
+    const tokenCount = Object.values(d.evolutionTokens || {}).filter((u) => isValidImageUrl(u)).length;
+    return { chain, specials, totalAttacks, passiveCount: d.passives?.length || 0, tokenCount };
+  };
+
+  const filteredPosts = useMemo(() => {
+    const q = normalizeText(search);
+    const list = posts.filter((post) => {
+      if (onlyMine && post.authorId !== myUid) return false;
+      const primary = getPrimaryFormInfo(post);
+      if (typeFilter !== 'ALL' && normalizeText(primary.type) !== normalizeText(typeFilter)) return false;
+      if (elemFilter !== 'ALL') {
+        const elems = [primary.element, primary.element2].map(normalizeText);
+        if (!elems.includes(normalizeText(elemFilter))) return false;
+      }
+      if (catFilter !== 'ALL' && post.category !== catFilter) return false;
+
+      if (q) {
+        const d = post.digimonData || {};
+        const evoNames = NORMAL_STAGES.map((s) => d.forms?.[s.id]?.name || '').join(' ');
+        const atkNames = NORMAL_STAGES.flatMap((s) => (d.forms?.[s.id]?.attacks || []).map((a) => a.name)).join(' ');
+        const pasNames = (d.passives || []).map((p) => p.name).join(' ');
+        const specialsNames = [d.armor?.name, d.jogress?.name, d.burst?.name].filter(Boolean).join(' ');
+        const haystack = normalizeText(
+          `${post.title} ${post.description} ${post.authorName} ${post.category} ${(post.tags || []).join(' ')} ${primary.type} ${primary.element} ${evoNames} ${specialsNames} ${atkNames} ${pasNames}`
+        );
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...list];
+    if (sortBy === 'likes') {
+      sorted.sort((a, b) => (b.likes?.length || 0) - (a.likes?.length || 0) || (b.createdAt || 0) - (a.createdAt || 0));
+    } else if (sortBy === 'imports') {
+      sorted.sort((a, b) => (Number(b.importCount) || 0) - (Number(a.importCount) || 0) || (b.createdAt || 0) - (a.createdAt || 0));
+    } else {
+      sorted.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    }
+    return sorted;
+  }, [posts, search, typeFilter, elemFilter, catFilter, sortBy, onlyMine, myUid]);
+
+  const openCreateEditor = (preloadSheetSlot = null) => {
+    if (!user && dbStatus === 'live') {
+      onRequireLogin?.();
+      showToast('Faça login para publicar seu Digimon na Database da Comunidade!', 'info');
+      return;
+    }
+    setEditorState({ mode: 'create', initialPost: null, preloadSheetSlot });
+  };
+
+  const handleExportPostJson = (post) => {
+    const blob = new Blob([JSON.stringify(post, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `digiblog-${slugifyTokenName(post.title) || 'digimon'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`JSON de "${post.title}" baixado!`, 'success');
+  };
+
+  const copyRules = () => {
+    navigator.clipboard?.writeText(FIRESTORE_COMMUNITY_RULES_SNIPPET)
+      .then(() => showToast('Regra do Firestore copiada! Cole nas Regras do Firebase Console e publique.', 'success'))
+      .catch(() => showToast('Selecione e copie o bloco de regras exibido na tela.', 'info'));
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* BANNER HERO DO DIGI-BLOG */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0e1026] via-[#0c1428] to-[#1a0f24] border border-fuchsia-500/35 p-4 sm:p-6 shadow-xl">
+        <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-fuchsia-500/15 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-16 w-64 h-64 rounded-full bg-cyan-500/15 blur-3xl" />
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200">
+                <Dna className="w-3.5 h-3.5 text-fuchsia-300" /> Comunidade & Database
+              </span>
+              {dbStatus === 'live' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
+                  <Cloud className="w-3 h-3" /> Database Firebase Ao Vivo • {posts.length} {posts.length === 1 ? 'Digimon' : 'Digimons'}
+                </span>
+              )}
+              {dbStatus === 'connecting' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 border border-cyan-500/35 text-cyan-300">
+                  <RefreshCw className="w-3 h-3 animate-spin" /> Conectando à Database...
+                </span>
+              )}
+              {dbStatus === 'permission_denied' && (
+                <button
+                  type="button"
+                  onClick={() => setShowRulesModal(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 transition"
+                >
+                  <AlertTriangle className="w-3 h-3" /> Ativar Regras do Firebase (clique aqui)
+                </button>
+              )}
+              {dbStatus === 'local' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 border border-slate-700 text-slate-300">
+                  <CloudOff className="w-3 h-3 text-amber-400" /> Modo Local
+                </span>
+              )}
+            </div>
+
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight bg-gradient-to-r from-fuchsia-300 via-cyan-300 to-orange-300 bg-clip-text text-transparent">
+              Digi-Blog — Galeria de Digimons da Galera
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+              Compartilhe suas criações de Digimon com fotos, atributos, ataques, passivas, tokens e toda a linha evolutiva — ou importe qualquer Digimon publicado direto para a sua ficha em 1 clique!
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openCreateEditor(activeDigimonIdx)}
+              className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-lg shadow-orange-500/20 transition"
+              title="Abre o editor já preenchido com o Digimon da sua ficha atual"
+            >
+              <Upload className="w-4 h-4" /> Publicar da Minha Ficha
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreateEditor(null)}
+              className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-600 hover:from-fuchsia-500 hover:to-cyan-500 text-white text-xs font-black flex items-center gap-1.5 shadow-lg shadow-fuchsia-500/25 transition"
+            >
+              <Plus className="w-4 h-4" /> Criar Digimon do Zero
+            </button>
+            {isModal && onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* AVISO AMIGÁVEL SE AS REGRAS DO FIRESTORE AINDA NÃO FORAM PUBLICADAS */}
+      {dbStatus === 'permission_denied' && (
+        <div className="bg-amber-950/45 border border-amber-500/45 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-100 space-y-0.5">
+            <div className="font-black text-amber-300 flex items-center gap-1.5">
+              <Database className="w-4 h-4" /> Último passo para ligar a Database Online do Digi-Blog
+            </div>
+            <p className="text-amber-200/85">
+              Adicione a regra da coleção <code className="px-1 py-0.5 rounded bg-black/40 text-cyan-300">communityDigimons</code> no Firebase Console → Firestore Database → Regras para que todos os jogadores vejam e publiquem em tempo real.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={copyRules}
+              className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5"
+            >
+              <Copy className="w-3.5 h-3.5" /> Copiar Regra Firestore
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRulesModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-500/40 text-amber-200 text-xs font-bold"
+            >
+              Ver Código
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* BARRA DE BUSCA & FILTROS DA DATABASE */}
+      <section className="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+          <div className="md:col-span-4 relative">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar Digimon, evolução, golpe, autor..."
+              className="w-full bg-slate-950 border border-slate-700 focus:border-fuchsia-400 rounded-xl pl-9 pr-3 py-2 text-xs outline-none"
+            />
+          </div>
+
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            className="md:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-200 outline-none"
+          >
+            <option value="ALL">Todas Categorias</option>
+            {COMMUNITY_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="md:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-200 outline-none"
+          >
+            <option value="ALL">Todos os Tipos</option>
+            {DIGIMON_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+
+          <select
+            value={elemFilter}
+            onChange={(e) => setElemFilter(e.target.value)}
+            className="md:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-200 outline-none"
+          >
+            <option value="ALL">Todos Elementos</option>
+            {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="md:col-span-2 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-cyan-200 font-semibold outline-none"
+          >
+            <option value="recent">Mais Recentes</option>
+            <option value="likes">Mais Curtidos</option>
+            <option value="imports">Mais Importados</option>
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span>
+            Exibindo <strong className="text-white">{filteredPosts.length}</strong> de {posts.length} criações na Database
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOnlyMine((p) => !p)}
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${
+                onlyMine
+                  ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-200'
+                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:text-white'
+              }`}
+            >
+              Apenas Meus Posts
+            </button>
+            {(search || typeFilter !== 'ALL' || elemFilter !== 'ALL' || catFilter !== 'ALL' || onlyMine) && (
+              <button
+                type="button"
+                onClick={() => { setSearch(''); setTypeFilter('ALL'); setElemFilter('ALL'); setCatFilter('ALL'); setOnlyMine(false); }}
+                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold"
+              >
+                Limpar Filtros
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* FEED DE CARDS DO DIGI-BLOG */}
+      {filteredPosts.length === 0 ? (
+        <section className="bg-slate-900/70 border border-dashed border-fuchsia-500/30 rounded-3xl p-8 sm:p-12 text-center space-y-3">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-fuchsia-500/15 border border-fuchsia-500/35 flex items-center justify-center">
+            <Dna className="w-7 h-7 text-fuchsia-300" />
+          </div>
+          <h3 className="text-base font-black text-white">
+            {posts.length === 0 ? 'O Digi-Blog ainda está esperando a primeira criação!' : 'Nenhum Digimon encontrado com esses filtros.'}
+          </h3>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            {posts.length === 0
+              ? 'Seja o primeiro a publicar um Digimon completo com foto, evoluções, ataques e passivas para toda a comunidade explorar e importar na ficha.'
+              : 'Tente limpar os filtros ou buscar por outro nome, tipo ou elemento.'}
+          </p>
+          {posts.length === 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => openCreateEditor(activeDigimonIdx)}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-slate-950 text-xs font-black flex items-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5" /> Publicar Parceiro da Minha Ficha
+              </button>
+              <button
+                type="button"
+                onClick={() => openCreateEditor(null)}
+                className="px-4 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-black flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> Criar do Zero
+              </button>
+            </div>
+          )}
+        </section>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filteredPosts.map((post) => {
+            const primary = getPrimaryFormInfo(post);
+            const evo = getEvoSummary(post);
+            const likesArr = Array.isArray(post.likes) ? post.likes : [];
+            const likedByMe = likesArr.includes(myUid);
+            const isAuthor = post.authorId === myUid;
+            const dateStr = post.createdAt
+              ? new Date(post.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+              : '';
+
+            return (
+              <article
+                key={post.id}
+                className="group bg-slate-900/85 hover:bg-slate-900 border border-slate-800 hover:border-fuchsia-500/45 rounded-2xl overflow-hidden flex flex-col transition shadow-lg"
+              >
+                {/* CAPA / ARTE DO DIGIMON */}
+                <div
+                  onClick={() => setDetailPostId(post.id)}
+                  className="relative h-44 bg-gradient-to-b from-slate-950 via-[#0d1224] to-slate-950 border-b border-slate-800/80 flex items-center justify-center p-3 cursor-pointer overflow-hidden"
+                >
+                  <div className="pointer-events-none absolute inset-0 opacity-20" style={{ backgroundImage: 'radial-gradient(rgba(34,211,238,0.35) 1px, transparent 1px)', backgroundSize: '14px 14px' }} />
+                  <CommunityArtImage
+                    name={primary.name}
+                    photo={primary.photo}
+                    className="relative z-10 max-h-full max-w-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.8)] group-hover:scale-105 transition-transform duration-300"
+                  />
+
+                  <div className="absolute top-2.5 left-2.5 z-20 flex flex-wrap gap-1">
+                    <span className="px-2 py-0.5 rounded-lg bg-slate-950/90 border border-fuchsia-500/40 text-[10px] font-black text-fuchsia-200">
+                      {post.category || 'Linha Completa'}
+                    </span>
+                  </div>
+
+                  <div className="absolute top-2.5 right-2.5 z-20 flex gap-1">
+                    <span className="px-2 py-0.5 rounded-lg bg-slate-950/90 border border-cyan-500/40 text-[10px] font-bold text-cyan-200">
+                      {primary.type}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg bg-slate-950/90 border border-orange-500/40 text-[10px] font-bold text-orange-200">
+                      {primary.element}{primary.element2 ? ` / ${primary.element2}` : ''}
+                    </span>
+                  </div>
+
+                  {evo.tokenCount > 0 && (
+                    <span className="absolute bottom-2 right-2 z-20 px-2 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/40 text-[9px] font-bold text-emerald-300">
+                      {evo.tokenCount} {evo.tokenCount === 1 ? 'Token' : 'Tokens'}
+                    </span>
+                  )}
+                </div>
+
+                {/* CORPO DO CARD */}
+                <div className="p-4 flex-1 flex flex-col gap-3">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3
+                        onClick={() => setDetailPostId(post.id)}
+                        className="text-base font-black text-white hover:text-cyan-300 cursor-pointer leading-tight line-clamp-1"
+                      >
+                        {post.title}
+                      </h3>
+                      {isAuthor && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setEditorState({ mode: 'edit', initialPost: post, preloadSheetSlot: null })}
+                            title="Editar post"
+                            className="p-1 rounded-lg bg-slate-800 hover:bg-cyan-600 text-slate-300 hover:text-white transition"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeletePost(post)}
+                            title="Excluir post"
+                            className="p-1 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white transition"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      por <strong className="text-cyan-300">{post.authorName || 'Domador'}</strong>{dateStr ? ` • ${dateStr}` : ''}
+                    </p>
+                  </div>
+
+                  {post.description && (
+                    <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
+                      {post.description}
+                    </p>
+                  )}
+
+                  {/* LINHA EVOLUTIVA RESUMIDA */}
+                  <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+                    <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center justify-between">
+                      <span>Evoluções ({evo.chain.length + evo.specials.length})</span>
+                      <span className="text-orange-300">{evo.totalAttacks} golpes • {evo.passiveCount} passivas</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                      {evo.chain.length > 0 ? evo.chain.map((step, i) => (
+                        <React.Fragment key={step.key}>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200 font-semibold truncate max-w-[110px]" title={`${step.label}: ${step.name}`}>
+                            {step.name}
+                          </span>
+                          {i < evo.chain.length - 1 && <span className="text-slate-600">→</span>}
+                        </React.Fragment>
+                      )) : (
+                        <span className="text-slate-500 italic">Linha evolutiva customizada</span>
+                      )}
+                      {evo.specials.map((sp) => (
+                        <span key={sp.key} className="px-1.5 py-0.5 rounded bg-purple-950/70 border border-purple-500/40 text-purple-200 font-bold">
+                          +{sp.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* RODAPÉ & AÇÕES */}
+                  <div className="mt-auto pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onToggleLike(post)}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
+                          likedByMe
+                            ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-rose-300'
+                        }`}
+                        title="Curtir criação"
+                      >
+                        <Heart className={`w-3.5 h-3.5 ${likedByMe ? 'fill-rose-400 text-rose-400' : ''}`} />
+                        {likesArr.length}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailPostId(post.id)}
+                        className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-cyan-300 text-[11px] font-bold flex items-center gap-1"
+                        title="Comentários"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        {post.comments?.length || 0}
+                      </button>
+                      <span className="text-[10px] text-slate-500 flex items-center gap-0.5 pl-0.5" title="Vezes importado em fichas">
+                        <Download className="w-3 h-3" /> {Number(post.importCount) || 0}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDetailPostId(post.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Ver
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onImportToSheet(post, activeDigimonIdx)}
+                        disabled={isReadOnly}
+                        className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-40 text-white text-[11px] font-black flex items-center gap-1 shadow"
+                        title={`Importar completo para o Parceiro ${activeDigimonIdx + 1} da sua ficha`}
+                      >
+                        <Download className="w-3.5 h-3.5" /> Importar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* MODAL: DETALHES COMPLETOS DO POST + COMENTÁRIOS + IMPORTAÇÃO */}
+      {detailPost && (
+        <CommunityPostDetailModal
+          post={detailPost}
+          user={user}
+          currentSheet={currentSheet}
+          isReadOnly={isReadOnly}
+          onClose={() => setDetailPostId(null)}
+          onToggleLike={() => onToggleLike(detailPost)}
+          onAddComment={(txt) => onAddComment(detailPost, txt)}
+          onImportToSheet={(slotIdx) => {
+            onImportToSheet(detailPost, slotIdx);
+            setDetailPostId(null);
+          }}
+          onEdit={() => {
+            const p = detailPost;
+            setDetailPostId(null);
+            setEditorState({ mode: 'edit', initialPost: p, preloadSheetSlot: null });
+          }}
+          onDelete={() => {
+            const p = detailPost;
+            setDetailPostId(null);
+            onDeletePost(p);
+          }}
+          onExportJson={() => handleExportPostJson(detailPost)}
+        />
+      )}
+
+      {/* MODAL: PUBLICAR / EDITAR DIGIMON NO DIGI-BLOG */}
+      {editorState && (
+        <CommunityPostEditorModal
+          mode={editorState.mode}
+          initialPost={editorState.initialPost}
+          preloadSheetSlot={editorState.preloadSheetSlot}
+          currentSheet={currentSheet}
+          onClose={() => setEditorState(null)}
+          onSave={async (payload, existing) => {
+            const ok = await onSavePost(payload, existing);
+            if (ok) setEditorState(null);
+            return ok;
+          }}
+          showToast={showToast}
+        />
+      )}
+
+      {/* MODAL: REGRAS DO FIRESTORE PARA A DATABASE DO DIGI-BLOG */}
+      {showRulesModal && (
+        <div className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-amber-500/45 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black uppercase text-amber-300 flex items-center gap-2">
+                <Database className="w-4 h-4" /> Regras do Firebase para o Digi-Blog
+              </h3>
+              <button onClick={() => setShowRulesModal(false)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              No <strong>Firebase Console → Firestore Database → Regras</strong>, cole este bloco dentro de <code className="text-cyan-300">match /databases/&#123;database&#125;/documents</code> e clique em <strong>Publicar</strong>:
+            </p>
+            <pre className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono text-emerald-300 overflow-x-auto whitespace-pre">
+              {FIRESTORE_COMMUNITY_RULES_SNIPPET}
+            </pre>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={copyRules}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" /> Copiar Regra
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRulesModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: MODAL DE LEITURA COMPLETA DO POST DO DIGI-BLOG
+// ============================================================================
+function CommunityPostDetailModal({
+  post,
+  user,
+  currentSheet,
+  isReadOnly,
+  onClose,
+  onToggleLike,
+  onAddComment,
+  onImportToSheet,
+  onEdit,
+  onDelete,
+  onExportJson
+}) {
+  const d = post?.digimonData || createEmptyCommunityDigimonData();
+  const availableSlots = useMemo(() => {
+    const slots = [];
+    NORMAL_STAGES.forEach((st) => {
+      const f = d.forms?.[st.id];
+      if (f && (f.name?.trim() || (f.attacks && f.attacks.length > 0))) {
+        slots.push({ key: st.id, label: st.short, form: f, isSpecial: false });
+      }
+    });
+    if (d.includeSpecials?.armor && d.armor?.name?.trim()) {
+      slots.push({ key: 'armor', label: 'Armor', form: d.armor, isSpecial: true });
+    }
+    if (d.includeSpecials?.jogress && d.jogress?.name?.trim()) {
+      slots.push({ key: 'jogress', label: 'Jogress (DNA)', form: d.jogress, isSpecial: true });
+    }
+    if (d.includeSpecials?.burst && d.burst?.name?.trim()) {
+      slots.push({ key: 'burst', label: 'Burst Mode', form: d.burst, isSpecial: true });
+    }
+    if (slots.length === 0) {
+      slots.push({ key: 'novato', label: 'Novato', form: d.forms?.novato || { name: post.title, type: 'Vacina', element: 'Neutro', attacks: [] }, isSpecial: false });
+    }
+    return slots;
+  }, [d, post.title]);
+
+  const [selectedSlotKey, setSelectedSlotKey] = useState(() => {
+    const pref = post.featuredStage || 'novato';
+    return availableSlots.some((s) => s.key === pref) ? pref : availableSlots[0].key;
+  });
+  const [commentText, setCommentText] = useState('');
+  const [sendingComment, setSendingComment] = useState(false);
+
+  const activeSlotObj = availableSlots.find((s) => s.key === selectedSlotKey) || availableSlots[0];
+  const activeForm = activeSlotObj.form || {};
+  const activeTokenUrl = isValidImageUrl(d.evolutionTokens?.[activeSlotObj.key])
+    ? normalizeImageUrl(d.evolutionTokens[activeSlotObj.key])
+    : '';
+
+  const myUid = user?.uid || 'local-guest';
+  const isAuthor = post.authorId === myUid;
+  const likesArr = Array.isArray(post.likes) ? post.likes : [];
+  const likedByMe = likesArr.includes(myUid);
+  const commentsArr = Array.isArray(post.comments) ? post.comments : [];
+
+  const handleSubmitComment = async (e) => {
+    e.preventDefault();
+    if (!commentText.trim() || sendingComment) return;
+    setSendingComment(true);
+    const ok = await onAddComment(commentText);
+    if (ok) setCommentText('');
+    setSendingComment(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-5">
+      <div className="bg-[#080d1a] border border-fuchsia-500/45 rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* TOPO */}
+        <div className="shrink-0 px-4 sm:px-6 py-4 bg-gradient-to-r from-slate-900 via-[#150e29] to-slate-900 border-b border-fuchsia-500/30 flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/40 text-[10px] font-black text-fuchsia-200 uppercase">
+                {post.category || 'Linha Completa'}
+              </span>
+              <span className="text-[11px] text-slate-400">
+                Criado por <strong className="text-cyan-300">{post.authorName || 'Domador'}</strong>
+                {post.createdAt ? ` • ${new Date(post.createdAt).toLocaleDateString('pt-BR')}` : ''}
+              </span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-black text-white leading-tight">{post.title}</h3>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleLike}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition ${
+                likedByMe ? 'bg-rose-500/20 border-rose-500/50 text-rose-200' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-rose-300'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${likedByMe ? 'fill-rose-400 text-rose-400' : ''}`} />
+              {likesArr.length}
+            </button>
+            <button
+              type="button"
+              onClick={onExportJson}
+              title="Baixar JSON desta criação"
+              className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+            {isAuthor && (
+              <>
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  title="Editar post"
+                  className="p-2 rounded-xl bg-slate-900 hover:bg-cyan-600 border border-slate-700 text-cyan-300 hover:text-white"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  title="Excluir post"
+                  className="p-2 rounded-xl bg-slate-900 hover:bg-rose-600 border border-slate-700 text-rose-300 hover:text-white"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* CONTEÚDO ROLÁVEL */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {/* BARRA DE IMPORTAÇÃO DIRETA PARA A FICHA */}
+          <div className="bg-gradient-to-r from-cyan-950/60 via-slate-900 to-orange-950/50 border border-cyan-500/40 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs">
+              <div className="font-black text-cyan-300 flex items-center gap-1.5">
+                <Download className="w-4 h-4 text-orange-400" /> Importar Digimon Completo para sua Ficha
+              </div>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                Ficha ativa: <strong className="text-white">{currentSheet?.tamer?.name || 'Domador'}</strong> • Traz fotos, evoluções, ataques, atributos, passivas e tokens!
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isReadOnly}
+                onClick={() => onImportToSheet(0)}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1.5 shadow"
+              >
+                <Download className="w-3.5 h-3.5" /> Importar no Parceiro 1
+              </button>
+              <button
+                type="button"
+                disabled={isReadOnly}
+                onClick={() => onImportToSheet(1)}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-orange-600 disabled:opacity-40 border border-orange-500/40 text-orange-200 hover:text-white text-xs font-black flex items-center gap-1.5 transition"
+              >
+                <Download className="w-3.5 h-3.5" /> Parceiro 2
+              </button>
+            </div>
+          </div>
+
+          {/* CONCEITO / LORE */}
+          {post.description && (
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <div className="text-[11px] font-black uppercase text-fuchsia-300 flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5" /> Conceito, Lore & Ideia da Build
+              </div>
+              <p className="text-xs sm:text-sm text-slate-200 whitespace-pre-wrap leading-relaxed">
+                {post.description}
+              </p>
+              {Array.isArray(post.tags) && post.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-2">
+                  {post.tags.map((tg, i) => (
+                    <span key={i} className="px-2 py-0.5 rounded-full bg-slate-950 border border-slate-700 text-[10px] font-bold text-cyan-300">
+                      #{tg}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* EXPLORADOR INTERATIVO DE EVOLUÇÕES */}
+          <div className="bg-slate-900/80 border border-cyan-500/25 rounded-2xl p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-black uppercase text-cyan-400 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-orange-400" /> Linha Evolutiva & Habilidades ({availableSlots.length} {availableSlots.length === 1 ? 'forma' : 'formas'})
+              </h4>
+              <div className="flex flex-wrap gap-1.5">
+                {availableSlots.map((sl) => (
+                  <button
+                    key={sl.key}
+                    type="button"
+                    onClick={() => setSelectedSlotKey(sl.key)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition ${
+                      activeSlotObj.key === sl.key
+                        ? sl.isSpecial
+                          ? 'bg-purple-600 border-purple-400 text-white shadow'
+                          : 'bg-cyan-600 border-cyan-400 text-white shadow'
+                        : 'bg-slate-950 border-slate-700 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {sl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start bg-slate-950/80 border border-slate-800 rounded-2xl p-4">
+              <div className="flex flex-col items-center gap-2 shrink-0">
+                <div className="w-32 h-32 rounded-2xl bg-slate-900 border-2 border-cyan-500/40 overflow-hidden flex items-center justify-center p-1.5 shadow-lg">
+                  <CommunityArtImage
+                    name={activeForm.name || post.title}
+                    photo={activeForm.photo || (activeSlotObj.key === (post.featuredStage || 'novato') ? post.coverPhoto : '')}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                {activeTokenUrl && (
+                  <div className="flex items-center gap-1.5 bg-slate-900 border border-emerald-500/35 rounded-lg px-2 py-1">
+                    <img
+                      src={activeTokenUrl}
+                      alt="Token"
+                      className="w-6 h-6 object-contain"
+                      style={d.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
+                    />
+                    <span className="text-[10px] font-bold text-emerald-300">Token Incluso</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0 w-full space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-lg font-black text-white">{activeForm.name || activeSlotObj.label}</span>
+                  <span className="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] font-bold text-cyan-200">
+                    {activeForm.type || 'Vacina'}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-500/35 text-[11px] font-bold text-orange-200">
+                    {activeForm.element || 'Neutro'}{activeForm.element2 ? ` / ${activeForm.element2}` : ''}
+                  </span>
+                  {activeSlotObj.key === 'armor' && activeForm.digimental && (
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] font-bold text-amber-200">
+                      Digimental: {activeForm.digimental} • +{activeForm.pvt || 40} PVT
+                    </span>
+                  )}
+                  {activeSlotObj.key === 'jogress' && (
+                    <span className="px-2 py-0.5 rounded-lg bg-purple-500/15 border border-purple-500/35 text-[11px] font-bold text-purple-200">
+                      Fusão: {activeForm.fusion || 'DNA'} • PV Máx {activeForm.hpMax || 200}
+                    </span>
+                  )}
+                  {activeSlotObj.key === 'burst' && (
+                    <span className="px-2 py-0.5 rounded-lg bg-fuchsia-500/15 border border-fuchsia-500/35 text-[11px] font-bold text-fuchsia-200">
+                      +{activeForm.pvt || 100} PVT • Vel {activeForm.speed || 12}m
+                    </span>
+                  )}
+                </div>
+
+                {activeForm.passiveName && (
+                  <div className="bg-purple-950/35 border border-purple-500/30 rounded-xl p-2.5 text-xs">
+                    <span className="font-bold text-purple-300">{activeForm.passiveName}: </span>
+                    <span className="text-slate-300">{activeForm.passiveDesc}</span>
+                  </div>
+                )}
+
+                {/* ATAQUES / HABILIDADES DA FORMA */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase text-orange-300 flex items-center gap-1.5">
+                    <Swords className="w-3.5 h-3.5" /> Ataques & Habilidades ({activeForm.attacks?.length || 0})
+                  </div>
+                  {(!activeForm.attacks || activeForm.attacks.length === 0) ? (
+                    <p className="text-xs text-slate-500 italic">Nenhum ataque cadastrado neste estágio.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {activeForm.attacks.map((atk, idx) => (
+                        <div key={atk.id || idx} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-white truncate">{atk.name || `Golpe ${idx + 1}`}</span>
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 border border-orange-500/30 shrink-0">
+                              {atk.dice || 'Efeito'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1 text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 uppercase">{atk.attr || 'forca'}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300">{Number(atk.pvin) || 0} PVin</span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{atk.action || 'Padrão'}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-orange-950/60 text-orange-200">{atk.element || activeForm.element || 'Neutro'}</span>
+                          </div>
+                          {atk.desc && <p className="text-[11px] text-slate-400 leading-snug pt-0.5">{atk.desc}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ATRIBUTOS BASE, PASSIVAS & PERÍCIAS */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h4 className="text-xs font-black uppercase text-cyan-400 flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5" /> Atributos Base (Novato) & Perícias
+              </h4>
+              <div className="grid grid-cols-4 gap-2 text-center">
+                {[
+                  { k: 'forca', l: 'FOR' },
+                  { k: 'espirito', l: 'ESP' },
+                  { k: 'agilidade', l: 'AGI' },
+                  { k: 'resistencia', l: 'RES' }
+                ].map((a) => (
+                  <div key={a.k} className="bg-slate-950 border border-slate-800 rounded-xl py-2">
+                    <div className="text-[10px] font-bold text-slate-400">{a.l}</div>
+                    <div className="text-lg font-black text-white">{Number(d.attrs?.[a.k]) || 0}</div>
+                  </div>
+                ))}
+              </div>
+              {Array.isArray(d.trainedSkills) && d.trainedSkills.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {d.trainedSkills.map((skId) => {
+                    const sk = DIGIMON_SKILLS.find((x) => x.id === skId);
+                    return (
+                      <span key={skId} className="px-2 py-0.5 rounded-lg bg-cyan-950/50 border border-cyan-500/35 text-[10px] font-bold text-cyan-200">
+                        {sk ? sk.name : skId}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+              <h4 className="text-xs font-black uppercase text-orange-400 flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5" /> Habilidades Passivas ({d.passives?.length || 0})
+              </h4>
+              {(!d.passives || d.passives.length === 0) ? (
+                <p className="text-xs text-slate-500 italic">Nenhuma passiva cadastrada.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                  {d.passives.map((ps, idx) => (
+                    <div key={ps.id || idx} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs">
+                      <div className="font-bold text-orange-200">{ps.name}</div>
+                      {ps.desc && <p className="text-[11px] text-slate-400 mt-0.5">{ps.desc}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* SEÇÃO DE COMENTÁRIOS */}
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <h4 className="text-xs font-black uppercase text-fuchsia-300 flex items-center gap-1.5">
+              <MessageSquare className="w-3.5 h-3.5" /> Comentários da Comunidade ({commentsArr.length})
+            </h4>
+
+            <form onSubmit={handleSubmitComment} className="flex gap-2">
+              <input
+                type="text"
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="Comente essa ideia de Digimon, dê feedback ou sugestão de combo..."
+                className="flex-1 bg-slate-950 border border-slate-700 focus:border-fuchsia-400 rounded-xl px-3 py-2 text-xs outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!commentText.trim() || sendingComment}
+                className="px-3.5 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" /> Enviar
+              </button>
+            </form>
+
+            {commentsArr.length === 0 ? (
+              <p className="text-xs text-slate-500 text-center py-3">Ainda sem comentários. Seja o primeiro a comentar!</p>
+            ) : (
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {commentsArr.slice().reverse().map((cm) => (
+                  <div key={cm.id} className="bg-slate-950/90 border border-slate-800 rounded-xl px-3 py-2 text-xs space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-cyan-300">{cm.authorName || 'Domador'}</span>
+                      {cm.createdAt && (
+                        <span className="text-[10px] text-slate-500">
+                          {new Date(cm.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-slate-200 leading-relaxed">{cm.text}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: MODAL PUBLICADOR / EDITOR DE DIGIMON NO DIGI-BLOG
+// ============================================================================
+function CommunityPostEditorModal({
+  mode = 'create',
+  initialPost = null,
+  preloadSheetSlot = null,
+  currentSheet,
+  onClose,
+  onSave,
+  showToast
+}) {
+  const buildInitialDraft = () => {
+    if (mode === 'edit' && initialPost) {
+      return {
+        title: initialPost.title || '',
+        category: initialPost.category || COMMUNITY_CATEGORIES[0],
+        description: initialPost.description || '',
+        coverPhoto: initialPost.coverPhoto || '',
+        featuredStage: initialPost.featuredStage || 'novato',
+        tagsText: Array.isArray(initialPost.tags) ? initialPost.tags.join(', ') : '',
+        digimonData: JSON.parse(JSON.stringify(initialPost.digimonData || createEmptyCommunityDigimonData()))
+      };
+    }
+    if (preloadSheetSlot !== null && currentSheet?.digimons?.[preloadSheetSlot]) {
+      const d = currentSheet.digimons[preloadSheetSlot];
+      const extracted = extractDigimonForCommunityPost(d);
+      const activeKey = getActiveDigimonTokenSlot(d);
+      const activeForm = getDigimonFormBySlot(d, activeKey) || extracted.forms.novato;
+      return {
+        title: activeForm?.name || extracted.forms.novato?.name || 'Meu Digimon',
+        category: COMMUNITY_CATEGORIES[0],
+        description: '',
+        coverPhoto: activeForm?.photo || extracted.forms.novato?.photo || '',
+        featuredStage: activeKey,
+        tagsText: '',
+        digimonData: extracted
+      };
+    }
+    return {
+      title: '',
+      category: COMMUNITY_CATEGORIES[0],
+      description: '',
+      coverPhoto: '',
+      featuredStage: 'novato',
+      tagsText: '',
+      digimonData: createEmptyCommunityDigimonData()
+    };
+  };
+
+  const [draft, setDraft] = useState(buildInitialDraft);
+  const [editStage, setEditStage] = useState(() => (preloadSheetSlot !== null ? (draft.featuredStage || 'novato') : 'novato'));
+  const [saving, setSaving] = useState(false);
+
+  const coverFileRef = useRef(null);
+  const stagePhotoFileRef = useRef(null);
+  const stageTokenFileRef = useRef(null);
+  const importJsonRef = useRef(null);
+
+  const loadFromSheetPartner = (slotIdx) => {
+    const srcDigi = currentSheet?.digimons?.[slotIdx];
+    if (!srcDigi) return;
+    const extracted = extractDigimonForCommunityPost(srcDigi);
+    const activeKey = getActiveDigimonTokenSlot(srcDigi);
+    const activeForm = getDigimonFormBySlot(srcDigi, activeKey) || extracted.forms.novato;
+    setDraft((prev) => ({
+      ...prev,
+      title: prev.title.trim() || activeForm?.name || extracted.forms.novato?.name || 'Meu Digimon',
+      coverPhoto: activeForm?.photo || extracted.forms.novato?.photo || prev.coverPhoto,
+      featuredStage: activeKey,
+      digimonData: extracted
+    }));
+    setEditStage(activeKey);
+    showToast(`Dados completos do Parceiro ${slotIdx + 1} carregados no editor!`, 'success');
+  };
+
+  const handleImportJsonToEditor = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        if (parsed.digimonData) {
+          setDraft({
+            title: parsed.title || '',
+            category: parsed.category || COMMUNITY_CATEGORIES[0],
+            description: parsed.description || '',
+            coverPhoto: parsed.coverPhoto || '',
+            featuredStage: parsed.featuredStage || 'novato',
+            tagsText: Array.isArray(parsed.tags) ? parsed.tags.join(', ') : '',
+            digimonData: { ...createEmptyCommunityDigimonData(), ...parsed.digimonData }
+          });
+          showToast('Digimon carregado do JSON!', 'success');
+        } else if (parsed.digimons?.[0]) {
+          const extracted = extractDigimonForCommunityPost(parsed.digimons[0]);
+          setDraft((prev) => ({
+            ...prev,
+            title: extracted.forms.novato?.name || parsed.tamer?.name || 'Digimon Importado',
+            coverPhoto: extracted.forms.novato?.photo || '',
+            digimonData: extracted
+          }));
+          showToast('Digimon extraído do arquivo JSON da ficha!', 'success');
+        } else {
+          throw new Error('Inválido');
+        }
+      } catch {
+        showToast('Arquivo JSON não reconhecido.', 'error');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const isSpecialStage = editStage === 'armor' || editStage === 'jogress' || editStage === 'burst';
+  const currentStageObj = isSpecialStage
+    ? (draft.digimonData[editStage] || {})
+    : (draft.digimonData.forms?.[editStage] || {});
+
+  const updateCurrentStage = (patch) => {
+    setDraft((prev) => {
+      const dd = { ...prev.digimonData };
+      if (isSpecialStage) {
+        dd[editStage] = { ...dd[editStage], ...patch };
+        if (patch.name !== undefined && String(patch.name).trim()) {
+          dd.includeSpecials = { ...(dd.includeSpecials || {}), [editStage]: true };
+        }
+      } else {
+        dd.forms = { ...dd.forms, [editStage]: { ...dd.forms[editStage], ...patch } };
+      }
+      return { ...prev, digimonData: dd };
+    });
+  };
+
+  const updateStageAttack = (atkIdx, patch) => {
+    const list = [...(currentStageObj.attacks || [])];
+    list[atkIdx] = { ...list[atkIdx], ...patch };
+    updateCurrentStage({ attacks: list });
+  };
+
+  const addStageAttack = () => {
+    const list = [...(currentStageObj.attacks || [])];
+    list.push({
+      id: `catk-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      name: '',
+      dice: '2d6',
+      attr: 'forca',
+      pvin: 0,
+      element: currentStageObj.element || 'Neutro',
+      action: 'Padrão',
+      desc: ''
+    });
+    updateCurrentStage({ attacks: list });
+  };
+
+  const removeStageAttack = (atkIdx) => {
+    const list = (currentStageObj.attacks || []).filter((_, i) => i !== atkIdx);
+    updateCurrentStage({ attacks: list });
+  };
+
+  const stageFilledCheck = (slotKey) => {
+    const dd = draft.digimonData;
+    if (slotKey === 'armor' || slotKey === 'jogress' || slotKey === 'burst') {
+      return Boolean(dd.includeSpecials?.[slotKey] && dd[slotKey]?.name?.trim());
+    }
+    return Boolean(dd.forms?.[slotKey]?.name?.trim());
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const cleanTitle = draft.title.trim();
+    if (!cleanTitle) {
+      showToast('Digite um título ou nome principal para o seu post!', 'error');
+      return;
+    }
+
+    const dd = JSON.parse(JSON.stringify(draft.digimonData));
+    const hasAnyFormName = DIGIMON_TOKEN_SLOTS.some((sl) => {
+      const f = sl.group === 'special' ? dd[sl.key] : dd.forms?.[sl.key];
+      return Boolean(f?.name?.trim());
+    });
+    if (!hasAnyFormName) {
+      dd.forms.novato.name = cleanTitle;
+    }
+
+    const featForm = (draft.featuredStage === 'armor' || draft.featuredStage === 'jogress' || draft.featuredStage === 'burst')
+      ? dd[draft.featuredStage]
+      : (dd.forms?.[draft.featuredStage] || dd.forms.novato);
+    const fallbackForm = dd.forms?.novato?.name ? dd.forms.novato : (Object.values(dd.forms || {}).find((f) => f?.name) || dd.forms.novato);
+    const mainForm = featForm?.name ? featForm : fallbackForm;
+
+    const tags = draft.tagsText
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+
+    setSaving(true);
+    await onSave(
+      {
+        title: cleanTitle,
+        category: draft.category,
+        description: draft.description.trim(),
+        coverPhoto: draft.coverPhoto ? normalizeImageUrl(draft.coverPhoto.trim()) : '',
+        featuredStage: draft.featuredStage || 'novato',
+        primaryType: mainForm?.type || 'Vacina',
+        primaryElement: mainForm?.element || 'Neutro',
+        tags,
+        digimonData: dd
+      },
+      mode === 'edit' ? initialPost : null
+    );
+    setSaving(false);
+  };
+
+  const partner0Name = currentSheet?.digimons?.[0]?.forms?.novato?.name || 'Parceiro 1';
+  const partner1Name = currentSheet?.digimons?.[1]?.forms?.novato?.name || 'Parceiro 2';
+  const curStageToken = draft.digimonData.evolutionTokens?.[editStage] || '';
+
+  return (
+    <div className="fixed inset-0 z-[72] bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-[#080d1a] border border-fuchsia-500/45 rounded-3xl max-w-4xl w-full max-h-[93vh] flex flex-col overflow-hidden shadow-2xl"
+      >
+        {/* HEADER */}
+        <div className="shrink-0 px-4 sm:px-6 py-3.5 bg-slate-900 border-b border-fuchsia-500/30 flex items-center justify-between gap-2">
+          <h3 className="text-sm sm:text-base font-black text-fuchsia-200 flex items-center gap-2">
+            <Dna className="w-5 h-5 text-cyan-400" />
+            {mode === 'edit' ? 'Editar Post do Digi-Blog' : 'Publicar Novo Digimon no Digi-Blog'}
+          </h3>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* CORPO ROLÁVEL */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+          {/* ATALHO 1-CLIQUE PARA PUXAR DA FICHA OU JSON */}
+          <div className="bg-gradient-to-r from-orange-950/40 via-slate-900 to-cyan-950/40 border border-orange-500/30 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-orange-200">
+              Atalho rápido — importar dados direto da sua ficha atual:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => loadFromSheetPartner(0)}
+                className="px-2.5 py-1 rounded-lg bg-orange-600/30 hover:bg-orange-600/50 border border-orange-500/50 text-orange-100 text-[11px] font-bold"
+              >
+                Puxar Parceiro 1 ({partner0Name})
+              </button>
+              <button
+                type="button"
+                onClick={() => loadFromSheetPartner(1)}
+                className="px-2.5 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-600/45 border border-amber-500/45 text-amber-100 text-[11px] font-bold"
+              >
+                Puxar Parceiro 2 ({partner1Name})
+              </button>
+              <button
+                type="button"
+                onClick={() => importJsonRef.current?.click()}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[11px] font-bold flex items-center gap-1"
+              >
+                <Upload className="w-3 h-3" /> JSON
+              </button>
+              <input ref={importJsonRef} type="file" accept=".json" onChange={handleImportJsonToEditor} className="hidden" />
+            </div>
+          </div>
+
+          {/* BLOCO 1: APRESENTAÇÃO & CAPA */}
+          <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <h4 className="text-xs font-black uppercase text-fuchsia-300">1. Apresentação & Capa do Post</h4>
+            <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+              {/* CAPA */}
+              <div className="flex flex-col items-center gap-1.5 shrink-0">
+                <div
+                  onClick={() => coverFileRef.current?.click()}
+                  className="relative w-28 h-28 rounded-2xl bg-slate-950 border-2 border-fuchsia-500/40 hover:border-cyan-400 overflow-hidden flex items-center justify-center p-1.5 cursor-pointer group transition"
+                  title="Clique para enviar a imagem de capa"
+                >
+                  <CommunityArtImage name={draft.title || draft.digimonData.forms?.novato?.name} photo={draft.coverPhoto} />
+                  <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                    <Camera className="w-5 h-5 text-white" />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => coverFileRef.current?.click()}
+                  className="text-[10px] font-bold text-cyan-300 hover:underline"
+                >
+                  Enviar Capa (PC)
+                </button>
+                <input
+                  ref={coverFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try {
+                      const compressed = await compressImageFile(f, 320);
+                      setDraft((prev) => ({ ...prev, coverPhoto: compressed }));
+                    } catch {
+                      showToast('Erro ao carregar imagem.', 'error');
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+
+              <div className="flex-1 w-full space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Título / Nome do Digimon *</label>
+                    <input
+                      type="text"
+                      required
+                      value={draft.title}
+                      onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                      placeholder="Ex.: Linha do Dorumon (Alphamon), Voltmon OC..."
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-fuchsia-400 rounded-xl px-3 py-1.5 text-xs font-bold outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Categoria</label>
+                    <select
+                      value={draft.category}
+                      onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                    >
+                      {COMMUNITY_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Link da Capa (URL ou Google Drive)</label>
+                    <input
+                      type="text"
+                      value={draft.coverPhoto.startsWith('data:') ? '' : draft.coverPhoto}
+                      onChange={(e) => setDraft({ ...draft, coverPhoto: e.target.value })}
+                      placeholder={draft.coverPhoto.startsWith('data:') ? 'Imagem enviada do PC (cole link para trocar)' : 'https://... ou link do Drive'}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400">Tags (separadas por vírgula)</label>
+                    <input
+                      type="text"
+                      value={draft.tagsText}
+                      onChange={(e) => setDraft({ ...draft, tagsText: e.target.value })}
+                      placeholder="Ex.: Tanque, Dragão, Original, Royal Knight"
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400">Descrição, Lore & Conceito</label>
+                  <textarea
+                    rows={3}
+                    value={draft.description}
+                    onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                    placeholder="Conte a história desse Digimon, como ele funciona em combate, dicas de evolução..."
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs outline-none resize-y"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* BLOCO 2: ATRIBUTOS BASE, PERÍCIAS & PASSIVAS */}
+          <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <h4 className="text-xs font-black uppercase text-cyan-300">2. Atributos Base (Novato), Perícias & Passivas</h4>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                { k: 'forca', l: 'Força' },
+                { k: 'espirito', l: 'Espírito' },
+                { k: 'agilidade', l: 'Agilidade' },
+                { k: 'resistencia', l: 'Resistência' }
+              ].map((a) => (
+                <div key={a.k} className="bg-slate-950 border border-slate-800 rounded-xl p-2 flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-300">{a.l}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    value={draft.digimonData.attrs[a.k]}
+                    onChange={(e) => setDraft((prev) => ({
+                      ...prev,
+                      digimonData: {
+                        ...prev.digimonData,
+                        attrs: { ...prev.digimonData.attrs, [a.k]: Math.max(0, Number(e.target.value) || 0) }
+                      }
+                    }))}
+                    className="w-14 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-center text-xs font-black text-cyan-300 outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* PERÍCIAS TREINADAS */}
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1.5">Perícias Treinadas (clique para marcar)</label>
+              <div className="flex flex-wrap gap-1.5">
+                {DIGIMON_SKILLS.map((sk) => {
+                  const active = (draft.digimonData.trainedSkills || []).includes(sk.id);
+                  return (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      onClick={() => setDraft((prev) => {
+                        const list = prev.digimonData.trainedSkills || [];
+                        const next = active ? list.filter((x) => x !== sk.id) : [...list, sk.id];
+                        return { ...prev, digimonData: { ...prev.digimonData, trainedSkills: next } };
+                      })}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                        active
+                          ? 'bg-cyan-600/30 border-cyan-400 text-cyan-200'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {sk.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* PASSIVAS */}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] uppercase font-bold text-orange-300">Passivas do Digimon</span>
+                <button
+                  type="button"
+                  onClick={() => setDraft((prev) => ({
+                    ...prev,
+                    digimonData: {
+                      ...prev.digimonData,
+                      passives: [...(prev.digimonData.passives || []), { id: `cpas-${Date.now()}`, name: '', desc: '' }]
+                    }
+                  }))}
+                  className="px-2.5 py-1 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-orange-200 text-[10px] font-bold flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" /> Adicionar Passiva
+                </button>
+              </div>
+              {(draft.digimonData.passives || []).map((ps, idx) => (
+                <div key={ps.id || idx} className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 bg-slate-950 border border-slate-800 rounded-xl p-2">
+                  <input
+                    type="text"
+                    placeholder="Nome da Passiva"
+                    value={ps.name}
+                    onChange={(e) => setDraft((prev) => {
+                      const next = [...prev.digimonData.passives];
+                      next[idx] = { ...next[idx], name: e.target.value };
+                      return { ...prev, digimonData: { ...prev.digimonData, passives: next } };
+                    })}
+                    className="sm:col-span-4 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Descrição / efeito mecânico..."
+                    value={ps.desc}
+                    onChange={(e) => setDraft((prev) => {
+                      const next = [...prev.digimonData.passives];
+                      next[idx] = { ...next[idx], desc: e.target.value };
+                      return { ...prev, digimonData: { ...prev.digimonData, passives: next } };
+                    })}
+                    className="sm:col-span-7 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDraft((prev) => ({
+                      ...prev,
+                      digimonData: { ...prev.digimonData, passives: prev.digimonData.passives.filter((_, i) => i !== idx) }
+                    }))}
+                    className="sm:col-span-1 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 flex items-center justify-center"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* BLOCO 3: EDITOR DE TODAS AS EVOLUÇÕES (FOTOS, TOKENS E HABILIDADES) */}
+          <div className="bg-slate-900/75 border border-orange-500/25 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-black uppercase text-orange-300">3. Evoluções, Fotos, Tokens & Ataques</h4>
+              <span className="text-[10px] text-slate-400">Clique em cada estágio abaixo para editar</span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {DIGIMON_TOKEN_SLOTS.map((sl) => {
+                const filled = stageFilledCheck(sl.key);
+                const selected = editStage === sl.key;
+                return (
+                  <button
+                    key={sl.key}
+                    type="button"
+                    onClick={() => setEditStage(sl.key)}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 transition ${
+                      selected
+                        ? 'bg-orange-600 border-orange-400 text-white shadow'
+                        : filled
+                          ? 'bg-emerald-950/45 border-emerald-500/40 text-emerald-200 hover:bg-emerald-950/70'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <span>{sl.label}</span>
+                    {filled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="bg-slate-950/90 border border-slate-800 rounded-2xl p-3.5 space-y-3">
+              {isSpecialStage && (
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-purple-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draft.digimonData.includeSpecials?.[editStage])}
+                    onChange={(e) => setDraft((prev) => ({
+                      ...prev,
+                      digimonData: {
+                        ...prev.digimonData,
+                        includeSpecials: { ...(prev.digimonData.includeSpecials || {}), [editStage]: e.target.checked }
+                      }
+                    }))}
+                    className="accent-purple-400"
+                  />
+                  Incluir evolução especial ({DIGIMON_TOKEN_SLOTS.find((x) => x.key === editStage)?.label}) neste post
+                </label>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-4">
+                  <label className="text-[10px] uppercase font-bold text-slate-400">Nome nesta Evolução</label>
+                  <input
+                    type="text"
+                    value={currentStageObj.name || ''}
+                    onChange={(e) => updateCurrentStage({ name: e.target.value })}
+                    placeholder="Ex.: Agumon, Greymon..."
+                    className="mt-1 w-full bg-slate-900 border border-slate-700 focus:border-orange-400 rounded-xl px-2.5 py-1.5 text-xs font-bold outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-[10px] uppercase font-bold text-slate-400">Tipo</label>
+                  <select
+                    value={currentStageObj.type || 'Vacina'}
+                    onChange={(e) => updateCurrentStage({ type: e.target.value })}
+                    className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none"
+                  >
+                    {DIGIMON_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="text-[10px] uppercase font-bold text-slate-400">Elemento 1</label>
+                  <select
+                    value={currentStageObj.element || 'Neutro'}
+                    onChange={(e) => updateCurrentStage({ element: e.target.value })}
+                    className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none"
+                  >
+                    {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="text-[10px] uppercase font-bold text-slate-400">Elemento 2 (Opc.)</label>
+                  <select
+                    value={currentStageObj.element2 || ''}
+                    onChange={(e) => updateCurrentStage({ element2: e.target.value })}
+                    className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs outline-none"
+                  >
+                    <option value="">Nenhum</option>
+                    {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              {/* CAMPOS EXTRAS PARA ARMOR / JOGRESS / BURST */}
+              {editStage === 'armor' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Digimental (ex.: Coragem)"
+                    value={currentStageObj.digimental || ''}
+                    onChange={(e) => updateCurrentStage({ digimental: e.target.value })}
+                    className="bg-slate-900 border border-amber-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                  <input
+                    type="number"
+                    placeholder="PVT (40)"
+                    value={currentStageObj.pvt ?? 40}
+                    onChange={(e) => updateCurrentStage({ pvt: Number(e.target.value) || 40 })}
+                    className="bg-slate-900 border border-amber-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Passiva Armor (nome)"
+                    value={currentStageObj.passiveName || ''}
+                    onChange={(e) => updateCurrentStage({ passiveName: e.target.value })}
+                    className="bg-slate-900 border border-amber-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                </div>
+              )}
+
+              {editStage === 'jogress' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Fusão (ex.: Digimon A + B)"
+                    value={currentStageObj.fusion || ''}
+                    onChange={(e) => updateCurrentStage({ fusion: e.target.value })}
+                    className="bg-slate-900 border border-purple-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                  <input
+                    type="number"
+                    placeholder="PV Máximo (200)"
+                    value={currentStageObj.hpMax ?? 200}
+                    onChange={(e) => updateCurrentStage({ hpMax: Math.max(1, Number(e.target.value) || 200) })}
+                    className="bg-slate-900 border border-purple-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Passiva Jogress (nome)"
+                    value={currentStageObj.passiveName || ''}
+                    onChange={(e) => updateCurrentStage({ passiveName: e.target.value })}
+                    className="bg-slate-900 border border-purple-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                </div>
+              )}
+
+              {editStage === 'burst' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Forma Base (ex.: Mega)"
+                    value={currentStageObj.baseForm || ''}
+                    onChange={(e) => updateCurrentStage({ baseForm: e.target.value })}
+                    className="bg-slate-900 border border-fuchsia-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                  <input
+                    type="number"
+                    placeholder="PVT (100)"
+                    value={currentStageObj.pvt ?? 100}
+                    onChange={(e) => updateCurrentStage({ pvt: Number(e.target.value) || 100 })}
+                    className="bg-slate-900 border border-fuchsia-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Passiva Burst (nome)"
+                    value={currentStageObj.passiveName || ''}
+                    onChange={(e) => updateCurrentStage({ passiveName: e.target.value })}
+                    className="bg-slate-900 border border-fuchsia-500/35 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                </div>
+              )}
+
+              {/* FOTO & TOKEN DA EVOLUÇÃO */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 flex items-center gap-2.5">
+                  <div className="w-12 h-12 rounded-lg bg-slate-950 border border-cyan-500/30 overflow-hidden flex items-center justify-center shrink-0">
+                    <CommunityArtImage name={currentStageObj.name} photo={currentStageObj.photo} fallbackIconSize="w-5 h-5" />
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold uppercase text-cyan-300">Arte da Evolução</span>
+                      <button
+                        type="button"
+                        onClick={() => stagePhotoFileRef.current?.click()}
+                        className="px-2 py-0.5 rounded bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 text-[10px] font-bold"
+                      >
+                        Upload
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={String(currentStageObj.photo || '').startsWith('data:') ? '' : (currentStageObj.photo || '')}
+                      onChange={(e) => updateCurrentStage({ photo: e.target.value })}
+                      placeholder={String(currentStageObj.photo || '').startsWith('data:') ? 'Foto enviada (cole URL p/ trocar)' : 'URL ou Google Drive...'}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] outline-none"
+                    />
+                  </div>
+                  <input
+                    ref={stagePhotoFileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      try {
+                        const compressed = await compressImageFile(f, 250);
+                        updateCurrentStage({ photo: compressed });
+                      } catch {
+                        showToast('Erro ao processar foto.', 'error');
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+
+                <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 flex items-center gap-2.5">
+                  <div className="w-12 h-12 rounded-lg bg-slate-950 border border-emerald-500/30 overflow-hidden flex items-end justify-center p-1 shrink-0">
+                    {isValidImageUrl(curStageToken) ? (
+                      <img
+                        src={normalizeImageUrl(curStageToken)}
+                        alt="Token"
+                        className="w-full h-full object-contain object-bottom"
+                        style={{ imageRendering: 'pixelated' }}
+                      />
+                    ) : (
+                      <ImageIcon className="w-5 h-5 text-slate-600 self-center" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold uppercase text-emerald-300">Token PNG (Opc.)</span>
+                      <button
+                        type="button"
+                        onClick={() => stageTokenFileRef.current?.click()}
+                        className="px-2 py-0.5 rounded bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 text-[10px] font-bold"
+                      >
+                        PNG
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={String(curStageToken).startsWith('data:') ? '' : curStageToken}
+                      onChange={(e) => setDraft((prev) => ({
+                        ...prev,
+                        digimonData: {
+                          ...prev.digimonData,
+                          evolutionTokens: { ...(prev.digimonData.evolutionTokens || {}), [editStage]: e.target.value }
+                        }
+                      }))}
+                      placeholder={String(curStageToken).startsWith('data:') ? 'Token PNG enviado' : 'URL PNG / Drive...'}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] outline-none"
+                    />
+                  </div>
+                  <input
+                    ref={stageTokenFileRef}
+                    type="file"
+                    accept="image/png,image/webp,image/gif,image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      try {
+                        const dataUrl = await compressTokenImageFile(f, 200, 55000);
+                        setDraft((prev) => ({
+                          ...prev,
+                          digimonData: {
+                            ...prev.digimonData,
+                            evolutionTokens: { ...(prev.digimonData.evolutionTokens || {}), [editStage]: dataUrl }
+                          }
+                        }));
+                      } catch {
+                        showToast('Erro ao processar token.', 'error');
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* ATAQUES / HABILIDADES DESTA EVOLUÇÃO */}
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] uppercase font-bold text-orange-300">
+                    Ataques / Habilidades ({currentStageObj.attacks?.length || 0})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={addStageAttack}
+                    className="px-2.5 py-1 rounded-lg bg-orange-600/30 hover:bg-orange-600/50 border border-orange-500/45 text-orange-100 text-[10px] font-bold flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Novo Golpe
+                  </button>
+                </div>
+
+                {(currentStageObj.attacks || []).length === 0 ? (
+                  <p className="text-[11px] text-slate-500 italic">Nenhum ataque neste estágio ainda. Clique em "+ Novo Golpe".</p>
+                ) : (
+                  <div className="space-y-2">
+                    {(currentStageObj.attacks || []).map((atk, idx) => (
+                      <div key={atk.id || idx} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-12 gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="Nome do Golpe"
+                            value={atk.name || ''}
+                            onChange={(e) => updateStageAttack(idx, { name: e.target.value })}
+                            className="col-span-2 sm:col-span-4 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold outline-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="2d6"
+                            value={atk.dice || ''}
+                            onChange={(e) => updateStageAttack(idx, { dice: e.target.value })}
+                            className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono outline-none"
+                          />
+                          <select
+                            value={atk.attr || 'forca'}
+                            onChange={(e) => updateStageAttack(idx, { attr: e.target.value })}
+                            className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] outline-none"
+                          >
+                            <option value="forca">FOR</option>
+                            <option value="espirito">ESP</option>
+                            <option value="agilidade">AGI</option>
+                            <option value="resistencia">RES</option>
+                          </select>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="PVin"
+                            value={atk.pvin ?? 0}
+                            onChange={(e) => updateStageAttack(idx, { pvin: Math.max(0, Number(e.target.value) || 0) })}
+                            className="sm:col-span-1 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-xs text-center outline-none"
+                            title="Custo em PVin"
+                          />
+                          <select
+                            value={atk.element || currentStageObj.element || 'Neutro'}
+                            onChange={(e) => updateStageAttack(idx, { element: e.target.value })}
+                            className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] outline-none"
+                          >
+                            {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => removeStageAttack(idx)}
+                            className="sm:col-span-1 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 flex items-center justify-center"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="Ação (Padrão, Bônus, Reação...)"
+                            value={atk.action || 'Padrão'}
+                            onChange={(e) => updateStageAttack(idx, { action: e.target.value })}
+                            className="sm:col-span-3 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] outline-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Descrição / efeitos especiais do golpe..."
+                            value={atk.desc || ''}
+                            onChange={(e) => updateStageAttack(idx, { desc: e.target.value })}
+                            className="sm:col-span-9 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] outline-none"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RODAPÉ */}
+        <div className="shrink-0 px-4 sm:px-6 py-3 bg-slate-900 border-t border-slate-800 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-600 hover:from-fuchsia-500 hover:to-cyan-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 shadow-lg"
+          >
+            {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+            {mode === 'edit' ? 'Salvar Alterações' : 'Publicar no Digi-Blog'}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
