@@ -321,6 +321,19 @@ const slugifyTokenName = (name) =>
 
 const localPixelTokenCache = {};
 
+// Retorna a escala proporcional livre do token (0.35x até 4.0x, sem deformação)
+const getTokenScale = (tk) => {
+  const raw = Number(tk?.tokenScale);
+  if (Number.isFinite(raw) && raw > 0) {
+    return Math.max(0.35, Math.min(4.0, raw));
+  }
+  const legacy = Number(tk?.size);
+  if (Number.isFinite(legacy) && legacy > 0) {
+    return Math.max(0.35, Math.min(4.0, legacy));
+  }
+  return 1;
+};
+
 const classifyAndParseCSV = (csvText, sourceUrl = '') => {
   const rows = parseCSV(csvText);
   if (rows.length === 0) return null;
@@ -10326,7 +10339,7 @@ function TokenMiniSheet({
           </div>
           <div className="min-w-0">
             <div className="text-xs font-black text-white truncate">{token.name}</div>
-            <div className="text-[10px] text-slate-400">Token {token.size || 1}x{token.size || 1}</div>
+            <div className="text-[10px] text-slate-400">Token • Escala {Math.round(getTokenScale(token) * 100)}%</div>
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -10449,7 +10462,7 @@ function TacticalBoard({
     name: '',
     photo: '',
     color: isGM ? '#f43f5e' : '#22d3ee',
-    size: 1,
+    tokenScale: 1,
     hp: 60,
     hpMax: 60,
     hpTemp: 0,
@@ -10467,6 +10480,12 @@ function TacticalBoard({
   const [dragState, setDragState] = useState(null);
   const dragStateRef = useRef(null);
   dragStateRef.current = dragState;
+
+  // Redimensionamento proporcional livre de tokens (apenas Mestre)
+  const [resizeState, setResizeState] = useState(null);
+  const resizeStateRef = useRef(null);
+  resizeStateRef.current = resizeState;
+  const [sliderScaleDraft, setSliderScaleDraft] = useState(null);
 
   const [rulerState, setRulerState] = useState(null);
   const rulerStateRef = useRef(null);
@@ -10497,10 +10516,16 @@ function TacticalBoard({
     setSelectedTokenId(null);
     setShowTokenStatblock(false);
     setMiniSheetTokenId(null);
+    setResizeState(null);
+    setSliderScaleDraft(null);
     setRulerState(null);
     setAlignBox(null);
     setLocalFogCells(null);
   }, [activeScene?.id]);
+
+  useEffect(() => {
+    setSliderScaleDraft(null);
+  }, [selectedTokenId]);
 
   // Helper central de seleção + detecção de 2º clique / duplo clique para abrir Ficha Reduzida no canto
   const handleTokenTapSelection = useCallback((tkKey) => {
@@ -10937,6 +10962,17 @@ function TacticalBoard({
         return;
       }
 
+      // 2.5. Redimensionamento proporcional livre do token (Mestre)
+      const rsz = resizeStateRef.current;
+      if (rsz) {
+        const { px, py } = clientToGrid(e.clientX, e.clientY);
+        const distNow = Math.hypot(px - rsz.anchorX, py - rsz.anchorY);
+        const ratio = distNow / Math.max(12, rsz.startDist);
+        const nextScale = Math.max(0.35, Math.min(4.0, Number((rsz.origScale * ratio).toFixed(2))));
+        setResizeState((prev) => (prev ? { ...prev, curScale: nextScale } : null));
+        return;
+      }
+
       // 3. Pan livre da câmera 2D (360° sem limites!)
       const ps = panStateRef.current;
       if (ps) {
@@ -11018,6 +11054,18 @@ function TacticalBoard({
         return;
       }
 
+      const rsz = resizeStateRef.current;
+      if (rsz) {
+        setResizeState(null);
+        if (Math.abs(rsz.curScale - rsz.origScale) >= 0.01) {
+          const tk = tokens.find((t) => (t.tokenId || t.id) === rsz.tokenId);
+          if (tk) {
+            onUpsertToken({ ...tk, tokenScale: rsz.curScale, size: 1 });
+          }
+        }
+        return;
+      }
+
       if (panStateRef.current) {
         setPanState(null);
         return;
@@ -11074,6 +11122,7 @@ function TacticalBoard({
       x: spot.x,
       y: spot.y,
       size: 1,
+      tokenScale: 1,
       hp: stats.hp,
       hpMax: stats.hpMax,
       hpTemp: stats.hpTemp,
@@ -11088,8 +11137,8 @@ function TacticalBoard({
   };
 
   const handleSpawnBestiaryCreature = (creature) => {
-    const sz = Math.max(1, Math.min(3, Number(creature.defaultSize) || 1));
-    const spot = findFreeSpot(sz);
+    const initialScale = Number(creature.defaultSize) >= 2 ? 1.5 : 1;
+    const spot = findFreeSpot(1);
     const stageColors = {
       Bebê: '#38bdf8',
       Rookie: '#f43f5e',
@@ -11111,7 +11160,8 @@ function TacticalBoard({
       color: stageColors[creature.stage] || '#f43f5e',
       x: spot.x,
       y: spot.y,
-      size: sz,
+      size: 1,
+      tokenScale: initialScale,
       hp: creature.hpMax || 30,
       hpMax: creature.hpMax || 30,
       hpTemp: 0,
@@ -11145,8 +11195,8 @@ function TacticalBoard({
       showToast('Digite um nome para o token.', 'error');
       return;
     }
-    const sz = Math.max(1, Math.min(3, Number(customToken.size) || 1));
-    const spot = findFreeSpot(sz);
+    const initialScale = Math.max(0.35, Math.min(4.0, Number(customToken.tokenScale) || 1));
+    const spot = findFreeSpot(1);
     const hpMax = Math.max(1, Number(customToken.hpMax) || 1);
     const hp = Math.max(0, Math.min(hpMax, Number(customToken.hp) || hpMax));
     const pvinMax = Math.max(0, Number(customToken.pvinMax) || 0);
@@ -11166,7 +11216,8 @@ function TacticalBoard({
       color: customToken.color,
       x: spot.x,
       y: spot.y,
-      size: sz,
+      size: 1,
+      tokenScale: initialScale,
       hp,
       hpMax,
       hpTemp: Math.max(0, Number(customToken.hpTemp) || 0),
@@ -12434,10 +12485,15 @@ function TacticalBoard({
               if (!isGM && !revealed) return null;
 
               const tkKey = tk.tokenId || tk.id;
-              const size = Math.max(1, Math.min(3, Number(tk.size) || 1));
+              const size = 1; // Ocupação base da célula para encaixe suave; tamanho visual é livre via tokenScale!
               const isDragging = dragState?.tokenId === tkKey && dragState.moved;
+              const isResizingThis = resizeState?.tokenId === tkKey;
               const isSelected = selectedTokenId === tkKey;
               const draggable = tool === 'move' && !spacePressed && canDragToken(tk);
+
+              const liveScale = isResizingThis
+                ? resizeState.curScale
+                : (isSelected && sliderScaleDraft !== null ? sliderScaleDraft : getTokenScale(tk));
 
               const hpMax = Math.max(1, Number(tk.hpMax) || 1);
               const hpCur = Math.max(0, Number(tk.hp ?? hpMax));
@@ -12450,24 +12506,27 @@ function TacticalBoard({
               const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
               const useCircleStyle = tk.tokenShape === 'circle';
 
-              // No modo Isométrico/Horizontal, o sprite mantém altura vertical natural com os pés apoiados na célula!
-              const tokenW = gridType === 'isometric'
-                ? Math.round(size * cellW * 0.95)
-                : Math.round(size * cellW);
-              const tokenH = gridType === 'isometric'
-                ? Math.round(size * cellW * 1.05)
+              // Escala proporcional pura (100% sem deformação — largura e altura crescem juntas!)
+              const baseTokenW = gridType === 'isometric'
+                ? cellW * 0.95
+                : cellW;
+              const baseTokenH = gridType === 'isometric'
+                ? cellW * 1.05
                 : gridType === 'horizontal'
-                  ? Math.round(size * cellW * 0.92)
-                  : Math.round(size * cellH);
-              const tokenPx = tokenW;
-              const circlePx = Math.max(24, Math.round(Math.min(tokenW, tokenH) * 0.8));
+                  ? cellW * 0.92
+                  : cellH;
 
-              const cellC = getCellCenter(Number(tk.x) || 0, Number(tk.y) || 0, size);
+              const tokenW = Math.max(24, Math.round(baseTokenW * liveScale));
+              const tokenH = Math.max(24, Math.round(baseTokenH * liveScale));
+              const barWidth = Math.max(58, Math.min(180, Math.round(tokenW * 0.92)));
+              const circlePx = Math.max(24, Math.round(Math.min(tokenW, tokenH) * 0.82));
+
+              const cellC = getCellCenter(Number(tk.x) || 0, Number(tk.y) || 0, 1);
               const footAnchorY = gridType === 'isometric'
                 ? cellC.cy + isoHalfH * 0.55
                 : gridType === 'horizontal'
-                  ? cellC.cy + (size * cellH) * 0.45
-                  : cellC.cy + (size * cellH) * 0.5;
+                  ? cellC.cy + cellH * 0.45
+                  : cellC.cy + cellH * 0.5;
 
               const leftPx = isDragging
                 ? dragState.px - tokenW / 2
@@ -12475,6 +12534,24 @@ function TacticalBoard({
               const topPx = isDragging
                 ? dragState.py - tokenH * 0.78
                 : footAnchorY - tokenH;
+
+              const startCornerResize = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                const { px, py } = clientToGrid(e.clientX, e.clientY);
+                const anchorX = cellC.cx;
+                const anchorY = footAnchorY;
+                const startDist = Math.max(16, Math.hypot(px - anchorX, py - anchorY));
+                const origScale = getTokenScale(tk);
+                setResizeState({
+                  tokenId: tkKey,
+                  anchorX,
+                  anchorY,
+                  startDist,
+                  origScale,
+                  curScale: origScale
+                });
+              };
 
               return (
                 <div
@@ -12498,7 +12575,7 @@ function TacticalBoard({
                       origY: Number(tk.y) || 0,
                       curX: Number(tk.x) || 0,
                       curY: Number(tk.y) || 0,
-                      size,
+                      size: 1,
                       startClientX: e.clientX,
                       startClientY: e.clientY,
                       px,
@@ -12512,7 +12589,7 @@ function TacticalBoard({
                     width: `${tokenW}px`,
                     height: `${tokenH}px`,
                     touchAction: 'none',
-                    zIndex: isDragging ? 40 : isSelected ? 28 : (20 + Math.min(18, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
+                    zIndex: (isDragging || isResizingThis) ? 40 : isSelected ? 28 : (20 + Math.min(18, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
                   }}
                   className={`group absolute overflow-visible flex flex-col items-center justify-end transition-transform ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
@@ -12576,10 +12653,34 @@ function TacticalBoard({
                     </div>
                   )}
 
+                  {/* ALÇAS DE REDIMENSIONAMENTO PROPORCIONAL (APENAS MESTRE QUANDO SELECIONADO) */}
+                  {isGM && isSelected && !isDragging && (
+                    <>
+                      <div className="pointer-events-none absolute inset-0 rounded-lg border border-dashed border-cyan-300/70" />
+                      <button
+                        type="button"
+                        onPointerDown={startCornerResize}
+                        title="Arraste para aumentar ou diminuir o token proporcionalmente"
+                        className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-cyan-500 hover:bg-orange-400 border-2 border-white shadow-md cursor-nesw-resize z-30 flex items-center justify-center"
+                      />
+                      <button
+                        type="button"
+                        onPointerDown={startCornerResize}
+                        title="Arraste para aumentar ou diminuir o token proporcionalmente"
+                        className="absolute -top-2 -left-2 w-4 h-4 rounded-full bg-cyan-500 hover:bg-orange-400 border-2 border-white shadow-md cursor-nwse-resize z-30 flex items-center justify-center"
+                      />
+                      {isResizingThis && (
+                        <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md bg-slate-950/95 border border-cyan-400 text-[10px] font-mono font-black text-cyan-200 whitespace-nowrap shadow-lg z-40">
+                          {Math.round(liveScale * 100)}%
+                        </div>
+                      )}
+                    </>
+                  )}
+
                   {/* BARRAS DE VIDA (E PVin SOMENTE NO DOMADOR) POSICIONADAS ABAIXO DO TOKEN */}
                   <div
                     className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-0.5 z-20 flex flex-col items-center gap-[2px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]"
-                    style={{ width: `${Math.max(tokenPx, 58)}px` }}
+                    style={{ width: `${barWidth}px` }}
                   >
                     <div className="relative h-[11px] w-full rounded-full bg-slate-950/92 border border-black/85 overflow-hidden">
                       <div className={`h-full ${hpBarColor} transition-all duration-300`} style={{ width: `${hpPct}%` }} />
@@ -12706,20 +12807,68 @@ function TacticalBoard({
 
                 {canControlToken(selectedToken) && (
                   <>
-                    <div className="inline-flex bg-slate-950 border border-slate-800 rounded-lg p-0.5">
-                      {[1, 2, 3].map((sz) => (
-                        <button
-                          key={sz}
-                          type="button"
-                          onClick={() => onUpsertToken({ ...selectedToken, size: sz })}
-                          className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                            (selectedToken.size || 1) === sz ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {sz}x{sz}
-                        </button>
-                      ))}
-                    </div>
+                    {isGM && (() => {
+                      const curSc = sliderScaleDraft !== null ? sliderScaleDraft : getTokenScale(selectedToken);
+                      const applyStep = (delta) => {
+                        const next = Math.max(0.35, Math.min(4.0, Number((curSc + delta).toFixed(2))));
+                        setSliderScaleDraft(null);
+                        onUpsertToken({ ...selectedToken, tokenScale: next, size: 1 });
+                      };
+                      return (
+                        <div className="inline-flex items-center gap-1 bg-slate-950 border border-cyan-500/35 rounded-lg px-2 py-1" title="Redimensionar token proporcionalmente (ou arraste os cantos do token no mapa)">
+                          <button
+                            type="button"
+                            onClick={() => applyStep(-0.1)}
+                            className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black flex items-center justify-center"
+                            title="Diminuir tamanho (-10%)"
+                          >
+                            -
+                          </button>
+                          <input
+                            type="range"
+                            min={35}
+                            max={400}
+                            step={5}
+                            value={Math.round(curSc * 100)}
+                            onChange={(e) => setSliderScaleDraft(Number(e.target.value) / 100)}
+                            onMouseUp={() => {
+                              if (sliderScaleDraft !== null) {
+                                const val = sliderScaleDraft;
+                                setSliderScaleDraft(null);
+                                onUpsertToken({ ...selectedToken, tokenScale: val, size: 1 });
+                              }
+                            }}
+                            onTouchEnd={() => {
+                              if (sliderScaleDraft !== null) {
+                                const val = sliderScaleDraft;
+                                setSliderScaleDraft(null);
+                                onUpsertToken({ ...selectedToken, tokenScale: val, size: 1 });
+                              }
+                            }}
+                            className="w-20 sm:w-24 accent-cyan-400 cursor-pointer"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => applyStep(0.1)}
+                            className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black flex items-center justify-center"
+                            title="Aumentar tamanho (+10%)"
+                          >
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSliderScaleDraft(null);
+                              onUpsertToken({ ...selectedToken, tokenScale: 1, size: 1 });
+                            }}
+                            className="text-[10px] font-mono font-bold text-cyan-300 hover:text-white px-1 min-w-[38px] text-center"
+                            title="Clique para voltar ao tamanho padrão (100%)"
+                          >
+                            {Math.round(curSc * 100)}%
+                          </button>
+                        </div>
+                      );
+                    })()}
 
                     <button
                       type="button"
@@ -13337,16 +13486,19 @@ function TacticalBoard({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] uppercase text-slate-400 font-bold">Tamanho</label>
-                    <select
-                      value={customToken.size}
-                      onChange={(e) => setCustomToken({ ...customToken, size: Number(e.target.value) })}
-                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs outline-none"
-                    >
-                      <option value={1}>1x1 (1,5m)</option>
-                      <option value={2}>2x2 (3m • Grande)</option>
-                      <option value={3}>3x3 (4,5m • Chefe)</option>
-                    </select>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold flex items-center justify-between">
+                      <span>Escala</span>
+                      <span className="font-mono text-cyan-300">{Math.round((Number(customToken.tokenScale) || 1) * 100)}%</span>
+                    </label>
+                    <input
+                      type="range"
+                      min={40}
+                      max={350}
+                      step={5}
+                      value={Math.round((Number(customToken.tokenScale) || 1) * 100)}
+                      onChange={(e) => setCustomToken({ ...customToken, tokenScale: Number(e.target.value) / 100 })}
+                      className="mt-2.5 w-full accent-cyan-400 cursor-pointer"
+                    />
                   </div>
                 </div>
 
