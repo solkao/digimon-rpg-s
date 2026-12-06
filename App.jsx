@@ -1530,7 +1530,7 @@ const compressImageFile = (file, maxDim = 250) =>
   });
 
 // Compressão especial para Tokens do Tabuleiro (preserva transparência PNG e nitidez de Pixel Art!)
-const compressTokenImageFile = (file, maxDim = 256) =>
+const compressTokenImageFile = (file, maxDim = 256, maxBytes = 130000) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = reject;
@@ -1538,7 +1538,7 @@ const compressTokenImageFile = (file, maxDim = 256) =>
       const rawDataUrl = String(e.target?.result || '');
       const isAlphaFormat = /image\/(png|webp|gif)/i.test(file.type || '') || /^data:image\/(png|webp|gif)/i.test(rawDataUrl);
       // Sprites pixelizados pequenos em PNG/WebP/GIF são preservados 100% intactos!
-      if (isAlphaFormat && rawDataUrl.length <= 130000) {
+      if (isAlphaFormat && rawDataUrl.length <= maxBytes) {
         resolve(rawDataUrl);
         return;
       }
@@ -1556,12 +1556,12 @@ const compressTokenImageFile = (file, maxDim = 256) =>
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         if (isAlphaFormat) {
           const pngUrl = canvas.toDataURL('image/png');
-          if (pngUrl.length <= 160000) {
+          if (pngUrl.length <= Math.round(maxBytes * 1.15)) {
             resolve(pngUrl);
             return;
           }
           const webpUrl = canvas.toDataURL('image/webp', 0.85);
-          resolve(webpUrl.length <= 180000 ? webpUrl : canvas.toDataURL('image/webp', 0.72));
+          resolve(webpUrl.length <= Math.round(maxBytes * 1.25) ? webpUrl : canvas.toDataURL('image/webp', 0.72));
         } else {
           resolve(canvas.toDataURL('image/jpeg', 0.84));
         }
@@ -1679,6 +1679,42 @@ const DEFAULT_BOARD_CONFIG = {
   playersCanMove: true
 };
 
+// Todos os estágios / evoluções com suporte a token pixelado individual
+const DIGIMON_TOKEN_SLOTS = [
+  { key: 'bebe2', label: 'Bebê II', group: 'normal', badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-500/40' },
+  { key: 'novato', label: 'Novato', group: 'normal', badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-500/40' },
+  { key: 'campeao', label: 'Campeão', group: 'normal', badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40' },
+  { key: 'perfeito', label: 'Perfeito', group: 'normal', badgeClass: 'bg-orange-500/20 text-orange-200 border-orange-500/40' },
+  { key: 'mega', label: 'Mega', group: 'normal', badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-500/40' },
+  { key: 'armor', label: 'Armor', group: 'special', badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-500/40' },
+  { key: 'jogress', label: 'Jogress (DNA)', group: 'special', badgeClass: 'bg-purple-500/20 text-purple-200 border-purple-500/40' },
+  { key: 'burst', label: 'Burst Mode', group: 'special', badgeClass: 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-500/40' }
+];
+
+const getActiveDigimonTokenSlot = (d) => {
+  if (!d) return 'novato';
+  if (d.mode === 'armor' || d.mode === 'jogress' || d.mode === 'burst') return d.mode;
+  return d.stage || 'novato';
+};
+
+const getDigimonFormBySlot = (d, slotKey) => {
+  if (!d) return null;
+  if (slotKey === 'armor') return d.armor || null;
+  if (slotKey === 'jogress') return d.jogress || null;
+  if (slotKey === 'burst') return d.burst || null;
+  return d.forms?.[slotKey] || null;
+};
+
+// Retorna o token personalizado da evolução específica (com retrocompatibilidade para d.tokenPhoto no Novato)
+const getDigimonEvolutionToken = (d, slotKey = null) => {
+  if (!d) return '';
+  const key = slotKey || getActiveDigimonTokenSlot(d);
+  const bySlot = d.evolutionTokens?.[key];
+  if (isValidImageUrl(bySlot)) return normalizeImageUrl(bySlot);
+  if (key === 'novato' && isValidImageUrl(d.tokenPhoto)) return normalizeImageUrl(d.tokenPhoto);
+  return '';
+};
+
 const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const t = sh?.tamer || {};
   const tc = computeTamerCalc(t);
@@ -1687,8 +1723,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   if (kind === 'tamer') {
     const hasCustomToken = isValidImageUrl(t.tokenPhoto);
     return {
+      formKey: 'tamer',
       name: t.name || 'Domador',
-      photo: hasCustomToken ? t.tokenPhoto : (t.photo || ''),
+      photo: hasCustomToken ? normalizeImageUrl(t.tokenPhoto) : normalizeImageUrl(t.photo || ''),
       isPixelToken: hasCustomToken ? (t.tokenPixelated !== false) : false,
       hp: Number(t.hpCurrent ?? tc.hpMax),
       hpMax: tc.hpMax,
@@ -1703,6 +1740,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const d = sh?.digimons?.[digimonIdx] || sh?.digimons?.[0];
   if (!d) {
     return {
+      formKey: 'novato',
       name: 'Digimon',
       photo: '',
       isPixelToken: false,
@@ -1717,10 +1755,13 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   }
 
   const dc = computeDigimonCalc(d, t);
-  const hasCustomDigiToken = isValidImageUrl(d.tokenPhoto);
+  const activeSlot = getActiveDigimonTokenSlot(d);
+  const evoToken = getDigimonEvolutionToken(d, activeSlot);
+  const hasCustomDigiToken = isValidImageUrl(evoToken);
   return {
+    formKey: activeSlot,
     name: dc.activeForm.name || 'Digimon',
-    photo: hasCustomDigiToken ? d.tokenPhoto : (dc.activeForm.photo || ''),
+    photo: hasCustomDigiToken ? evoToken : normalizeImageUrl(dc.activeForm.photo || ''),
     isPixelToken: hasCustomDigiToken ? (d.tokenPixelated !== false) : false,
     hp: Number(d.hpCurrent ?? dc.hpMax),
     hpMax: dc.hpMax,
@@ -2110,13 +2151,14 @@ export default function App() {
   const [showTamerUrlBox, setShowTamerUrlBox] = useState(false);
   const [tamerTokenUrlInput, setTamerTokenUrlInput] = useState('');
   const [showTamerTokenUrlBox, setShowTamerTokenUrlBox] = useState(false);
-  const [digiTokenUrlInput, setDigiTokenUrlInput] = useState('');
-  const [showDigiTokenUrlBox, setShowDigiTokenUrlBox] = useState(false);
+  const [openEvoUrlSlot, setOpenEvoUrlSlot] = useState(null);
+  const [evoTokenUrlInput, setEvoTokenUrlInput] = useState('');
 
   const fileInputRef = useRef(null);
   const tamerPhotoRef = useRef(null);
   const tamerTokenFileRef = useRef(null);
   const digiTokenFileRef = useRef(null);
+  const digiTokenUploadSlotRef = useRef('novato');
   const manualCsvRef = useRef(null);
   const saveTimeoutRef = useRef(null);
   const pendingSaveRef = useRef(null);
@@ -2727,6 +2769,13 @@ export default function App() {
           );
           linked.forEach((tk) => {
             const stats = computeSheetTokenStats(sheet, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
+            const formChanged = Boolean(tk.linkedFormKey && tk.linkedFormKey !== stats.formKey);
+            const nameChanged = tk.name !== stats.name;
+            const syncedPhotoChanged = tk.lastSyncedPhoto !== undefined
+              ? tk.lastSyncedPhoto !== stats.photo
+              : (Boolean(stats.photo) && tk.photo !== stats.photo);
+            const shouldUpdatePhoto = formChanged || nameChanged || syncedPhotoChanged;
+            const nextPhoto = shouldUpdatePhoto ? (stats.photo || '') : (tk.photo || '');
             if (
               tk.hp !== stats.hp ||
               tk.hpMax !== stats.hpMax ||
@@ -2734,8 +2783,9 @@ export default function App() {
               tk.pvin !== stats.pvin ||
               tk.pvinMax !== stats.pvinMax ||
               Boolean(tk.showPvin) !== Boolean(stats.showPvin) ||
-              tk.name !== stats.name ||
-              (stats.photo && tk.photo !== stats.photo) ||
+              nameChanged ||
+              formChanged ||
+              nextPhoto !== (tk.photo || '') ||
               Boolean(tk.isPixelToken) !== Boolean(stats.isPixelToken)
             ) {
               const evNow = Date.now();
@@ -2749,8 +2799,10 @@ export default function App() {
                   id: evDocId,
                   tokenId: logicalTokenId,
                   type: 'board_token',
+                  linkedFormKey: stats.formKey,
+                  lastSyncedPhoto: stats.photo || '',
                   name: stats.name,
-                  photo: stats.photo || tk.photo || '',
+                  photo: nextPhoto,
                   isPixelToken: Boolean(stats.isPixelToken),
                   hp: stats.hp,
                   hpMax: stats.hpMax,
@@ -5893,345 +5945,416 @@ export default function App() {
           {/* ============================================================== */}
           {activeTab === 'lore' && (
             <div className="space-y-4">
-              {/* TOKENS PERSONALIZADOS PARA O TABULEIRO (PIXEL ART / PNG TRANSPARENTE) */}
-              <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-4 space-y-3">
+              {/* TOKENS PERSONALIZADOS PARA O TABULEIRO (DOMADOR + TODAS AS EVOLUÇÕES DO DIGIMON) */}
+              <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-4 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2">
                       <ImageIcon className="w-4 h-4 text-orange-400" /> Tokens para o Tabuleiro (Pixel Art / PNG)
                     </h2>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      Importe os sprites pixelizados ou tokens personalizados do Domador e do Digimon. Eles são aplicados automaticamente na mesa preservando fundo transparente!
+                      Importe o token do Domador e de <strong className="text-orange-300">todas as evoluções</strong> do seu Digimon. Ao Digievoluir na ficha, o token no tabuleiro muda sozinho!
                     </p>
-                  </div>
-                  <div className="inline-flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
-                    {[0, 1].map((idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setActiveDigimonIdx(idx)}
-                        className={`px-2.5 py-1 rounded-md transition ${
-                          activeDigimonIdx === idx ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Parceiro {idx + 1}
-                      </button>
-                    ))}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {/* CARD 1: TOKEN DO DOMADOR */}
-                  <div className="bg-slate-950/85 border border-cyan-500/25 rounded-xl p-3.5 space-y-3">
-                    <div className="flex items-center gap-3.5">
-                      <div
-                        onClick={() => !isReadOnly && tamerTokenFileRef.current?.click()}
-                        title="Clique para importar o token do Domador"
-                        className="relative w-20 h-20 rounded-xl overflow-hidden border border-cyan-500/40 bg-slate-900/70 flex items-end justify-center shrink-0 cursor-pointer group shadow-lg shadow-cyan-500/10"
-                        style={{
-                          backgroundImage: 'radial-gradient(rgba(34,211,238,0.16) 1px, transparent 1px)',
-                          backgroundSize: '8px 8px'
-                        }}
-                      >
-                        {isValidImageUrl(tamer.tokenPhoto) ? (
-                          <img
-                            src={tamer.tokenPhoto}
-                            alt="Token do Domador"
-                            className={`w-full h-full ${tamer.tokenPixelated !== false ? 'object-contain p-1' : 'object-cover'}`}
-                            style={tamer.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
-                          />
-                        ) : tamer.photo ? (
-                          <img src={tamer.photo} alt={tamer.name} className="w-full h-full object-cover opacity-60" />
-                        ) : (
-                          <User className="w-8 h-8 text-cyan-500/50" />
-                        )}
-                        <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                          <Upload className="w-5 h-5 text-white" />
-                        </div>
+                {/* BLOCO 1: TOKEN DO DOMADOR */}
+                <div className="bg-slate-950/85 border border-cyan-500/25 rounded-xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center gap-3.5">
+                    <div
+                      onClick={() => !isReadOnly && tamerTokenFileRef.current?.click()}
+                      title="Clique para importar o token do Domador"
+                      className="relative w-20 h-20 rounded-xl overflow-hidden border border-cyan-500/40 bg-slate-900/70 flex items-end justify-center shrink-0 cursor-pointer group shadow-lg shadow-cyan-500/10"
+                      style={{
+                        backgroundImage: 'radial-gradient(rgba(34,211,238,0.16) 1px, transparent 1px)',
+                        backgroundSize: '8px 8px'
+                      }}
+                    >
+                      {isValidImageUrl(tamer.tokenPhoto) ? (
+                        <img
+                          src={normalizeImageUrl(tamer.tokenPhoto)}
+                          alt="Token do Domador"
+                          className={`w-full h-full ${tamer.tokenPixelated !== false ? 'object-contain object-bottom p-1' : 'object-cover'}`}
+                          style={tamer.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
+                        />
+                      ) : tamer.photo ? (
+                        <img src={tamer.photo} alt={tamer.name} className="w-full h-full object-cover opacity-60" />
+                      ) : (
+                        <User className="w-8 h-8 text-cyan-500/50 self-center" />
+                      )}
+                      <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                        <Upload className="w-5 h-5 text-white" />
                       </div>
+                    </div>
 
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-black uppercase text-cyan-300">Token do Domador</span>
-                          {isValidImageUrl(tamer.tokenPhoto) ? (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                              Ativo na Mesa
-                            </span>
-                          ) : (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
-                              Usando Retrato Padrão
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-400 truncate">{tamer.name || 'Domador'}</p>
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          <button
-                            type="button"
-                            disabled={isReadOnly}
-                            onClick={() => tamerTokenFileRef.current?.click()}
-                            className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1"
-                          >
-                            <Upload className="w-3 h-3" /> Importar Token
-                          </button>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-black uppercase text-cyan-300">Token do Domador</span>
+                        {isValidImageUrl(tamer.tokenPhoto) ? (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            Ativo na Mesa
+                          </span>
+                        ) : (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                            Usando Retrato Padrão
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate">{tamer.name || 'Domador'}</p>
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={isReadOnly}
+                          onClick={() => tamerTokenFileRef.current?.click()}
+                          className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <Upload className="w-3 h-3" /> Importar Token
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isReadOnly}
+                          onClick={() => {
+                            setShowTamerTokenUrlBox((p) => !p);
+                            setTamerTokenUrlInput(tamer.tokenPhoto?.startsWith('http') ? tamer.tokenPhoto : '');
+                          }}
+                          className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-cyan-300 text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <LinkIcon className="w-3 h-3" /> URL / Drive
+                        </button>
+                        {isValidImageUrl(tamer.tokenPhoto) && (
                           <button
                             type="button"
                             disabled={isReadOnly}
                             onClick={() => {
-                              setShowTamerTokenUrlBox((p) => !p);
-                              setTamerTokenUrlInput(tamer.tokenPhoto?.startsWith('http') ? tamer.tokenPhoto : '');
+                              updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPhoto: '' } }));
+                              showToast('Token personalizado do Domador removido.', 'info');
                             }}
-                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-cyan-300 text-[11px] font-bold flex items-center gap-1"
+                            className="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 disabled:opacity-40 border border-rose-500/40 text-rose-200 text-[11px] font-bold"
+                            title="Remover token personalizado"
                           >
-                            <LinkIcon className="w-3 h-3" /> URL
+                            <Trash2 className="w-3 h-3" />
                           </button>
-                          {isValidImageUrl(tamer.tokenPhoto) && (
-                            <button
-                              type="button"
-                              disabled={isReadOnly}
-                              onClick={() => {
-                                updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPhoto: '' } }));
-                                showToast('Token personalizado do Domador removido.', 'info');
-                              }}
-                              className="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 disabled:opacity-40 border border-rose-500/40 text-rose-200 text-[11px] font-bold"
-                              title="Remover token personalizado"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
+                        )}
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer ml-auto">
+                          <input
+                            type="checkbox"
+                            disabled={isReadOnly}
+                            checked={tamer.tokenPixelated !== false}
+                            onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPixelated: e.target.checked } }))}
+                            className="accent-cyan-400"
+                          />
+                          Estilo Pixel Art
+                        </label>
                       </div>
                     </div>
-
-                    <input
-                      ref={tamerTokenFileRef}
-                      type="file"
-                      accept="image/png,image/webp,image/gif,image/jpeg,image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        try {
-                          const dataUrl = await compressTokenImageFile(f, 256);
-                          updateSheet((s) => ({
-                            ...s,
-                            tamer: {
-                              ...s.tamer,
-                              tokenPhoto: dataUrl,
-                              tokenPixelated: s.tamer.tokenPixelated !== undefined ? s.tamer.tokenPixelated : true
-                            }
-                          }));
-                          showToast('Token do Domador importado e pronto para o tabuleiro!', 'success');
-                        } catch {
-                          showToast('Erro ao processar a imagem do token.', 'error');
-                        }
-                        e.target.value = '';
-                      }}
-                    />
-
-                    {showTamerTokenUrlBox && (
-                      <div className="flex gap-1.5">
-                        <input
-                          type="url"
-                          placeholder="Cole a URL do token do Domador (PNG/GIF/JPG)..."
-                          value={tamerTokenUrlInput}
-                          onChange={(e) => setTamerTokenUrlInput(e.target.value)}
-                          className="flex-1 min-w-0 bg-slate-900 border border-cyan-500/40 rounded-lg px-2.5 py-1 text-xs outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const clean = tamerTokenUrlInput.trim();
-                            if (!isValidImageUrl(clean)) {
-                              showToast('Cole um link válido (http:// ou https://).', 'error');
-                              return;
-                            }
-                            updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPhoto: clean, tokenPixelated: s.tamer.tokenPixelated !== false } }));
-                            setShowTamerTokenUrlBox(false);
-                            showToast('Token do Domador atualizado por URL!', 'success');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-cyan-600 text-white text-xs font-bold"
-                        >
-                          Usar
-                        </button>
-                      </div>
-                    )}
-
-                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        disabled={isReadOnly}
-                        checked={tamer.tokenPixelated !== false}
-                        onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPixelated: e.target.checked } }))}
-                        className="accent-cyan-400"
-                      />
-                      Estilo Pixel Art (bordas nítidas sem borrar o sprite)
-                    </label>
                   </div>
 
-                  {/* CARD 2: TOKEN DO DIGIMON PARCEIRO */}
-                  <div className="bg-slate-950/85 border border-orange-500/25 rounded-xl p-3.5 space-y-3">
-                    <div className="flex items-center gap-3.5">
-                      <div
-                        onClick={() => !isReadOnly && digiTokenFileRef.current?.click()}
-                        title="Clique para importar o token do Digimon"
-                        className="relative w-20 h-20 rounded-xl overflow-hidden border border-orange-500/40 bg-slate-900/70 flex items-end justify-center shrink-0 cursor-pointer group shadow-lg shadow-orange-500/10"
-                        style={{
-                          backgroundImage: 'radial-gradient(rgba(251,146,60,0.16) 1px, transparent 1px)',
-                          backgroundSize: '8px 8px'
+                  <input
+                    ref={tamerTokenFileRef}
+                    type="file"
+                    accept="image/png,image/webp,image/gif,image/jpeg,image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      try {
+                        const dataUrl = await compressTokenImageFile(f, 256, 95000);
+                        updateSheet((s) => ({
+                          ...s,
+                          tamer: {
+                            ...s.tamer,
+                            tokenPhoto: dataUrl,
+                            tokenPixelated: s.tamer.tokenPixelated !== undefined ? s.tamer.tokenPixelated : true
+                          }
+                        }));
+                        showToast('Token do Domador importado e pronto para o tabuleiro!', 'success');
+                      } catch {
+                        showToast('Erro ao processar a imagem do token.', 'error');
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+
+                  {showTamerTokenUrlBox && (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="url"
+                        placeholder="Cole o link da imagem ou do Google Drive..."
+                        value={tamerTokenUrlInput}
+                        onChange={(e) => setTamerTokenUrlInput(e.target.value)}
+                        className="flex-1 min-w-0 bg-slate-900 border border-cyan-500/40 rounded-lg px-2.5 py-1 text-xs outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = normalizeImageUrl(tamerTokenUrlInput.trim());
+                          if (!isValidImageUrl(clean)) {
+                            showToast('Cole um link válido (http:// ou https://).', 'error');
+                            return;
+                          }
+                          updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPhoto: clean, tokenPixelated: s.tamer.tokenPixelated !== false } }));
+                          setShowTamerTokenUrlBox(false);
+                          showToast('Token do Domador atualizado por URL!', 'success');
                         }}
+                        className="px-2.5 py-1 rounded-lg bg-cyan-600 text-white text-xs font-bold"
                       >
-                        {isValidImageUrl(digimon.tokenPhoto) ? (
-                          <img
-                            src={digimon.tokenPhoto}
-                            alt="Token do Digimon"
-                            className={`w-full h-full ${digimon.tokenPixelated !== false ? 'object-contain p-1' : 'object-cover'}`}
-                            style={digimon.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
-                          />
-                        ) : digiStats.activeForm.photo ? (
-                          <img src={digiStats.activeForm.photo} alt={digiStats.activeForm.name} className="w-full h-full object-contain p-1 opacity-60" />
-                        ) : (
-                          <Flame className="w-8 h-8 text-orange-500/50" />
-                        )}
-                        <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                          <Upload className="w-5 h-5 text-white" />
-                        </div>
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-black uppercase text-orange-300">Token do Digimon</span>
-                          {isValidImageUrl(digimon.tokenPhoto) ? (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                              Ativo na Mesa
-                            </span>
-                          ) : (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
-                              Usando Arte Padrão
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-400 truncate">
-                          Parceiro {activeDigimonIdx + 1}: <strong className="text-orange-200">{digiStats.activeForm.name}</strong>
-                        </p>
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          <button
-                            type="button"
-                            disabled={isReadOnly}
-                            onClick={() => digiTokenFileRef.current?.click()}
-                            className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1"
-                          >
-                            <Upload className="w-3 h-3" /> Importar Token
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isReadOnly}
-                            onClick={() => {
-                              setShowDigiTokenUrlBox((p) => !p);
-                              setDigiTokenUrlInput(digimon.tokenPhoto?.startsWith('http') ? digimon.tokenPhoto : '');
-                            }}
-                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-orange-300 text-[11px] font-bold flex items-center gap-1"
-                          >
-                            <LinkIcon className="w-3 h-3" /> URL
-                          </button>
-                          {isValidImageUrl(digimon.tokenPhoto) && (
-                            <button
-                              type="button"
-                              disabled={isReadOnly}
-                              onClick={() => {
-                                updateSheet((s) => {
-                                  const d = [...s.digimons];
-                                  d[activeDigimonIdx] = { ...d[activeDigimonIdx], tokenPhoto: '' };
-                                  return { ...s, digimons: d };
-                                });
-                                showToast('Token personalizado do Digimon removido.', 'info');
-                              }}
-                              className="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 disabled:opacity-40 border border-rose-500/40 text-rose-200 text-[11px] font-bold"
-                              title="Remover token personalizado"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                        Usar
+                      </button>
                     </div>
+                  )}
+                </div>
 
-                    <input
-                      ref={digiTokenFileRef}
-                      type="file"
-                      accept="image/png,image/webp,image/gif,image/jpeg,image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        try {
-                          const dataUrl = await compressTokenImageFile(f, 256);
-                          updateSheet((s) => {
-                            const d = [...s.digimons];
-                            const cur = d[activeDigimonIdx];
-                            d[activeDigimonIdx] = {
-                              ...cur,
-                              tokenPhoto: dataUrl,
-                              tokenPixelated: cur.tokenPixelated !== undefined ? cur.tokenPixelated : true
-                            };
-                            return { ...s, digimons: d };
-                          });
-                          showToast('Token do Digimon importado e pronto para o tabuleiro!', 'success');
-                        } catch {
-                          showToast('Erro ao processar a imagem do token.', 'error');
-                        }
-                        e.target.value = '';
-                      }}
-                    />
+                {/* BLOCO 2: TOKENS DE TODAS AS EVOLUÇÕES DO DIGIMON PARCEIRO */}
+                {(() => {
+                  const activeSlotKey = getActiveDigimonTokenSlot(digimon);
+                  const configuredCount = DIGIMON_TOKEN_SLOTS.filter((slot) => Boolean(getDigimonEvolutionToken(digimon, slot.key))).length;
+                  return (
+                    <div className="bg-slate-950/85 border border-orange-500/25 rounded-xl p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-black uppercase text-orange-300 flex items-center gap-1.5">
+                            <Flame className="w-3.5 h-3.5 text-orange-400" /> Tokens das Evoluções — Parceiro {activeDigimonIdx + 1}
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/35 text-orange-200">
+                            {configuredCount}/{DIGIMON_TOKEN_SLOTS.length} importados
+                          </span>
+                        </div>
 
-                    {showDigiTokenUrlBox && (
-                      <div className="flex gap-1.5">
-                        <input
-                          type="url"
-                          placeholder="Cole a URL do token do Digimon (PNG/GIF/JPG)..."
-                          value={digiTokenUrlInput}
-                          onChange={(e) => setDigiTokenUrlInput(e.target.value)}
-                          className="flex-1 min-w-0 bg-slate-900 border border-orange-500/40 rounded-lg px-2.5 py-1 text-xs outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const clean = digiTokenUrlInput.trim();
-                            if (!isValidImageUrl(clean)) {
-                              showToast('Cole um link válido (http:// ou https://).', 'error');
-                              return;
-                            }
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              disabled={isReadOnly}
+                              checked={digimon.tokenPixelated !== false}
+                              onChange={(e) => updateSheet((s) => {
+                                const d = [...s.digimons];
+                                d[activeDigimonIdx] = { ...d[activeDigimonIdx], tokenPixelated: e.target.checked };
+                                return { ...s, digimons: d };
+                              })}
+                              className="accent-orange-400"
+                            />
+                            Estilo Pixel Art
+                          </label>
+                          <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
+                            {[0, 1].map((idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => { setActiveDigimonIdx(idx); setOpenEvoUrlSlot(null); }}
+                                className={`px-2.5 py-0.5 rounded-md transition ${
+                                  activeDigimonIdx === idx ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                Parceiro {idx + 1}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Input de arquivo compartilhado para todas as evoluções */}
+                      <input
+                        ref={digiTokenFileRef}
+                        type="file"
+                        accept="image/png,image/webp,image/gif,image/jpeg,image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          const targetSlot = digiTokenUploadSlotRef.current || 'novato';
+                          if (!f) return;
+                          try {
+                            const dataUrl = await compressTokenImageFile(f, 256, 85000);
+                            const slotInfo = DIGIMON_TOKEN_SLOTS.find((x) => x.key === targetSlot);
                             updateSheet((s) => {
                               const d = [...s.digimons];
                               const cur = d[activeDigimonIdx];
-                              d[activeDigimonIdx] = { ...cur, tokenPhoto: clean, tokenPixelated: cur.tokenPixelated !== false };
+                              const nextMap = { ...(cur.evolutionTokens || {}), [targetSlot]: dataUrl };
+                              d[activeDigimonIdx] = {
+                                ...cur,
+                                tokenPhoto: targetSlot === 'novato' ? '' : (cur.tokenPhoto || ''),
+                                evolutionTokens: nextMap,
+                                tokenPixelated: cur.tokenPixelated !== undefined ? cur.tokenPixelated : true
+                              };
                               return { ...s, digimons: d };
                             });
-                            setShowDigiTokenUrlBox(false);
-                            showToast('Token do Digimon atualizado por URL!', 'success');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-orange-600 text-white text-xs font-bold"
-                        >
-                          Usar
-                        </button>
-                      </div>
-                    )}
-
-                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        disabled={isReadOnly}
-                        checked={digimon.tokenPixelated !== false}
-                        onChange={(e) => updateSheet((s) => {
-                          const d = [...s.digimons];
-                          d[activeDigimonIdx] = { ...d[activeDigimonIdx], tokenPixelated: e.target.checked };
-                          return { ...s, digimons: d };
-                        })}
-                        className="accent-orange-400"
+                            showToast(`Token da evolução ${slotInfo?.label || targetSlot} importado!`, 'success');
+                          } catch {
+                            showToast('Erro ao processar a imagem do token.', 'error');
+                          }
+                          e.target.value = '';
+                        }}
                       />
-                      Estilo Pixel Art (bordas nítidas sem borrar o sprite)
-                    </label>
-                  </div>
-                </div>
+
+                      {/* Grid com todas as 8 evoluções */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                        {DIGIMON_TOKEN_SLOTS.map((slot) => {
+                          const formObj = getDigimonFormBySlot(digimon, slot.key);
+                          const formName = formObj?.name || slot.label;
+                          const customToken = getDigimonEvolutionToken(digimon, slot.key);
+                          const hasCustom = isValidImageUrl(customToken);
+                          const isActiveForm = activeSlotKey === slot.key;
+                          const isUrlOpen = openEvoUrlSlot === slot.key;
+
+                          return (
+                            <div
+                              key={slot.key}
+                              className={`rounded-xl border p-2.5 space-y-2 transition ${
+                                isActiveForm
+                                  ? 'bg-orange-950/25 border-orange-400/70 shadow shadow-orange-500/10'
+                                  : hasCustom
+                                    ? 'bg-slate-900/85 border-emerald-500/35'
+                                    : 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className={`text-[10px] font-black px-1.5 py-0.5 rounded border ${slot.badgeClass}`}>
+                                  {slot.label}
+                                </span>
+                                {isActiveForm ? (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-orange-500 text-white">
+                                    Ativa
+                                  </span>
+                                ) : hasCustom ? (
+                                  <span className="text-[9px] font-bold text-emerald-300">OK ✓</span>
+                                ) : null}
+                              </div>
+
+                              <div className="flex items-center gap-2.5">
+                                <div
+                                  onClick={() => {
+                                    if (isReadOnly) return;
+                                    digiTokenUploadSlotRef.current = slot.key;
+                                    digiTokenFileRef.current?.click();
+                                  }}
+                                  title={`Clique para importar o token de ${formName} (${slot.label})`}
+                                  className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-700 hover:border-orange-400 bg-slate-950/80 flex items-end justify-center shrink-0 cursor-pointer group transition"
+                                  style={{
+                                    backgroundImage: 'radial-gradient(rgba(251,146,60,0.16) 1px, transparent 1px)',
+                                    backgroundSize: '7px 7px'
+                                  }}
+                                >
+                                  {hasCustom ? (
+                                    <img
+                                      src={customToken}
+                                      alt={`Token ${formName}`}
+                                      className={`w-full h-full ${digimon.tokenPixelated !== false ? 'object-contain object-bottom p-1' : 'object-cover'}`}
+                                      style={digimon.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
+                                    />
+                                  ) : isValidImageUrl(formObj?.photo) ? (
+                                    <img src={normalizeImageUrl(formObj.photo)} alt={formName} className="w-full h-full object-contain p-1 opacity-55" />
+                                  ) : (
+                                    <Flame className="w-6 h-6 text-slate-600 self-center" />
+                                  )}
+                                  <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                                    <Upload className="w-4 h-4 text-white" />
+                                  </div>
+                                </div>
+
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                  <div className="text-xs font-bold text-white truncate" title={formName}>
+                                    {formName}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={isReadOnly}
+                                      onClick={() => {
+                                        digiTokenUploadSlotRef.current = slot.key;
+                                        digiTokenFileRef.current?.click();
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 disabled:opacity-40 text-white text-[10px] font-bold flex items-center gap-1"
+                                    >
+                                      <Upload className="w-2.5 h-2.5" /> PNG
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isReadOnly}
+                                      onClick={() => {
+                                        if (isUrlOpen) {
+                                          setOpenEvoUrlSlot(null);
+                                        } else {
+                                          setOpenEvoUrlSlot(slot.key);
+                                          setEvoTokenUrlInput(customToken.startsWith('http') ? customToken : '');
+                                        }
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-orange-300 text-[10px] font-bold flex items-center gap-1"
+                                      title="Usar URL ou link do Google Drive"
+                                    >
+                                      <LinkIcon className="w-2.5 h-2.5" /> URL
+                                    </button>
+                                    {hasCustom && (
+                                      <button
+                                        type="button"
+                                        disabled={isReadOnly}
+                                        onClick={() => {
+                                          updateSheet((s) => {
+                                            const d = [...s.digimons];
+                                            const cur = d[activeDigimonIdx];
+                                            const nextMap = { ...(cur.evolutionTokens || {}), [slot.key]: '' };
+                                            d[activeDigimonIdx] = {
+                                              ...cur,
+                                              tokenPhoto: slot.key === 'novato' ? '' : (cur.tokenPhoto || ''),
+                                              evolutionTokens: nextMap
+                                            };
+                                            return { ...s, digimons: d };
+                                          });
+                                          showToast(`Token da evolução ${slot.label} removido.`, 'info');
+                                        }}
+                                        className="px-1.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 disabled:opacity-40 border border-rose-500/40 text-rose-200 text-[10px] font-bold"
+                                        title="Remover token desta evolução"
+                                      >
+                                        <Trash2 className="w-2.5 h-2.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {isUrlOpen && (
+                                <div className="flex gap-1 pt-1 border-t border-slate-800">
+                                  <input
+                                    type="url"
+                                    placeholder="Link PNG ou Google Drive..."
+                                    value={evoTokenUrlInput}
+                                    onChange={(e) => setEvoTokenUrlInput(e.target.value)}
+                                    className="flex-1 min-w-0 bg-slate-950 border border-orange-500/40 rounded-lg px-2 py-1 text-[11px] outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const clean = normalizeImageUrl(evoTokenUrlInput.trim());
+                                      if (!isValidImageUrl(clean)) {
+                                        showToast('Cole um link válido (http:// ou https://).', 'error');
+                                        return;
+                                      }
+                                      updateSheet((s) => {
+                                        const d = [...s.digimons];
+                                        const cur = d[activeDigimonIdx];
+                                        const nextMap = { ...(cur.evolutionTokens || {}), [slot.key]: clean };
+                                        d[activeDigimonIdx] = {
+                                          ...cur,
+                                          tokenPhoto: slot.key === 'novato' ? '' : (cur.tokenPhoto || ''),
+                                          evolutionTokens: nextMap,
+                                          tokenPixelated: cur.tokenPixelated !== false
+                                        };
+                                        return { ...s, digimons: d };
+                                      });
+                                      setOpenEvoUrlSlot(null);
+                                      showToast(`Token de ${slot.label} atualizado por URL!`, 'success');
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-orange-600 text-white text-[10px] font-bold shrink-0"
+                                  >
+                                    OK
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
 
               <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
@@ -9653,11 +9776,11 @@ function TokenMiniSheet({
               <TokenAvatar
                 name={view === 'digimon' ? (dc?.activeForm?.name || 'Digimon') : (t.name || 'Domador')}
                 photo={view === 'digimon'
-                  ? (isValidImageUrl(d?.tokenPhoto) ? d.tokenPhoto : (dc?.activeForm?.photo || ''))
-                  : (isValidImageUrl(t.tokenPhoto) ? t.tokenPhoto : (t.photo || ''))}
+                  ? (getDigimonEvolutionToken(d) || dc?.activeForm?.photo || '')
+                  : (isValidImageUrl(t.tokenPhoto) ? normalizeImageUrl(t.tokenPhoto) : (t.photo || ''))}
                 isDigimon={view === 'digimon'}
                 pixelated={view === 'digimon'
-                  ? Boolean(isValidImageUrl(d?.tokenPhoto) && d.tokenPixelated !== false)
+                  ? Boolean(getDigimonEvolutionToken(d) && d?.tokenPixelated !== false)
                   : Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated !== false)}
               />
             </div>
@@ -11113,6 +11236,8 @@ function TacticalBoard({
       linkedSheetId: sh.campaignId === campaign.id ? sh.id : null,
       linkedKind: kind,
       linkedDigimonIdx: digimonIdx,
+      linkedFormKey: stats.formKey,
+      lastSyncedPhoto: stats.photo || '',
       hasVision: true,
       isEnemy: false,
       name: stats.name,
@@ -13395,6 +13520,14 @@ function TacticalBoard({
                   availableSheetsForImport.map((sh) => {
                     const tamerPreview = computeSheetTokenStats(sh, 'tamer', 0);
                     const digi0Preview = computeSheetTokenStats(sh, 'digimon', 0);
+                    const digi1Raw = sh.digimons?.[1];
+                    const digi1Preview = digi1Raw ? computeSheetTokenStats(sh, 'digimon', 1) : null;
+                    const hasCustomPartner2 = Boolean(
+                      digi1Preview && (
+                        (digi1Preview.name && digi1Preview.name !== 'Parceiro 2') ||
+                        DIGIMON_TOKEN_SLOTS.some((sl) => Boolean(getDigimonEvolutionToken(digi1Raw, sl.key)))
+                      )
+                    );
                     return (
                       <div key={sh.id} className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
@@ -13411,9 +13544,9 @@ function TacticalBoard({
                           <button
                             type="button"
                             onClick={() => handleImportSheetToken(sh, 'tamer', 0)}
-                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/50 text-cyan-200 text-xs font-bold flex items-center justify-center gap-2"
+                            className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/50 text-cyan-200 text-xs font-bold flex items-center justify-center gap-2"
                           >
-                            <span className="w-6 h-6 rounded-full overflow-hidden border border-cyan-400 bg-slate-900 flex items-center justify-center shrink-0">
+                            <span className="w-6 h-6 rounded-lg overflow-hidden border border-cyan-400/60 bg-slate-900 flex items-end justify-center shrink-0">
                               <TokenAvatar name={tamerPreview.name} photo={tamerPreview.photo} pixelated={tamerPreview.isPixelToken} />
                             </span>
                             <span className="truncate">+ Domador ({tamerPreview.name})</span>
@@ -13421,13 +13554,26 @@ function TacticalBoard({
                           <button
                             type="button"
                             onClick={() => handleImportSheetToken(sh, 'digimon', 0)}
-                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-xs font-bold flex items-center justify-center gap-2"
+                            className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-xs font-bold flex items-center justify-center gap-2"
+                            title="Ao digievoluir na ficha, o token no mapa muda automaticamente para o sprite da nova evolução!"
                           >
-                            <span className="w-6 h-6 rounded-full overflow-hidden border border-orange-400 bg-slate-900 flex items-center justify-center shrink-0">
+                            <span className="w-6 h-6 rounded-lg overflow-hidden border border-orange-400/60 bg-slate-900 flex items-end justify-center shrink-0">
                               <TokenAvatar name={digi0Preview.name} photo={digi0Preview.photo} isDigimon pixelated={digi0Preview.isPixelToken} />
                             </span>
                             <span className="truncate">+ Digimon ({digi0Preview.name})</span>
                           </button>
+                          {hasCustomPartner2 && (
+                            <button
+                              type="button"
+                              onClick={() => handleImportSheetToken(sh, 'digimon', 1)}
+                              className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200 text-xs font-bold flex items-center justify-center gap-2"
+                            >
+                              <span className="w-6 h-6 rounded-lg overflow-hidden border border-amber-400/60 bg-slate-900 flex items-end justify-center shrink-0">
+                                <TokenAvatar name={digi1Preview.name} photo={digi1Preview.photo} isDigimon pixelated={digi1Preview.isPixelToken} />
+                              </span>
+                              <span className="truncate">+ Parc. 2 ({digi1Preview.name})</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
