@@ -303,6 +303,24 @@ const isValidImageUrl = (url) => {
   return u.startsWith('http://') || u.startsWith('https://') || u.startsWith('data:image/');
 };
 
+// Converte links de compartilhamento do Google Drive em URLs diretas de imagem
+const normalizeImageUrl = (rawUrl) => {
+  const u = String(rawUrl || '').trim();
+  if (!u) return '';
+  if (u.startsWith('data:image/') || u.startsWith('/')) return u;
+  const driveFileMatch = u.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (driveFileMatch) return `https://lh3.googleusercontent.com/d/${driveFileMatch[1]}`;
+  const driveIdMatch = u.match(/drive\.google\.com\/(?:open|uc|thumbnail)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
+  if (driveIdMatch) return `https://lh3.googleusercontent.com/d/${driveIdMatch[1]}`;
+  return u;
+};
+
+// Gera o nome de arquivo padrão para sprites em public/tokens/<slug>.png
+const slugifyTokenName = (name) =>
+  normalizeText(name).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const localPixelTokenCache = {};
+
 const classifyAndParseCSV = (csvText, sourceUrl = '') => {
   const rows = parseCSV(csvText);
   if (rows.length === 0) return null;
@@ -599,6 +617,7 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
     let cd = 12;
     let atkBonus = 2;
     let skillBonus = 2;
+    let tokenPhoto = '';
     const attrs = { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
 
     // Coluna de ARMADURA (NUNCA invadir armCol + 3, que já é a coluna W de Rolagem!)
@@ -678,6 +697,12 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
           const inlineVal = rawCell.includes(':') ? rawCell.split(':').slice(1).join(':').trim() : '';
           const v = inlineVal || nextNonEmptyRight(row, c, 6);
           if (v) skillBonus = parseNum(v, 0);
+        } else if (!tokenPhoto && (rawCell.startsWith('http://') || rawCell.startsWith('https://'))) {
+          tokenPhoto = normalizeImageUrl(rawCell);
+        } else if (!tokenPhoto && cellNorm.startsWith('TOKEN')) {
+          const inlineVal = rawCell.includes('http') ? rawCell.slice(rawCell.indexOf('http')).trim() : '';
+          const v = inlineVal || nextNonEmptyRight(row, c, 6);
+          if (v && isValidImageUrl(v)) tokenPhoto = normalizeImageUrl(v);
         }
       }
     }
@@ -883,6 +908,7 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
       cd,
       atkBonus,
       skillBonus,
+      tokenPhoto,
       attrs,
       attacks,
       passives
@@ -890,6 +916,26 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
   }
 
   return creatures;
+};
+
+// Parser da aba opcional "TOKENS" na planilha do Bestiário (Coluna A: Nome | Coluna B: Link Drive/PNG)
+const parseBestiaryTokensTabCSV = (csvText) => {
+  const rows = parseCSV(csvText);
+  const map = {};
+  rows.forEach((r) => {
+    const rawName = String(r[0] || '').trim();
+    const rawUrl = String(r[1] || '').trim();
+    if (!rawName || !rawUrl) return;
+    const normName = normalizeText(rawName);
+    if (['NOME', 'DIGIMON', 'CRIATURA', 'TOKEN'].includes(normName)) return;
+    if (isValidImageUrl(rawUrl) || rawUrl.startsWith('/')) {
+      const cleanUrl = normalizeImageUrl(rawUrl);
+      map[normName] = cleanUrl;
+      const slug = slugifyTokenName(rawName);
+      if (slug) map[slug] = cleanUrl;
+    }
+  });
+  return map;
 };
 
 // Rola qualquer fórmula do Bestiário (ex.: "1d20+4", "2d6 + 3", "1d8+2")
@@ -1599,11 +1645,12 @@ const createDefaultScene = (overrides = {}) => ({
   showGrid: true,
   cols: 20,
   rows: 14,
+  gridType: 'isometric', // 'isometric' | 'horizontal' | 'square'
   gridSize: 60,
   gridOffsetX: 0,
   gridOffsetY: 0,
-  gridColor: '#22d3ee',
-  gridOpacity: 0.32,
+  gridColor: '#ffffff',
+  gridOpacity: 0.35,
   cellMeters: 1.5,
   fogEnabled: false,
   fogPersist: true,
@@ -2187,25 +2234,43 @@ export default function App() {
   const syncBestiary = useCallback(async (silent = false) => {
     setIsSyncingBestiary(true);
     try {
-      const results = await Promise.allSettled(
-        BESTIARY_TABS.map((tab) => {
-          const url = `https://docs.google.com/spreadsheets/d/${BESTIARY_SPREADSHEET_ID}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tab.sheet)}&_t=${Date.now()}`;
-          return fetch(url)
-            .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
-            .then((text) => parseBestiarySheetCSV(text, tab.label, tab.defaultSize));
-        })
-      );
+      const tokensTabUrl = `https://docs.google.com/spreadsheets/d/${BESTIARY_SPREADSHEET_ID}/gviz/tq?tqx=out:csv&headers=0&sheet=TOKENS&_t=${Date.now()}`;
+      const [tabResults, tokensTabRes] = await Promise.all([
+        Promise.allSettled(
+          BESTIARY_TABS.map((tab) => {
+            const url = `https://docs.google.com/spreadsheets/d/${BESTIARY_SPREADSHEET_ID}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tab.sheet)}&_t=${Date.now()}`;
+            return fetch(url)
+              .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
+              .then((text) => parseBestiarySheetCSV(text, tab.label, tab.defaultSize));
+          })
+        ),
+        fetch(tokensTabUrl)
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((text) => parseBestiaryTokensTabCSV(text))
+          .catch(() => ({}))
+      ]);
+
+      const tokenMap = tokensTabRes || {};
       const merged = [];
-      results.forEach((res) => {
+      tabResults.forEach((res) => {
         if (res.status === 'fulfilled' && Array.isArray(res.value)) {
-          merged.push(...res.value);
+          res.value.forEach((cr) => {
+            const mappedToken = tokenMap[normalizeText(cr.name)] || tokenMap[slugifyTokenName(cr.name)] || cr.tokenPhoto || '';
+            merged.push({ ...cr, tokenPhoto: mappedToken });
+          });
         }
       });
       if (merged.length > 0) {
         setBestiary(merged);
         const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
         setBestiaryLastSync(now);
-        if (!silent) showToast(`Bestiário sincronizado: ${merged.length} criaturas ao vivo!`, 'success');
+        const linkedTokensCount = merged.filter((c) => Boolean(c.tokenPhoto)).length;
+        if (!silent) {
+          showToast(
+            `Bestiário sincronizado: ${merged.length} criaturas${linkedTokensCount > 0 ? ` (${linkedTokensCount} com token customizado)` : ''}!`,
+            'success'
+          );
+        }
       } else if (!silent) {
         showToast('Não foi possível ler criaturas do Bestiário agora.', 'error');
       }
@@ -2487,11 +2552,12 @@ export default function App() {
             showGrid: meta?.showGrid !== undefined ? meta.showGrid : true,
             cols: fallbackCols,
             rows: meta?.rows ?? 14,
+            gridType: meta?.gridType || 'isometric',
             gridSize: fallbackGridSize,
             gridOffsetX: Number(meta?.gridOffsetX || 0),
             gridOffsetY: Number(meta?.gridOffsetY || 0),
-            gridColor: meta?.gridColor || '#22d3ee',
-            gridOpacity: meta?.gridOpacity ?? 0.32,
+            gridColor: meta?.gridColor || '#ffffff',
+            gridOpacity: meta?.gridOpacity ?? 0.35,
             cellMeters: meta?.cellMeters ?? 1.5,
             mapImage: mapEv !== undefined ? (mapEv.mapImage || '') : (meta?.mapImage || ''),
             mapAspect: Number(mapEv?.mapAspect || meta?.mapAspect || 0),
@@ -3134,6 +3200,7 @@ export default function App() {
           showGrid: baseScene.showGrid,
           cols: baseScene.cols,
           rows: baseScene.rows,
+          gridType: baseScene.gridType || 'isometric',
           gridSize: baseScene.gridSize ?? 60,
           gridOffsetX: baseScene.gridOffsetX ?? 0,
           gridOffsetY: baseScene.gridOffsetY ?? 0,
@@ -9284,39 +9351,94 @@ function TokenAvatar({
   name, photo, isDigimon = false, pixelated = false,
   standee = false, color = '#22d3ee', isSelected = false, isHiddenByFog = false
 }) {
+  const normalizedPhoto = normalizeImageUrl(photo);
+  const [localPixelSrc, setLocalPixelSrc] = useState('');
   const [apiPhoto, setApiPhoto] = useState('');
+  const [photoFailed, setPhotoFailed] = useState(false);
 
   useEffect(() => {
-    if (isValidImageUrl(photo)) {
-      setApiPhoto('');
-      return;
-    }
-    const clean = String(name || '').trim();
-    if (!isDigimon || clean.length < 3) {
-      setApiPhoto('');
-      return;
-    }
-    const key = normalizeText(clean);
-    if (digiApiImageCache[key]) {
-      setApiPhoto(digiApiImageCache[key]);
-      return;
-    }
-    let cancelled = false;
-    fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(clean)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled) return;
-        const img = data?.images?.[0]?.href || '';
-        if (img) {
-          digiApiImageCache[key] = img;
-          setApiPhoto(img);
-        }
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [name, photo, isDigimon]);
+    setPhotoFailed(false);
+  }, [normalizedPhoto]);
 
-  const src = isValidImageUrl(photo) ? photo : apiPhoto;
+  useEffect(() => {
+    const hasExplicitPhoto = (isValidImageUrl(normalizedPhoto) || normalizedPhoto.startsWith('/')) && !photoFailed;
+    if (hasExplicitPhoto) {
+      setLocalPixelSrc('');
+      setApiPhoto('');
+      return;
+    }
+
+    const clean = String(name || '').trim();
+    if (!isDigimon || clean.length < 2) {
+      setLocalPixelSrc('');
+      setApiPhoto('');
+      return;
+    }
+
+    let cancelled = false;
+    const slug = slugifyTokenName(clean);
+    const key = normalizeText(clean);
+
+    const loadDigiApiFallback = () => {
+      if (cancelled) return;
+      if (digiApiImageCache[key]) {
+        setApiPhoto(digiApiImageCache[key]);
+        return;
+      }
+      fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(clean)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          const img = data?.images?.[0]?.href || '';
+          if (img) {
+            digiApiImageCache[key] = img;
+            setApiPhoto(img);
+          }
+        })
+        .catch(() => {});
+    };
+
+    // 1. Tenta automaticamente /tokens/<slug>.png (pasta public/tokens/ do projeto!)
+    if (slug) {
+      const localUrl = `/tokens/${slug}.png`;
+      const cachedStatus = localPixelTokenCache[slug];
+      if (cachedStatus === 'ok') {
+        setLocalPixelSrc(localUrl);
+        setApiPhoto('');
+        return;
+      }
+      if (cachedStatus === 'missing') {
+        setLocalPixelSrc('');
+        loadDigiApiFallback();
+        return;
+      }
+      const probe = new Image();
+      probe.onload = () => {
+        localPixelTokenCache[slug] = 'ok';
+        if (!cancelled) {
+          setLocalPixelSrc(localUrl);
+          setApiPhoto('');
+        }
+      };
+      probe.onerror = () => {
+        localPixelTokenCache[slug] = 'missing';
+        if (!cancelled) {
+          setLocalPixelSrc('');
+          loadDigiApiFallback();
+        }
+      };
+      probe.src = localUrl;
+    } else {
+      loadDigiApiFallback();
+    }
+
+    return () => { cancelled = true; };
+  }, [name, normalizedPhoto, photoFailed, isDigimon]);
+
+  const explicitOk = (isValidImageUrl(normalizedPhoto) || normalizedPhoto.startsWith('/')) && !photoFailed;
+  const src = explicitOk ? normalizedPhoto : (localPixelSrc || apiPhoto);
+  const usePixelated = Boolean(pixelated || localPixelSrc);
+
   if (src) {
     if (standee) {
       const glowColor = color || '#22d3ee';
@@ -9328,9 +9450,10 @@ function TokenAvatar({
           src={src}
           alt={name}
           draggable={false}
+          onError={() => { if (explicitOk) setPhotoFailed(true); }}
           className="w-full h-full object-contain object-bottom pointer-events-none select-none"
           style={{
-            imageRendering: pixelated ? 'pixelated' : 'auto',
+            imageRendering: usePixelated ? 'pixelated' : 'auto',
             filter: filterStr
           }}
         />
@@ -9341,8 +9464,9 @@ function TokenAvatar({
         src={src}
         alt={name}
         draggable={false}
-        className={`w-full h-full pointer-events-none select-none ${pixelated ? 'object-contain p-0.5' : 'object-cover'}`}
-        style={pixelated ? { imageRendering: 'pixelated' } : undefined}
+        onError={() => { if (explicitOk) setPhotoFailed(true); }}
+        className={`w-full h-full pointer-events-none select-none ${usePixelated ? 'object-contain p-0.5' : 'object-cover'}`}
+        style={usePixelated ? { imageRendering: 'pixelated' } : undefined}
       />
     );
   }
@@ -10263,9 +10387,16 @@ function TacticalBoard({
   onUpsertToken, onDeleteToken, onExitBoard, onCopyCode,
   sheetDrawerOpen, onToggleSheetDrawer, chatOpen, onToggleChat, onOpenMobileRoller, showToast
 }) {
-  // Ferramentas: 'move' | 'ruler' | 'align' | 'fog-reveal' | 'fog-hide'
+  // Ferramentas: 'move' | 'pan' | 'ruler' | 'align' | 'fog-reveal' | 'fog-hide'
   const [tool, setTool] = useState('move');
   const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  zoomRef.current = zoom;
+  const panRef = useRef({ x: 0, y: 0 });
+  panRef.current = pan;
+  const spacePressedRef = useRef(false);
+  const [spacePressed, setSpacePressed] = useState(false);
   const [selectedTokenId, setSelectedTokenId] = useState(null);
   const [showTokenStatblock, setShowTokenStatblock] = useState(false);
   const [miniSheetTokenId, setMiniSheetTokenId] = useState(null);
@@ -10389,33 +10520,78 @@ function TacticalBoard({
   }, []);
 
   // ============================================================================
-  // MATEMÁTICA DA GRADE ESTILO FOUNDRY VTT / ROLL20 (QUADRADOS SEMPRE 1:1!)
+  // MATEMÁTICA DA GRADE (ISOMÉTRICO LOSANGO 2:1 | HORIZONTAL 2.5D | QUADRADO 1:1)
   // ============================================================================
   const hasMapImage = Boolean(boardConfig.mapImage && !mapImgError);
+  const gridType = boardConfig.gridType || 'isometric'; // 'isometric' | 'horizontal' | 'square'
   const gridSize = Math.max(24, Math.min(180, Number(localGridSize) || 60));
   const offsetX = Number(localOffsetX) || 0;
   const offsetY = Number(localOffsetY) || 0;
   const cellMeters = Number(boardConfig.cellMeters) || 1.5;
 
+  // Dimensões base da célula (em coordenadas internas do mapa; o zoom é aplicado via GPU transform)
+  const cellW = gridType === 'isometric'
+    ? Math.round(gridSize * 1.6)
+    : gridType === 'horizontal'
+      ? Math.round(gridSize * 1.45)
+      : gridSize;
+  const cellH = gridType === 'isometric'
+    ? Math.round(cellW * 0.5)
+    : gridType === 'horizontal'
+      ? Math.round(gridSize * 0.85)
+      : gridSize;
+  const isoHalfW = cellW / 2;
+  const isoHalfH = cellH / 2;
+
   const effectiveAspect = Number(boardConfig.mapAspect) || detectedAspect || (16 / 9);
   const emptyCols = Math.max(6, Math.min(40, Number(boardConfig.cols) || 20));
   const emptyRows = Math.max(6, Math.min(30, Number(boardConfig.rows) || 14));
 
-  const baseBoardW = hasMapImage ? 1200 : emptyCols * gridSize;
-  const baseBoardH = hasMapImage ? Math.round(1200 / effectiveAspect) : emptyRows * gridSize;
+  const baseBoardW = hasMapImage
+    ? 1200
+    : emptyCols * (gridType === 'isometric' ? Math.round(cellW * 0.75) : cellW);
+  const baseBoardH = hasMapImage
+    ? Math.round(1200 / effectiveAspect)
+    : emptyRows * (gridType === 'isometric' ? Math.round(cellH * 0.9) : cellH);
 
-  const cols = hasMapImage
-    ? Math.max(4, Math.ceil((baseBoardW - Math.min(0, offsetX)) / gridSize) + 1)
-    : emptyCols;
-  const rows = hasMapImage
-    ? Math.max(4, Math.ceil((baseBoardH - Math.min(0, offsetY)) / gridSize) + 1)
-    : emptyRows;
+  const cols = gridType === 'isometric'
+    ? Math.max(4, Math.ceil((baseBoardW - Math.min(0, offsetX)) / Math.max(1, cellW)) + 1)
+    : (hasMapImage ? Math.max(4, Math.ceil((baseBoardW - Math.min(0, offsetX)) / Math.max(1, cellW)) + 1) : emptyCols);
+  const rows = gridType === 'isometric'
+    ? Math.max(6, Math.ceil((baseBoardH - Math.min(0, offsetY)) / Math.max(1, isoHalfH)) + 1)
+    : (hasMapImage ? Math.max(4, Math.ceil((baseBoardH - Math.min(0, offsetY)) / Math.max(1, cellH)) + 1) : emptyRows);
 
-  const boardWidth = Math.round(baseBoardW * zoom);
-  const boardHeight = Math.round(baseBoardH * zoom);
-  const cellPx = gridSize * zoom; // SEMPRE QUADRADO 1:1 PERFEITO!
-  const ox = offsetX * zoom;
-  const oy = offsetY * zoom;
+  const boardWidth = baseBoardW;
+  const boardHeight = baseBoardH;
+  const ox = offsetX;
+  const oy = offsetY;
+
+  // Helpers de geometria da grade (centro da célula, distância tática, losango isométrico)
+  const getCellCenter = useCallback((gx, gy, sz = 1) => {
+    if (gridType === 'isometric') {
+      const shift = (gy & 1) ? 0.5 : 0;
+      const cx = ox + (gx + 0.5 + shift) * cellW;
+      const cy = oy + (gy + 1) * isoHalfH;
+      return { cx, cy };
+    }
+    return {
+      cx: ox + (gx + sz / 2) * cellW,
+      cy: oy + (gy + sz / 2) * cellH
+    };
+  }, [gridType, ox, oy, cellW, cellH, isoHalfH]);
+
+  const getGridDistance = useCallback((x1, y1, x2, y2) => {
+    if (gridType === 'isometric') {
+      const c1x = x1 * 2 + (y1 & 1);
+      const c2x = x2 * 2 + (y2 & 1);
+      const u1 = (c1x + y1) / 2;
+      const v1 = (y1 - c1x) / 2;
+      const u2 = (c2x + y2) / 2;
+      const v2 = (y2 - c2x) / 2;
+      return Math.round(Math.max(Math.abs(u2 - u1), Math.abs(v2 - v1)));
+    }
+    return Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1));
+  }, [gridType]);
 
   // Névoa de Guerra ativa na cena (com suporte a Modo Dungeon sem memória de rastro!)
   const fogEnabled = Boolean(boardConfig.fogEnabled);
@@ -10423,16 +10599,85 @@ function TacticalBoard({
   const visionRadius = Math.max(1, Math.min(15, Number(boardConfig.visionRadius ?? 4)));
   const storedRevealedArray = localFogCells !== null ? localFogCells : (boardConfig.revealedCells || []);
 
+  // Zoom suave mantendo um ponto fixo no viewport (cursor do mouse ou centro da tela)
+  const applyZoomAtPoint = useCallback((nextZoomRaw, vpClientX = null, vpClientY = null) => {
+    const vp = viewportRef.current;
+    const curZ = zoomRef.current;
+    const curP = panRef.current;
+    const nextZ = Math.max(0.25, Math.min(4.0, Number(nextZoomRaw.toFixed(3))));
+    if (!vp) {
+      setZoom(nextZ);
+      return;
+    }
+    const rect = vp.getBoundingClientRect();
+    const anchorX = vpClientX !== null ? (vpClientX - rect.left) : (rect.width / 2);
+    const anchorY = vpClientY !== null ? (vpClientY - rect.top) : (rect.height / 2);
+    const worldX = (anchorX - curP.x) / curZ;
+    const worldY = (anchorY - curP.y) / curZ;
+    const nextPan = {
+      x: anchorX - worldX * nextZ,
+      y: anchorY - worldY * nextZ
+    };
+    zoomRef.current = nextZ;
+    panRef.current = nextPan;
+    setZoom(nextZ);
+    setPan(nextPan);
+  }, []);
+
   const handleFitToScreen = useCallback(() => {
     const vp = viewportRef.current;
     if (!vp) return;
-    const availW = Math.max(200, vp.clientWidth - 32);
-    const availH = Math.max(200, vp.clientHeight - 32);
+    const availW = Math.max(200, vp.clientWidth - 40);
+    const availH = Math.max(200, vp.clientHeight - 40);
     const fitW = availW / Math.max(1, baseBoardW);
     const fitH = availH / Math.max(1, baseBoardH);
-    const ideal = Math.max(0.35, Math.min(1.6, Number(Math.min(fitW, fitH).toFixed(2))));
+    const ideal = Math.max(0.25, Math.min(1.6, Number(Math.min(fitW, fitH).toFixed(2))));
+    const nextPan = {
+      x: Math.round((vp.clientWidth - baseBoardW * ideal) / 2),
+      y: Math.round((vp.clientHeight - baseBoardH * ideal) / 2)
+    };
+    zoomRef.current = ideal;
+    panRef.current = nextPan;
     setZoom(ideal);
+    setPan(nextPan);
   }, [baseBoardW, baseBoardH]);
+
+  // Zoom direto pelo scroll do mouse (SEM precisar segurar Ctrl!) + tecla Espaço para Pan livre
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onNativeWheel = (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      applyZoomAtPoint(zoomRef.current * factor, e.clientX, e.clientY);
+    };
+    vp.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', onNativeWheel);
+  }, [applyZoomAtPoint]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space' && !spacePressedRef.current) {
+        e.preventDefault();
+        spacePressedRef.current = true;
+        setSpacePressed(true);
+      }
+    };
+    const onKeyUp = (e) => {
+      if (e.code === 'Space') {
+        spacePressedRef.current = false;
+        setSpacePressed(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => handleFitToScreen(), 60);
@@ -10637,12 +10882,42 @@ function TacticalBoard({
   const clientToGrid = useCallback((clientX, clientY) => {
     const rect = gridRef.current?.getBoundingClientRect();
     if (!rect) return { gx: 0, gy: 0, px: 0, py: 0 };
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
-    const gx = Math.max(0, Math.min(cols - 1, Math.floor((px - ox) / Math.max(1, cellPx))));
-    const gy = Math.max(0, Math.min(rows - 1, Math.floor((py - oy) / Math.max(1, cellPx))));
+    const z = Math.max(0.01, zoomRef.current);
+    const px = (clientX - rect.left) / z;
+    const py = (clientY - rect.top) / z;
+
+    if (gridType === 'isometric') {
+      const rx = (px - ox) / Math.max(1, isoHalfW);
+      const ry = (py - oy) / Math.max(1, isoHalfH);
+      const baseGy = Math.round(ry - 1);
+      let bestDist = Infinity;
+      let bestGx = 0;
+      let bestGy = 0;
+      const minGy = Math.max(0, baseGy - 2);
+      const maxGy = Math.min(rows - 1, baseGy + 2);
+      for (let gy = minGy; gy <= maxGy; gy++) {
+        const shift = (gy & 1) ? 1 : 0;
+        const estGx = Math.round((rx - 1 - shift) / 2);
+        const minGx = Math.max(0, estGx - 1);
+        const maxGx = Math.min(cols - 1, estGx + 1);
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const cx = ox + (gx + 0.5 + (shift * 0.5)) * cellW;
+          const cy = oy + (gy + 1) * isoHalfH;
+          const d = Math.abs(px - cx) / Math.max(1, isoHalfW) + Math.abs(py - cy) / Math.max(1, isoHalfH);
+          if (d < bestDist) {
+            bestDist = d;
+            bestGx = gx;
+            bestGy = gy;
+          }
+        }
+      }
+      return { gx: bestGx, gy: bestGy, px, py };
+    }
+
+    const gx = Math.max(0, Math.min(cols - 1, Math.floor((px - ox) / Math.max(1, cellW))));
+    const gy = Math.max(0, Math.min(rows - 1, Math.floor((py - oy) / Math.max(1, cellH))));
     return { gx, gy, px, py };
-  }, [cols, rows, ox, oy, cellPx]);
+  }, [gridType, cols, rows, ox, oy, cellW, cellH, isoHalfW, isoHalfH]);
 
   // Listeners globais de Arraste de Token, Régua, Alinhar 3x3 (Roll20), Pincel de Névoa e Pan
   useEffect(() => {
@@ -10662,11 +10937,15 @@ function TacticalBoard({
         return;
       }
 
-      // 3. Pan do mapa
+      // 3. Pan livre da câmera 2D (360° sem limites!)
       const ps = panStateRef.current;
-      if (ps && viewportRef.current) {
-        viewportRef.current.scrollLeft = ps.scrollLeft - (e.clientX - ps.startX);
-        viewportRef.current.scrollTop = ps.scrollTop - (e.clientY - ps.startY);
+      if (ps) {
+        const nextPan = {
+          x: ps.origPanX + (e.clientX - ps.startX),
+          y: ps.origPanY + (e.clientY - ps.startY)
+        };
+        panRef.current = nextPan;
+        setPan(nextPan);
         return;
       }
 
@@ -10675,8 +10954,12 @@ function TacticalBoard({
       if (ds) {
         const { gx, gy, px, py } = clientToGrid(e.clientX, e.clientY);
         const movedEnough = ds.moved || Math.hypot(e.clientX - ds.startClientX, e.clientY - ds.startClientY) > 5;
-        const clampedX = Math.max(0, Math.min(cols - ds.size, gx - Math.floor(ds.size / 2)));
-        const clampedY = Math.max(0, Math.min(rows - ds.size, gy - Math.floor(ds.size / 2)));
+        const clampedX = gridType === 'isometric'
+          ? Math.max(0, Math.min(cols - 1, gx))
+          : Math.max(0, Math.min(cols - ds.size, gx - Math.floor(ds.size / 2)));
+        const clampedY = gridType === 'isometric'
+          ? Math.max(0, Math.min(rows - 1, gy))
+          : Math.max(0, Math.min(rows - ds.size, gy - Math.floor(ds.size / 2)));
         setDragState((prev) =>
           prev
             ? { ...prev, moved: movedEnough, curX: clampedX, curY: clampedY, px, py }
@@ -10706,24 +10989,31 @@ function TacticalBoard({
       const ab = alignBoxRef.current;
       if (ab && ab.active) {
         setAlignBox(null);
-        const x1 = Math.min(ab.startPx, ab.endPx) / zoom;
-        const y1 = Math.min(ab.startPy, ab.endPy) / zoom;
-        const w = Math.abs(ab.endPx - ab.startPx) / zoom;
-        const h = Math.abs(ab.endPy - ab.startPy) / zoom;
-        if (w >= 45 && h >= 45) {
-          const newSize = Math.max(24, Math.min(180, Math.round(((w + h) / 2) / 3)));
-          let newOx = Math.round(((x1 % newSize) + newSize) % newSize);
-          let newOy = Math.round(((y1 % newSize) + newSize) % newSize);
-          if (newOx >= newSize) newOx = 0;
-          if (newOy >= newSize) newOy = 0;
+        const x1 = Math.min(ab.startPx, ab.endPx);
+        const y1 = Math.min(ab.startPy, ab.endPy);
+        const w = Math.abs(ab.endPx - ab.startPx);
+        const h = Math.abs(ab.endPy - ab.startPy);
+        if (w >= 36 && h >= 24) {
+          const rawCellW = w / 3;
+          const newSize = gridType === 'isometric'
+            ? Math.max(24, Math.min(180, Math.round(rawCellW / 1.6)))
+            : gridType === 'horizontal'
+              ? Math.max(24, Math.min(180, Math.round(rawCellW / 1.45)))
+              : Math.max(24, Math.min(180, Math.round(((w + h) / 2) / 3)));
+          const modW = gridType === 'isometric' ? Math.round(newSize * 1.6) : gridType === 'horizontal' ? Math.round(newSize * 1.45) : newSize;
+          const modH = gridType === 'isometric' ? Math.round(modW * 0.5) : gridType === 'horizontal' ? Math.round(newSize * 0.85) : newSize;
+          let newOx = Math.round(((x1 % modW) + modW) % modW);
+          let newOy = Math.round(((y1 % modH) + modH) % modH);
+          if (newOx >= modW) newOx = 0;
+          if (newOy >= modH) newOy = 0;
           setLocalGridSize(newSize);
           setLocalOffsetX(newOx);
           setLocalOffsetY(newOy);
           onUpdateConfig({ gridSize: newSize, gridOffsetX: newOx, gridOffsetY: newOy, showGrid: true });
           setTool('move');
-          showToast(`Grade alinhada perfeitamente! Quadrado = ${newSize}px.`, 'success');
+          showToast(`Grade alinhada! Tamanho base = ${newSize}px.`, 'success');
         } else {
-          showToast('Desenhe um retângulo maior cobrindo exatamente 3×3 quadrados do mapa.', 'info');
+          showToast('Desenhe um retângulo maior cobrindo 3×3 células do mapa.', 'info');
         }
         return;
       }
@@ -10762,7 +11052,7 @@ function TacticalBoard({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [clientToGrid, cols, rows, tokens, zoom, tool, applyFogBrushAt, onUpsertToken, onUpdateFog, onUpdateConfig, revealAroundToken, handleTokenTapSelection, showToast]);
+  }, [clientToGrid, gridType, cols, rows, tokens, tool, applyFogBrushAt, onUpsertToken, onUpdateFog, onUpdateConfig, revealAroundToken, handleTokenTapSelection, showToast]);
 
   const handleImportSheetToken = (sh, kind, digimonIdx = 0) => {
     if (!user) return;
@@ -10816,7 +11106,8 @@ function TacticalBoard({
       hasVision: false,
       isEnemy: true,
       name: creature.name,
-      photo: '',
+      photo: creature.tokenPhoto || '',
+      isPixelToken: Boolean(creature.tokenPhoto),
       color: stageColors[creature.stage] || '#f43f5e',
       x: spot.x,
       y: spot.y,
@@ -10977,7 +11268,7 @@ function TacticalBoard({
   }, [bestiary, bestiaryStageFilter, bestiarySearch]);
 
   const rulerSquares = rulerState
-    ? Math.max(Math.abs(rulerState.endX - rulerState.startX), Math.abs(rulerState.endY - rulerState.startY))
+    ? getGridDistance(rulerState.startX, rulerState.startY, rulerState.endX, rulerState.endY)
     : 0;
 
   return (
@@ -11044,6 +11335,16 @@ function TacticalBoard({
               title="Mover tokens e arrastar o mapa"
             >
               <Move className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Mover</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTool('pan'); setSelectedTokenId(null); setAlignBox(null); }}
+              className={`px-2 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition ${
+                tool === 'pan' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+              title="Mover câmera livremente (ou use Botão Direito / Espaço + arraste)"
+            >
+              <Move className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Câmera</span>
             </button>
             <button
               type="button"
@@ -11137,9 +11438,9 @@ function TacticalBoard({
           <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}
+              onClick={() => applyZoomAtPoint(zoomRef.current / 1.2)}
               className="p-1 text-slate-300 hover:text-cyan-300"
-              title="Diminuir zoom"
+              title="Diminuir zoom (ou role o scroll do mouse)"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -11147,15 +11448,15 @@ function TacticalBoard({
               type="button"
               onClick={handleFitToScreen}
               className="px-1.5 text-[11px] font-mono font-bold text-cyan-300 hover:text-white"
-              title="Ajustar mapa inteiro à tela"
+              title="Centralizar e ajustar mapa inteiro à tela"
             >
               {Math.round(zoom * 100)}%
             </button>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
+              onClick={() => applyZoomAtPoint(zoomRef.current * 1.2)}
               className="p-1 text-slate-300 hover:text-cyan-300"
-              title="Aumentar zoom"
+              title="Aumentar zoom até 400% (ou role o scroll do mouse)"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -11405,10 +11706,10 @@ function TacticalBoard({
               </div>
             </div>
 
-            {/* AJUSTE DE GRADE ESTILO FOUNDRY VTT + ROLL20 */}
+            {/* AJUSTE DE GRADE (ISOMÉTRICO / HORIZONTAL / QUADRADO) */}
             <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase text-cyan-300">Grade 1:1 (1 qd = 1,5m)</span>
+                <span className="text-[11px] font-bold uppercase text-cyan-300">Formato & Escala (1 qd = 1,5m)</span>
                 <label className="flex items-center gap-1.5 text-xs text-slate-200 font-semibold cursor-pointer">
                   <input
                     type="checkbox"
@@ -11418,6 +11719,31 @@ function TacticalBoard({
                   />
                   Mostrar Grade
                 </label>
+              </div>
+
+              {/* Seletor de Formato da Grade */}
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                {[
+                  { id: 'isometric', label: 'Isométrico', desc: 'Losango 2:1' },
+                  { id: 'horizontal', label: 'Horizontal', desc: 'Retâng. 2.5D' },
+                  { id: 'square', label: 'Quadrado', desc: 'Clássico 1:1' }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateConfig({ gridType: opt.id })}
+                    className={`py-1.5 px-2 rounded-lg text-center transition ${
+                      gridType === opt.id
+                        ? 'bg-cyan-600 text-white shadow'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="text-[11px] font-extrabold leading-tight">{opt.label}</div>
+                    <div className={`text-[9px] leading-tight mt-0.5 ${gridType === opt.id ? 'text-cyan-100' : 'text-slate-500'}`}>
+                      {opt.desc}
+                    </div>
+                  </button>
+                ))}
               </div>
 
               {/* Botão Mágico Estilo Roll20: Alinhar 3x3 */}
@@ -11769,31 +12095,58 @@ function TacticalBoard({
           </div>
         )}
 
-        {/* VIEWPORT COM SCROLL, ZOOM E PAN */}
+        {/* VIEWPORT CÂMERA 2D LIVRE (SCROLL = ZOOM ATÉ 400% | ARRASTE = PAN 360° ILIMITADO) */}
         <div
           ref={viewportRef}
-          onWheel={(e) => {
-            if (e.ctrlKey) {
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            // Botão direito, botão do meio ou Espaço + clique: PAN livre de qualquer ponto!
+            if (e.button === 1 || e.button === 2 || spacePressedRef.current || tool === 'pan') {
               e.preventDefault();
-              setZoom((z) => {
-                const delta = e.deltaY < 0 ? 0.1 : -0.1;
-                return Math.max(0.35, Math.min(2.2, Number((z + delta).toFixed(2))));
+              setPanState({
+                startX: e.clientX,
+                startY: e.clientY,
+                origPanX: panRef.current.x,
+                origPanY: panRef.current.y
+              });
+              return;
+            }
+            // Clique fora da área do mapa (no fundo escuro ao redor): também inicia PAN livre
+            if (e.target === viewportRef.current) {
+              setSelectedTokenId(null);
+              setShowTokenStatblock(false);
+              setPanState({
+                startX: e.clientX,
+                startY: e.clientY,
+                origPanX: panRef.current.x,
+                origPanY: panRef.current.y
               });
             }
           }}
-          className="w-full h-full overflow-auto flex items-center justify-center p-4"
+          className={`w-full h-full relative overflow-hidden select-none ${
+            panState ? 'cursor-grabbing' : (spacePressed || tool === 'pan') ? 'cursor-grab' : ''
+          }`}
+          style={{
+            background: 'radial-gradient(circle at center, #0a1224 0%, #04070e 100%)',
+            touchAction: 'none'
+          }}
         >
           <div
             ref={gridRef}
             onPointerDown={(e) => {
+              if (e.button === 1 || e.button === 2 || spacePressedRef.current || tool === 'pan') {
+                return; // Deixa o viewport cuidar do Pan livre
+              }
               if (tool === 'align' && isGM) {
                 e.preventDefault();
+                e.stopPropagation();
                 const { px, py } = clientToGrid(e.clientX, e.clientY);
                 setAlignBox({ active: true, startPx: px, startPy: py, endPx: px, endPy: py });
                 return;
               }
               if ((tool === 'fog-reveal' || tool === 'fog-hide') && isGM) {
                 e.preventDefault();
+                e.stopPropagation();
                 fogPaintActiveRef.current = true;
                 const { gx, gy } = clientToGrid(e.clientX, e.clientY);
                 applyFogBrushAt(gx, gy, tool);
@@ -11801,33 +12154,39 @@ function TacticalBoard({
               }
               if (tool === 'ruler') {
                 e.preventDefault();
+                e.stopPropagation();
                 const { gx, gy } = clientToGrid(e.clientX, e.clientY);
                 setRulerState({ active: true, startX: gx, startY: gy, endX: gx, endY: gy });
                 return;
               }
               if (e.target === e.currentTarget || e.target.dataset?.boardBg === 'true') {
+                e.stopPropagation();
                 setSelectedTokenId(null);
                 setShowTokenStatblock(false);
-                if (viewportRef.current) {
-                  setPanState({
-                    startX: e.clientX,
-                    startY: e.clientY,
-                    scrollLeft: viewportRef.current.scrollLeft,
-                    scrollTop: viewportRef.current.scrollTop
-                  });
-                }
+                setPanState({
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  origPanX: panRef.current.x,
+                  origPanY: panRef.current.y
+                });
               }
             }}
-            className={`relative shrink-0 rounded-xl overflow-hidden border border-slate-700/80 shadow-2xl select-none ${
-              tool === 'move' ? (panState ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'
+            className={`absolute top-0 left-0 rounded-xl overflow-visible border border-slate-700/80 shadow-2xl select-none will-change-transform ${
+              (panState || spacePressed || tool === 'pan')
+                ? (panState ? 'cursor-grabbing' : 'cursor-grab')
+                : tool === 'move'
+                  ? 'cursor-grab'
+                  : 'cursor-crosshair'
             }`}
             style={{
               width: `${boardWidth}px`,
               height: `${boardHeight}px`,
+              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+              transformOrigin: '0 0',
               background: hasMapImage
                 ? '#050811'
                 : 'radial-gradient(circle at center, #0e1a30 0%, #060a14 100%)',
-              touchAction: tool === 'move' ? 'pan-x pan-y' : 'none'
+              touchAction: 'none'
             }}
           >
             {/* IMAGEM DO MAPA (PROPORÇÃO ORIGINAL TRAVADA) */}
@@ -11846,50 +12205,63 @@ function TacticalBoard({
                   setMapImgError(true);
                   showToast('A URL do mapa bloqueou exibição. Use "Enviar Imagem do PC".', 'error');
                 }}
-                className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
+                className="absolute inset-0 w-full h-full object-contain rounded-xl pointer-events-none select-none"
               />
             )}
 
-            {/* GRADE QUADRICULADA 1:1 (ESTILO FOUNDRY / ROLL20 COM OFFSET X/Y) */}
+            {/* GRADE GPU-PATTERN (ISOMÉTRICO LOSANGO 2:1 | HORIZONTAL 2.5D | QUADRADO 1:1) */}
             {boardConfig.showGrid && (
               <svg
                 data-board-bg="true"
                 width={boardWidth}
                 height={boardHeight}
-                className="absolute inset-0 pointer-events-none z-10"
+                className="absolute inset-0 rounded-xl overflow-hidden pointer-events-none z-10"
               >
-                {Array.from({ length: cols + 2 }).map((_, i) => {
-                  const x = ox + i * cellPx;
-                  if (x < -1 || x > boardWidth + 1) return null;
-                  return (
-                    <line
-                      key={`v-${i}`}
-                      x1={x}
-                      y1={0}
-                      x2={x}
-                      y2={boardHeight}
-                      stroke={boardConfig.gridColor || '#22d3ee'}
-                      strokeOpacity={boardConfig.gridOpacity ?? 0.32}
-                      strokeWidth={1}
-                    />
-                  );
-                })}
-                {Array.from({ length: rows + 2 }).map((_, j) => {
-                  const y = oy + j * cellPx;
-                  if (y < -1 || y > boardHeight + 1) return null;
-                  return (
-                    <line
-                      key={`h-${j}`}
-                      x1={0}
-                      y1={y}
-                      x2={boardWidth}
-                      y2={y}
-                      stroke={boardConfig.gridColor || '#22d3ee'}
-                      strokeOpacity={boardConfig.gridOpacity ?? 0.32}
-                      strokeWidth={1}
-                    />
-                  );
-                })}
+                <defs>
+                  {gridType === 'isometric' ? (
+                    <pattern
+                      id={`grid-pat-${activeScene?.id || 'main'}`}
+                      patternUnits="userSpaceOnUse"
+                      x={ox}
+                      y={oy}
+                      width={cellW}
+                      height={cellH}
+                    >
+                      <polygon
+                        points={`${isoHalfW},0 ${cellW},${isoHalfH} ${isoHalfW},${cellH} 0,${isoHalfH}`}
+                        fill="none"
+                        stroke={boardConfig.gridColor || '#ffffff'}
+                        strokeOpacity={boardConfig.gridOpacity ?? 0.35}
+                        strokeWidth={Math.max(0.7, 1 / Math.max(0.5, zoom))}
+                        strokeDasharray="5 4"
+                      />
+                    </pattern>
+                  ) : (
+                    <pattern
+                      id={`grid-pat-${activeScene?.id || 'main'}`}
+                      patternUnits="userSpaceOnUse"
+                      x={ox}
+                      y={oy}
+                      width={cellW}
+                      height={cellH}
+                    >
+                      <path
+                        d={`M ${cellW} 0 L 0 0 0 ${cellH}`}
+                        fill="none"
+                        stroke={boardConfig.gridColor || '#ffffff'}
+                        strokeOpacity={boardConfig.gridOpacity ?? 0.35}
+                        strokeWidth={Math.max(0.7, 1 / Math.max(0.5, zoom))}
+                      />
+                    </pattern>
+                  )}
+                </defs>
+                <rect
+                  x="0"
+                  y="0"
+                  width={boardWidth}
+                  height={boardHeight}
+                  fill={`url(#grid-pat-${activeScene?.id || 'main'})`}
+                />
               </svg>
             )}
 
@@ -11905,14 +12277,13 @@ function TacticalBoard({
                     className="absolute z-40 pointer-events-none border-2 border-amber-400 bg-amber-400/15"
                     style={{ left: `${bx}px`, top: `${by}px`, width: `${bw}px`, height: `${bh}px` }}
                   >
-                    {/* Subdivisões internas 3×3 */}
                     <div className="w-full h-full grid grid-cols-3 grid-rows-3">
                       {Array.from({ length: 9 }).map((_, idx) => (
                         <div key={idx} className="border border-amber-300/60" />
                       ))}
                     </div>
                     <div className="absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-black whitespace-nowrap">
-                      3×3 ({Math.round(((bw + bh) / 2) / 3 / zoom)}px/qd)
+                      3×3 ({Math.round(bw / 3)}×{Math.round(bh / 3)}px)
                     </div>
                   </div>
                 );
@@ -11920,97 +12291,125 @@ function TacticalBoard({
             )}
 
             {/* DESTAQUE DE DESTINO + MEDIDOR AO ARRASTAR TOKEN */}
-            {dragState && dragState.moved && (
-              <>
-                <div
-                  className="absolute pointer-events-none rounded-lg border-2 border-cyan-400 bg-cyan-400/20 shadow-[0_0_16px_rgba(34,211,238,0.4)] z-10"
-                  style={{
-                    left: `${ox + dragState.curX * cellPx}px`,
-                    top: `${oy + dragState.curY * cellPx}px`,
-                    width: `${dragState.size * cellPx}px`,
-                    height: `${dragState.size * cellPx}px`
-                  }}
-                />
-                <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-20">
-                  <line
-                    x1={ox + (dragState.origX + dragState.size / 2) * cellPx}
-                    y1={oy + (dragState.origY + dragState.size / 2) * cellPx}
-                    x2={ox + (dragState.curX + dragState.size / 2) * cellPx}
-                    y2={oy + (dragState.curY + dragState.size / 2) * cellPx}
-                    stroke="#22d3ee"
-                    strokeWidth="2.5"
-                    strokeDasharray="6 4"
-                  />
-                </svg>
-                {(() => {
-                  const sq = Math.max(Math.abs(dragState.curX - dragState.origX), Math.abs(dragState.curY - dragState.origY));
-                  if (sq === 0) return null;
-                  return (
+            {dragState && dragState.moved && (() => {
+              const origC = getCellCenter(dragState.origX, dragState.origY, dragState.size);
+              const curC = getCellCenter(dragState.curX, dragState.curY, dragState.size);
+              const sq = getGridDistance(dragState.origX, dragState.origY, dragState.curX, dragState.curY);
+              const dHalfW = isoHalfW * dragState.size;
+              const dHalfH = isoHalfH * dragState.size;
+              return (
+                <>
+                  {gridType === 'isometric' ? (
+                    <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-10 overflow-visible">
+                      <polygon
+                        points={`${curC.cx},${curC.cy - dHalfH} ${curC.cx + dHalfW},${curC.cy} ${curC.cx},${curC.cy + dHalfH} ${curC.cx - dHalfW},${curC.cy}`}
+                        fill="rgba(34,211,238,0.22)"
+                        stroke="#22d3ee"
+                        strokeWidth={2}
+                      />
+                    </svg>
+                  ) : (
+                    <div
+                      className="absolute pointer-events-none rounded-lg border-2 border-cyan-400 bg-cyan-400/20 shadow-[0_0_16px_rgba(34,211,238,0.4)] z-10"
+                      style={{
+                        left: `${ox + dragState.curX * cellW}px`,
+                        top: `${oy + dragState.curY * cellH}px`,
+                        width: `${dragState.size * cellW}px`,
+                        height: `${dragState.size * cellH}px`
+                      }}
+                    />
+                  )}
+                  <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-20 overflow-visible">
+                    <line
+                      x1={origC.cx}
+                      y1={origC.cy}
+                      x2={curC.cx}
+                      y2={curC.cy}
+                      stroke="#22d3ee"
+                      strokeWidth="2.5"
+                      strokeDasharray="6 4"
+                    />
+                  </svg>
+                  {sq > 0 && (
                     <div
                       className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg bg-slate-950/95 border border-cyan-400 text-[11px] font-black text-cyan-200 shadow-lg whitespace-nowrap"
                       style={{
-                        left: `${ox + (dragState.curX + dragState.size / 2) * cellPx}px`,
-                        top: `${Math.max(24, oy + dragState.curY * cellPx - 6)}px`
+                        left: `${curC.cx}px`,
+                        top: `${curC.cy - (gridType === 'isometric' ? dHalfH : (dragState.size * cellH) / 2) - 8}px`
                       }}
                     >
                       {formatMeters(sq, cellMeters)} ({sq} qd)
                     </div>
-                  );
-                })()}
-              </>
-            )}
+                  )}
+                </>
+              );
+            })()}
 
             {/* RÉGUA TÁTICA ATIVA */}
-            {rulerState && (
-              <>
-                <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-30">
-                  <line
-                    x1={ox + (rulerState.startX + 0.5) * cellPx}
-                    y1={oy + (rulerState.startY + 0.5) * cellPx}
-                    x2={ox + (rulerState.endX + 0.5) * cellPx}
-                    y2={oy + (rulerState.endY + 0.5) * cellPx}
-                    stroke="#fb923c"
-                    strokeWidth="3"
-                    strokeDasharray="7 5"
-                  />
-                  <circle cx={ox + (rulerState.startX + 0.5) * cellPx} cy={oy + (rulerState.startY + 0.5) * cellPx} r="5" fill="#22d3ee" />
-                  <circle cx={ox + (rulerState.endX + 0.5) * cellPx} cy={oy + (rulerState.endY + 0.5) * cellPx} r="5" fill="#fb923c" />
-                </svg>
-                <div
-                  className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-xl bg-slate-950/95 border border-orange-400 text-xs font-black text-orange-200 shadow-xl whitespace-nowrap"
-                  style={{
-                    left: `${ox + ((rulerState.startX + rulerState.endX) / 2 + 0.5) * cellPx}px`,
-                    top: `${oy + ((rulerState.startY + rulerState.endY) / 2 + 0.5) * cellPx}px`
-                  }}
-                >
-                  {formatMeters(rulerSquares, cellMeters)} • {rulerSquares} qd
-                </div>
-              </>
-            )}
+            {rulerState && (() => {
+              const sC = getCellCenter(rulerState.startX, rulerState.startY, 1);
+              const eC = getCellCenter(rulerState.endX, rulerState.endY, 1);
+              return (
+                <>
+                  <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-30 overflow-visible">
+                    <line
+                      x1={sC.cx}
+                      y1={sC.cy}
+                      x2={eC.cx}
+                      y2={eC.cy}
+                      stroke="#fb923c"
+                      strokeWidth="3"
+                      strokeDasharray="7 5"
+                    />
+                    <circle cx={sC.cx} cy={sC.cy} r="5" fill="#22d3ee" />
+                    <circle cx={eC.cx} cy={eC.cy} r="5" fill="#fb923c" />
+                  </svg>
+                  <div
+                    className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-xl bg-slate-950/95 border border-orange-400 text-xs font-black text-orange-200 shadow-xl whitespace-nowrap"
+                    style={{
+                      left: `${(sC.cx + eC.cx) / 2}px`,
+                      top: `${(sC.cy + eC.cy) / 2}px`
+                    }}
+                  >
+                    {formatMeters(rulerSquares, cellMeters)} • {rulerSquares} qd
+                  </div>
+                </>
+              );
+            })()}
 
-            {/* CAMADA DE NÉVOA DE GUERRA (FOG OF WAR — SVG MASK ULTRA-RÁPIDA) */}
+            {/* CAMADA DE NÉVOA DE GUERRA (FOG OF WAR — SUPORTA ISOMÉTRICO, HORIZONTAL E QUADRADO) */}
             {fogEnabled && (
               <svg
                 width={boardWidth}
                 height={boardHeight}
-                className="absolute inset-0 pointer-events-none z-[22]"
+                className="absolute inset-0 rounded-xl overflow-hidden pointer-events-none z-[22]"
               >
                 <defs>
                   <mask id={`fog-mask-${activeScene?.id || 'main'}`}>
                     <rect x="0" y="0" width={boardWidth} height={boardHeight} fill="white" />
                     {effectiveRevealedArray.map((cellKey) => {
                       const [cxStr, cyStr] = String(cellKey).split(',');
-                      const cx = Number(cxStr);
-                      const cy = Number(cyStr);
-                      if (Number.isNaN(cx) || Number.isNaN(cy)) return null;
+                      const gx = Number(cxStr);
+                      const gy = Number(cyStr);
+                      if (Number.isNaN(gx) || Number.isNaN(gy)) return null;
+                      if (gridType === 'isometric') {
+                        const { cx, cy } = getCellCenter(gx, gy, 1);
+                        return (
+                          <polygon
+                            key={cellKey}
+                            points={`${cx},${cy - isoHalfH - 2} ${cx + isoHalfW + 2},${cy} ${cx},${cy + isoHalfH + 2} ${cx - isoHalfW - 2},${cy}`}
+                            fill="black"
+                          />
+                        );
+                      }
                       return (
                         <rect
                           key={cellKey}
-                          x={ox + cx * cellPx - 1}
-                          y={oy + cy * cellPx - 1}
-                          width={cellPx + 2}
-                          height={cellPx + 2}
-                          rx={Math.max(2, cellPx * 0.14)}
+                          x={ox + gx * cellW - 1}
+                          y={oy + gy * cellH - 1}
+                          width={cellW + 2}
+                          height={cellH + 2}
+                          rx={Math.max(2, Math.min(cellW, cellH) * 0.14)}
                           fill="black"
                         />
                       );
@@ -12038,7 +12437,7 @@ function TacticalBoard({
               const size = Math.max(1, Math.min(3, Number(tk.size) || 1));
               const isDragging = dragState?.tokenId === tkKey && dragState.moved;
               const isSelected = selectedTokenId === tkKey;
-              const draggable = tool === 'move' && canDragToken(tk);
+              const draggable = tool === 'move' && !spacePressed && canDragToken(tk);
 
               const hpMax = Math.max(1, Number(tk.hpMax) || 1);
               const hpCur = Math.max(0, Number(tk.hp ?? hpMax));
@@ -12051,20 +12450,37 @@ function TacticalBoard({
               const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
               const useCircleStyle = tk.tokenShape === 'circle';
 
-              const tokenPx = size * cellPx;
-              const circlePx = Math.max(24, Math.round(tokenPx * 0.78));
+              // No modo Isométrico/Horizontal, o sprite mantém altura vertical natural com os pés apoiados na célula!
+              const tokenW = gridType === 'isometric'
+                ? Math.round(size * cellW * 0.95)
+                : Math.round(size * cellW);
+              const tokenH = gridType === 'isometric'
+                ? Math.round(size * cellW * 1.05)
+                : gridType === 'horizontal'
+                  ? Math.round(size * cellW * 0.92)
+                  : Math.round(size * cellH);
+              const tokenPx = tokenW;
+              const circlePx = Math.max(24, Math.round(Math.min(tokenW, tokenH) * 0.8));
+
+              const cellC = getCellCenter(Number(tk.x) || 0, Number(tk.y) || 0, size);
+              const footAnchorY = gridType === 'isometric'
+                ? cellC.cy + isoHalfH * 0.55
+                : gridType === 'horizontal'
+                  ? cellC.cy + (size * cellH) * 0.45
+                  : cellC.cy + (size * cellH) * 0.5;
 
               const leftPx = isDragging
-                ? dragState.px - tokenPx / 2
-                : ox + (Number(tk.x) || 0) * cellPx;
+                ? dragState.px - tokenW / 2
+                : cellC.cx - tokenW / 2;
               const topPx = isDragging
-                ? dragState.py - tokenPx / 2
-                : oy + (Number(tk.y) || 0) * cellPx;
+                ? dragState.py - tokenH * 0.78
+                : footAnchorY - tokenH;
 
               return (
                 <div
                   key={tkKey}
                   onPointerDown={(e) => {
+                    if (e.button === 1 || e.button === 2 || spacePressedRef.current || tool === 'pan') return;
                     if (tool !== 'move') return;
                     e.stopPropagation();
                     if (!canDragToken(tk)) {
@@ -12093,10 +12509,10 @@ function TacticalBoard({
                   style={{
                     left: `${leftPx}px`,
                     top: `${topPx}px`,
-                    width: `${tokenPx}px`,
-                    height: `${tokenPx}px`,
-                    touchAction: draggable ? 'none' : 'auto',
-                    zIndex: isDragging ? 40 : isSelected ? 28 : 24
+                    width: `${tokenW}px`,
+                    height: `${tokenH}px`,
+                    touchAction: 'none',
+                    zIndex: isDragging ? 40 : isSelected ? 28 : (20 + Math.min(18, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
                   }}
                   className={`group absolute overflow-visible flex flex-col items-center justify-end transition-transform ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
@@ -12630,7 +13046,7 @@ function TacticalBoard({
                   <BookMarked className="w-5 h-5 text-rose-400" /> Bestiário Oficial (Google Sheets Ao Vivo)
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  {bestiary.length} criaturas sincronizadas{bestiaryLastSync ? ` às ${bestiaryLastSync}` : ''} • Atualiza automaticamente ao adicionar novas fichas na planilha
+                  {bestiary.length} criaturas sincronizadas{bestiaryLastSync ? ` às ${bestiaryLastSync}` : ''} • Tokens pixelados: aba <strong className="text-rose-200">TOKENS</strong> na planilha ou <strong className="text-cyan-300">public/tokens/&lt;nome&gt;.png</strong>
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -12702,8 +13118,8 @@ function TacticalBoard({
                     <div key={cr.id} className="bg-slate-950/90 border border-slate-800 hover:border-rose-500/40 rounded-xl p-3 space-y-2 transition">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-900 border-2 border-rose-500/60 flex items-center justify-center shrink-0">
-                            <TokenAvatar name={cr.name} photo="" isDigimon />
+                          <div className="w-11 h-11 rounded-xl overflow-hidden bg-slate-900 border border-rose-500/50 flex items-center justify-center shrink-0">
+                            <TokenAvatar name={cr.name} photo={cr.tokenPhoto || ''} isDigimon pixelated={Boolean(cr.tokenPhoto)} />
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
