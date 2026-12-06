@@ -909,6 +909,20 @@ const parseBestiaryRollFormula = (formulaStr) => {
   return { count, sides, bonus, rolls, total: Math.max(1, sum + bonus) };
 };
 
+// Extrai dados base (ex.: "2d6") e bônus fixo (ex.: +3) de fórmulas do Bestiário
+const parseDamageFormulaParts = (formulaStr) => {
+  const raw = String(formulaStr || '').trim();
+  const m = raw.match(/(\d*)\s*d\s*(\d+)\s*(?:([+-])\s*(\d+))?/i);
+  if (!m) {
+    return { hasDice: false, dice: '', bonus: 0, raw };
+  }
+  const count = Math.max(1, parseInt(m[1] || '1', 10));
+  const sides = Math.max(2, parseInt(m[2], 10));
+  const sign = m[3] === '-' ? -1 : 1;
+  const bonus = m[4] ? sign * parseInt(m[4], 10) : 0;
+  return { hasDice: true, dice: `${count}d${sides}`, bonus, raw };
+};
+
 // ============================================================================
 // CONSTANTES E FALLBACKS COMPLETOS DO LIVRO DE REGRAS
 // ============================================================================
@@ -1456,6 +1470,48 @@ const compressImageFile = (file, maxDim = 250) =>
     reader.readAsDataURL(file);
   });
 
+// Compressão especial para Tokens do Tabuleiro (preserva transparência PNG e nitidez de Pixel Art!)
+const compressTokenImageFile = (file, maxDim = 256) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = (e) => {
+      const rawDataUrl = String(e.target?.result || '');
+      const isAlphaFormat = /image\/(png|webp|gif)/i.test(file.type || '') || /^data:image\/(png|webp|gif)/i.test(rawDataUrl);
+      // Sprites pixelizados pequenos em PNG/WebP/GIF são preservados 100% intactos!
+      if (isAlphaFormat && rawDataUrl.length <= 130000) {
+        resolve(rawDataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (isAlphaFormat && Math.max(img.width, img.height) <= 256) {
+          ctx.imageSmoothingEnabled = false;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        if (isAlphaFormat) {
+          const pngUrl = canvas.toDataURL('image/png');
+          if (pngUrl.length <= 160000) {
+            resolve(pngUrl);
+            return;
+          }
+          const webpUrl = canvas.toDataURL('image/webp', 0.85);
+          resolve(webpUrl.length <= 180000 ? webpUrl : canvas.toDataURL('image/webp', 0.72));
+        } else {
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        }
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+
 const digiApiImageCache = {};
 
 // Compressão garantida < 450KB para sincronizar instantaneamente no Firestore sem estourar o limite de 1MB
@@ -1569,9 +1625,11 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const pvinCur = Number(t.pvinCurrent ?? tc.pvinMax);
 
   if (kind === 'tamer') {
+    const hasCustomToken = isValidImageUrl(t.tokenPhoto);
     return {
       name: t.name || 'Domador',
-      photo: t.photo || '',
+      photo: hasCustomToken ? t.tokenPhoto : (t.photo || ''),
+      isPixelToken: hasCustomToken ? (t.tokenPixelated !== false) : false,
       hp: Number(t.hpCurrent ?? tc.hpMax),
       hpMax: tc.hpMax,
       hpTemp: Number(t.hpTemp || 0),
@@ -1587,6 +1645,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
     return {
       name: 'Digimon',
       photo: '',
+      isPixelToken: false,
       hp: 30,
       hpMax: 30,
       hpTemp: 0,
@@ -1598,9 +1657,11 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   }
 
   const dc = computeDigimonCalc(d, t);
+  const hasCustomDigiToken = isValidImageUrl(d.tokenPhoto);
   return {
     name: dc.activeForm.name || 'Digimon',
-    photo: dc.activeForm.photo || '',
+    photo: hasCustomDigiToken ? d.tokenPhoto : (dc.activeForm.photo || ''),
+    isPixelToken: hasCustomDigiToken ? (d.tokenPixelated !== false) : false,
     hp: Number(d.hpCurrent ?? dc.hpMax),
     hpMax: dc.hpMax,
     hpTemp: Number(d.hpTemp || 0),
@@ -1987,9 +2048,15 @@ export default function App() {
   const [autoApplySession, setAutoApplySession] = useState(true);
   const [tamerPhotoUrlInput, setTamerPhotoUrlInput] = useState('');
   const [showTamerUrlBox, setShowTamerUrlBox] = useState(false);
+  const [tamerTokenUrlInput, setTamerTokenUrlInput] = useState('');
+  const [showTamerTokenUrlBox, setShowTamerTokenUrlBox] = useState(false);
+  const [digiTokenUrlInput, setDigiTokenUrlInput] = useState('');
+  const [showDigiTokenUrlBox, setShowDigiTokenUrlBox] = useState(false);
 
   const fileInputRef = useRef(null);
   const tamerPhotoRef = useRef(null);
+  const tamerTokenFileRef = useRef(null);
+  const digiTokenFileRef = useRef(null);
   const manualCsvRef = useRef(null);
   const saveTimeoutRef = useRef(null);
   const pendingSaveRef = useRef(null);
@@ -2588,7 +2655,8 @@ export default function App() {
               tk.pvin !== stats.pvin ||
               tk.pvinMax !== stats.pvinMax ||
               tk.name !== stats.name ||
-              (stats.photo && tk.photo !== stats.photo)
+              (stats.photo && tk.photo !== stats.photo) ||
+              Boolean(tk.isPixelToken) !== Boolean(stats.isPixelToken)
             ) {
               const evNow = Date.now();
               const evDocId = `__tkev_${evNow}-${Math.floor(Math.random() * 9999)}`;
@@ -2603,6 +2671,7 @@ export default function App() {
                   type: 'board_token',
                   name: stats.name,
                   photo: stats.photo || tk.photo || '',
+                  isPixelToken: Boolean(stats.isPixelToken),
                   hp: stats.hp,
                   hpMax: stats.hpMax,
                   hpTemp: stats.hpTemp,
@@ -3255,8 +3324,8 @@ export default function App() {
     }
   }, [activeCampaign, user, activeScene, boardScenes, currentActorName]);
 
-  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro
-  const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit') => {
+  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro (com Vantagem/Desvantagem!)
+  const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit', creatureInfo = null) => {
     if (kind === 'hit') {
       const parsed = parseBestiaryRollFormula(atk.rollFormula || '1d20+2');
       const mode = rollMode;
@@ -3265,29 +3334,151 @@ export default function App() {
       const chosen = count > 1 && parsed.sides === 20
         ? (mode === 'dis' ? Math.min(...rolls) : Math.max(...rolls))
         : rolls.reduce((a, b) => a + b, 0);
-      const total = chosen + parsed.bonus;
+      const rawTotal = chosen + parsed.bonus;
+      const total = Math.max(1, rawTotal);
       const isCrit = parsed.sides === 20 && chosen === 20;
       const isFail = parsed.sides === 20 && chosen === 1;
-      const modeLabel = mode === 'adv' ? 'Vantagem' : mode === 'dis' ? 'Desvantagem' : mode === 'abs' ? 'Sobrecarga' : 'Acerto';
+      const modeLabel = mode === 'adv' ? 'Vantagem 2d20' : mode === 'dis' ? 'Desvantagem 2d20' : mode === 'abs' ? 'Sobrecarga 3d20' : 'Normal';
       addLog({
         type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
         title: `${monsterName}: ${atk.name} (Acerto)`,
         total,
-        detail: `${modeLabel} (${atk.rollFormula}): [${rolls.join(', ')}] ${parsed.bonus >= 0 ? `+ ${parsed.bonus}` : `- ${Math.abs(parsed.bonus)}`}`,
+        detail: `${modeLabel} (${atk.rollFormula}): [${rolls.join(', ')}] → ${chosen} ${parsed.bonus >= 0 ? `+ ${parsed.bonus}` : `- ${Math.abs(parsed.bonus)}`}${rawTotal < 1 ? ' (Mínimo 1)' : ''}`,
         dice3d: { sides: parsed.sides, rolls, chosen, bonus: parsed.bonus, mode: count > 1 ? mode : 'quick' }
       });
+      if (window.innerWidth < 1024) setMobileRollerOpen(true);
     } else {
-      const parsed = parseBestiaryRollFormula(atk.damageFormula || '1d6');
-      addLog({
-        type: 'damage',
-        title: `${monsterName}: ${atk.name} (Dano)`,
-        total: parsed.total,
-        detail: `${atk.damageFormula} → [${parsed.rolls.join(', ')}]${parsed.bonus ? ` ${parsed.bonus > 0 ? '+' : ''}${parsed.bonus}` : ''} • ${atk.action || 'Padrão'}`,
-        dice3d: { sides: parsed.sides, rolls: parsed.rolls, chosen: parsed.total, bonus: parsed.bonus, mode: 'damage' }
+      const parsed = parseDamageFormulaParts(atk.damageFormula || '');
+      const creatureType = creatureInfo?.type || 'Vírus';
+      const creatureElem = creatureInfo?.element || 'Neutro';
+      setDamageRollModal({
+        source: 'bestiary',
+        sourceLabel: `Bestiário • ${monsterName}`,
+        monsterName,
+        digimonType: creatureType,
+        digimonElement: creatureElem,
+        attrBonus: parsed.bonus,
+        ruinBonus: 0,
+        pvinCurrent: 0,
+        selectedMod: 0,
+        atk: {
+          id: atk.id,
+          name: atk.name,
+          dice: parsed.hasDice ? parsed.dice : (atk.damageFormula || 'Efeito'),
+          pvin: 0,
+          element: creatureElem,
+          action: atk.action || 'Padrão',
+          desc: atk.desc || ''
+        }
       });
     }
-    if (window.innerWidth < 1024) setMobileRollerOpen(true);
   }, [rollMode, addLog]);
+
+  // Atualiza uma ficha específica diretamente a partir da Mini Ficha no Tabuleiro (somente se for o dono)
+  const handleBoardQuickUpdateSheet = useCallback((targetSheet, updater) => {
+    if (!targetSheet || !user) return;
+    const isCampSheet = Boolean(activeCampaign && targetSheet.campaignId === activeCampaign.id);
+    if (isCampSheet && targetSheet.ownerId && targetSheet.ownerId !== user.uid) {
+      showToast('Somente o dono desta ficha pode alterá-la.', 'info');
+      return;
+    }
+
+    if (isCampSheet && activeCampaign && db) {
+      setCampaignSheets((prev) => {
+        const idx = prev.findIndex((s) => s.id === targetSheet.id);
+        if (idx === -1) return prev;
+        const cloned = JSON.parse(JSON.stringify(prev[idx]));
+        const now = Date.now();
+        const nextSheet = {
+          ...(typeof updater === 'function' ? updater(cloned) : updater),
+          ownerId: prev[idx].ownerId || user.uid,
+          ownerName: prev[idx].ownerName || user.displayName || user.email?.split('@')[0] || 'Jogador',
+          campaignId: activeCampaign.id,
+          updatedAt: now
+        };
+        lastLocalSaveAtRef.current[nextSheet.id] = now;
+        const nextList = [...prev];
+        nextList[idx] = nextSheet;
+        scheduleSheetSave({
+          isCampaign: true,
+          campaignId: activeCampaign.id,
+          userId: user.uid,
+          sheet: nextSheet
+        });
+        return nextList;
+      });
+      return;
+    }
+
+    setSheets((prev) => {
+      const idx = prev.findIndex((s) => s.id === targetSheet.id);
+      if (idx === -1) return prev;
+      const cloned = JSON.parse(JSON.stringify(prev[idx]));
+      const now = Date.now();
+      const nextSheet = {
+        ...(typeof updater === 'function' ? updater(cloned) : updater),
+        updatedAt: now
+      };
+      lastLocalSaveAtRef.current[nextSheet.id] = now;
+      const nextList = [...prev];
+      nextList[idx] = nextSheet;
+      if (user && db) {
+        scheduleSheetSave({
+          isCampaign: false,
+          campaignId: null,
+          userId: user.uid,
+          sheet: nextSheet
+        });
+      }
+      return nextList;
+    });
+  }, [activeCampaign, user, showToast, scheduleSheetSave]);
+
+  const handleBoardRollSheetDamage = useCallback((targetSheet, digimonIdx, atk) => {
+    if (!targetSheet || !atk) return;
+    const d = targetSheet.digimons?.[digimonIdx] || targetSheet.digimons?.[0];
+    const t = targetSheet.tamer || {};
+    const dc = computeDigimonCalc(d, t);
+    const atkElem = atk.element || dc.activeForm.element || 'Neutro';
+    setDamageRollModal({
+      source: 'board_sheet',
+      sourceLabel: dc.activeForm.name || 'Digimon',
+      targetSheetId: targetSheet.id,
+      isCampaignSheet: Boolean(activeCampaign && targetSheet.campaignId === activeCampaign.id),
+      canSpendPvin: !targetSheet.ownerId || targetSheet.ownerId === user?.uid,
+      digimonType: dc.activeForm.type || 'Livre',
+      digimonElement: atkElem,
+      attrBonus: Number(dc.eff[atk.attr]) || 0,
+      ruinBonus: d?.mode === 'burst' && d?.burst?.ruinMode ? 2 : 0,
+      pvinCurrent: Number(t.pvinCurrent) || 0,
+      selectedMod: 0,
+      atk
+    });
+  }, [activeCampaign, user]);
+
+  const handleBoardUseSheetPower = useCallback((targetSheet, pw) => {
+    if (!targetSheet || !pw) return;
+    const cost = Number(pw.cost) || 0;
+    const canEdit = !targetSheet.ownerId || targetSheet.ownerId === user?.uid;
+    const curPvin = Number(targetSheet.tamer?.pvinCurrent) || 0;
+    if (canEdit && cost > 0 && curPvin < cost) {
+      showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
+      return;
+    }
+    if (canEdit && cost > 0) {
+      handleBoardQuickUpdateSheet(targetSheet, (s) => ({
+        ...s,
+        tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) }
+      }));
+    }
+    addLog({
+      type: 'power',
+      title: `Poder (${targetSheet.tamer?.name || 'Domador'}): ${pw.name}`,
+      detail: `${pw.action}${cost > 0 ? ` | -${cost} PVin` : ''} — ${pw.desc}`
+    });
+    showToast(`${pw.name} ativado!`, 'info');
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
+  }, [user, handleBoardQuickUpdateSheet, addLog, showToast]);
 
   const handleUpsertBoardToken = useCallback(async (tokenObj) => {
     if (!activeCampaign || !user || !db) return;
@@ -3485,32 +3676,61 @@ export default function App() {
       ? calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2).total
       : 0;
     setDamageRollModal({
+      source: 'main_sheet',
+      sourceLabel: digiStats.activeForm.name || 'Digimon',
+      digimonType: digiStats.activeForm.type || 'Livre',
+      digimonElement: atkElem,
+      attrBonus: Number(digiStats.eff[atk.attr]) || 0,
+      ruinBonus: digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0,
+      pvinCurrent: Number(tamer.pvinCurrent) || 0,
       atk,
       selectedMod: Math.max(-2, Math.min(2, suggested))
     });
   };
 
-  const executeRollAttackDamage = (atk, selectedMod = 0) => {
+  const executeRollAttackDamage = (modalData) => {
+    if (!modalData?.atk) return;
+    const { atk, selectedMod = 0, source = 'main_sheet' } = modalData;
     const cost = Number(atk.pvin) || 0;
-    if (cost > 0 && tamer.pvinCurrent < cost) {
-      showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
-      return;
-    }
-    if (cost > 0) {
-      updateSheet((s) => ({ ...s, tamer: { ...s.tamer, pvinCurrent: Math.max(0, s.tamer.pvinCurrent - cost) } }));
+
+    if (source === 'board_sheet') {
+      const pool = modalData.isCampaignSheet ? campaignSheets : sheets;
+      const targetSheet = pool.find((s) => s.id === modalData.targetSheetId);
+      if (cost > 0 && modalData.canSpendPvin && targetSheet) {
+        const curPvin = Number(targetSheet.tamer?.pvinCurrent) || 0;
+        if (curPvin < cost) {
+          showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
+          return;
+        }
+        handleBoardQuickUpdateSheet(targetSheet, (s) => ({
+          ...s,
+          tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) }
+        }));
+      }
+    } else if (source === 'main_sheet') {
+      if (cost > 0 && tamer.pvinCurrent < cost) {
+        showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
+        return;
+      }
+      if (cost > 0) {
+        updateSheet((s) => ({ ...s, tamer: { ...s.tamer, pvinCurrent: Math.max(0, s.tamer.pvinCurrent - cost) } }));
+      }
     }
 
-    const atkElem = atk.element || digiStats.activeForm.element || 'Neutro';
+    const atkElem = modalData.digimonElement || atk.element || 'Neutro';
     const mod = Math.max(-2, Math.min(2, Number(selectedMod) || 0));
     const modOpt = DAMAGE_ADV_OPTIONS.find((o) => o.mod === mod) || DAMAGE_ADV_OPTIONS[2];
-    const ruinBonus = digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0;
-    const attrBonus = Number(digiStats.eff[atk.attr]) || 0;
+    const ruinBonus = Number(modalData.ruinBonus) || 0;
+    const attrBonus = Number(modalData.attrBonus) || 0;
     const hasDice = /\d+d\d+/i.test(String(atk.dice || ''));
+    const titlePrefix = source === 'bestiary'
+      ? `${modalData.monsterName}: ${atk.name}`
+      : (source === 'board_sheet' && modalData.sourceLabel ? `${modalData.sourceLabel}: ${atk.name}` : atk.name);
 
     if (!hasDice) {
       addLog({
         type: 'power',
-        title: `Habilidade: ${atk.name} (${atkElem})`,
+        title: `Habilidade: ${titlePrefix} (${atkElem})`,
         detail: `${atk.desc || 'Habilidade de efeito (sem rolagem de dano).'}${cost > 0 ? ` | -${cost} PVin` : ''}`
       });
       setDamageRollModal(null);
@@ -3523,16 +3743,16 @@ export default function App() {
     if (res.isMinDamage) {
       addLog({
         type: 'damage',
-        title: `Dano (Raspão): ${atk.name} (${atkElem})`,
+        title: `Dano (Raspão): ${titlePrefix} (${atkElem})`,
         total: res.total,
         detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
       });
     } else {
       addLog({
         type: 'damage',
-        title: `Dano: ${atk.name} (${atkElem})`,
+        title: `Dano: ${titlePrefix} (${atkElem})`,
         total: res.total,
-        detail: `${res.formula} → [${res.rolls.join(', ')}] ${attrBonus >= 0 ? `+ ${attrBonus}` : `- ${Math.abs(attrBonus)}`}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
         dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: attrBonus, mode: 'damage' }
       });
     }
@@ -4187,6 +4407,16 @@ export default function App() {
               bestiaryLastSync={bestiaryLastSync}
               onSyncBestiary={() => syncBestiary(false)}
               onRollBestiaryAction={handleRollBestiaryAction}
+              rollMode={rollMode}
+              setRollMode={setRollMode}
+              onBoardRollD20={(label, bonus) => rollD20(label, bonus)}
+              onBoardRollSheetDamage={handleBoardRollSheetDamage}
+              onBoardUseSheetPower={handleBoardUseSheetPower}
+              onBoardQuickUpdateSheet={handleBoardQuickUpdateSheet}
+              onBoardOpenFullSheet={(sh) => {
+                if (sh?.campaignId === activeCampaign?.id) setActiveCampaignSheetId(sh.id);
+                setBoardSheetDrawerOpen(true);
+              }}
               onUpdateConfig={handleUpdateBoardConfig}
               onUpdateFog={handleUpdateSceneFog}
               onCreateScene={handleCreateScene}
@@ -5581,6 +5811,347 @@ export default function App() {
           {/* ============================================================== */}
           {activeTab === 'lore' && (
             <div className="space-y-4">
+              {/* TOKENS PERSONALIZADOS PARA O TABULEIRO (PIXEL ART / PNG TRANSPARENTE) */}
+              <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2">
+                      <ImageIcon className="w-4 h-4 text-orange-400" /> Tokens para o Tabuleiro (Pixel Art / PNG)
+                    </h2>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Importe os sprites pixelizados ou tokens personalizados do Domador e do Digimon. Eles são aplicados automaticamente na mesa preservando fundo transparente!
+                    </p>
+                  </div>
+                  <div className="inline-flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
+                    {[0, 1].map((idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setActiveDigimonIdx(idx)}
+                        className={`px-2.5 py-1 rounded-md transition ${
+                          activeDigimonIdx === idx ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Parceiro {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* CARD 1: TOKEN DO DOMADOR */}
+                  <div className="bg-slate-950/85 border border-cyan-500/25 rounded-xl p-3.5 space-y-3">
+                    <div className="flex items-center gap-3.5">
+                      <div
+                        onClick={() => !isReadOnly && tamerTokenFileRef.current?.click()}
+                        title="Clique para importar o token do Domador"
+                        className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-cyan-400 bg-slate-900 flex items-center justify-center shrink-0 cursor-pointer group shadow-lg shadow-cyan-500/15"
+                        style={{
+                          backgroundImage: 'radial-gradient(rgba(34,211,238,0.16) 1px, transparent 1px)',
+                          backgroundSize: '8px 8px'
+                        }}
+                      >
+                        {isValidImageUrl(tamer.tokenPhoto) ? (
+                          <img
+                            src={tamer.tokenPhoto}
+                            alt="Token do Domador"
+                            className={`w-full h-full ${tamer.tokenPixelated !== false ? 'object-contain p-1' : 'object-cover'}`}
+                            style={tamer.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
+                          />
+                        ) : tamer.photo ? (
+                          <img src={tamer.photo} alt={tamer.name} className="w-full h-full object-cover opacity-60" />
+                        ) : (
+                          <User className="w-8 h-8 text-cyan-500/50" />
+                        )}
+                        <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                          <Upload className="w-5 h-5 text-white" />
+                        </div>
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-black uppercase text-cyan-300">Token do Domador</span>
+                          {isValidImageUrl(tamer.tokenPhoto) ? (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              Ativo na Mesa
+                            </span>
+                          ) : (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                              Usando Retrato Padrão
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-400 truncate">{tamer.name || 'Domador'}</p>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => tamerTokenFileRef.current?.click()}
+                            className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <Upload className="w-3 h-3" /> Importar Token
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => {
+                              setShowTamerTokenUrlBox((p) => !p);
+                              setTamerTokenUrlInput(tamer.tokenPhoto?.startsWith('http') ? tamer.tokenPhoto : '');
+                            }}
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-cyan-300 text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <LinkIcon className="w-3 h-3" /> URL
+                          </button>
+                          {isValidImageUrl(tamer.tokenPhoto) && (
+                            <button
+                              type="button"
+                              disabled={isReadOnly}
+                              onClick={() => {
+                                updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPhoto: '' } }));
+                                showToast('Token personalizado do Domador removido.', 'info');
+                              }}
+                              className="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 disabled:opacity-40 border border-rose-500/40 text-rose-200 text-[11px] font-bold"
+                              title="Remover token personalizado"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <input
+                      ref={tamerTokenFileRef}
+                      type="file"
+                      accept="image/png,image/webp,image/gif,image/jpeg,image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          const dataUrl = await compressTokenImageFile(f, 256);
+                          updateSheet((s) => ({
+                            ...s,
+                            tamer: {
+                              ...s.tamer,
+                              tokenPhoto: dataUrl,
+                              tokenPixelated: s.tamer.tokenPixelated !== undefined ? s.tamer.tokenPixelated : true
+                            }
+                          }));
+                          showToast('Token do Domador importado e pronto para o tabuleiro!', 'success');
+                        } catch {
+                          showToast('Erro ao processar a imagem do token.', 'error');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+
+                    {showTamerTokenUrlBox && (
+                      <div className="flex gap-1.5">
+                        <input
+                          type="url"
+                          placeholder="Cole a URL do token do Domador (PNG/GIF/JPG)..."
+                          value={tamerTokenUrlInput}
+                          onChange={(e) => setTamerTokenUrlInput(e.target.value)}
+                          className="flex-1 min-w-0 bg-slate-900 border border-cyan-500/40 rounded-lg px-2.5 py-1 text-xs outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const clean = tamerTokenUrlInput.trim();
+                            if (!isValidImageUrl(clean)) {
+                              showToast('Cole um link válido (http:// ou https://).', 'error');
+                              return;
+                            }
+                            updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPhoto: clean, tokenPixelated: s.tamer.tokenPixelated !== false } }));
+                            setShowTamerTokenUrlBox(false);
+                            showToast('Token do Domador atualizado por URL!', 'success');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-cyan-600 text-white text-xs font-bold"
+                        >
+                          Usar
+                        </button>
+                      </div>
+                    )}
+
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={isReadOnly}
+                        checked={tamer.tokenPixelated !== false}
+                        onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPixelated: e.target.checked } }))}
+                        className="accent-cyan-400"
+                      />
+                      Estilo Pixel Art (bordas nítidas sem borrar o sprite)
+                    </label>
+                  </div>
+
+                  {/* CARD 2: TOKEN DO DIGIMON PARCEIRO */}
+                  <div className="bg-slate-950/85 border border-orange-500/25 rounded-xl p-3.5 space-y-3">
+                    <div className="flex items-center gap-3.5">
+                      <div
+                        onClick={() => !isReadOnly && digiTokenFileRef.current?.click()}
+                        title="Clique para importar o token do Digimon"
+                        className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-orange-400 bg-slate-900 flex items-center justify-center shrink-0 cursor-pointer group shadow-lg shadow-orange-500/15"
+                        style={{
+                          backgroundImage: 'radial-gradient(rgba(251,146,60,0.16) 1px, transparent 1px)',
+                          backgroundSize: '8px 8px'
+                        }}
+                      >
+                        {isValidImageUrl(digimon.tokenPhoto) ? (
+                          <img
+                            src={digimon.tokenPhoto}
+                            alt="Token do Digimon"
+                            className={`w-full h-full ${digimon.tokenPixelated !== false ? 'object-contain p-1' : 'object-cover'}`}
+                            style={digimon.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
+                          />
+                        ) : digiStats.activeForm.photo ? (
+                          <img src={digiStats.activeForm.photo} alt={digiStats.activeForm.name} className="w-full h-full object-contain p-1 opacity-60" />
+                        ) : (
+                          <Flame className="w-8 h-8 text-orange-500/50" />
+                        )}
+                        <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                          <Upload className="w-5 h-5 text-white" />
+                        </div>
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-black uppercase text-orange-300">Token do Digimon</span>
+                          {isValidImageUrl(digimon.tokenPhoto) ? (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              Ativo na Mesa
+                            </span>
+                          ) : (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                              Usando Arte Padrão
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          Parceiro {activeDigimonIdx + 1}: <strong className="text-orange-200">{digiStats.activeForm.name}</strong>
+                        </p>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => digiTokenFileRef.current?.click()}
+                            className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 disabled:opacity-40 text-white text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <Upload className="w-3 h-3" /> Importar Token
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => {
+                              setShowDigiTokenUrlBox((p) => !p);
+                              setDigiTokenUrlInput(digimon.tokenPhoto?.startsWith('http') ? digimon.tokenPhoto : '');
+                            }}
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-orange-300 text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <LinkIcon className="w-3 h-3" /> URL
+                          </button>
+                          {isValidImageUrl(digimon.tokenPhoto) && (
+                            <button
+                              type="button"
+                              disabled={isReadOnly}
+                              onClick={() => {
+                                updateSheet((s) => {
+                                  const d = [...s.digimons];
+                                  d[activeDigimonIdx] = { ...d[activeDigimonIdx], tokenPhoto: '' };
+                                  return { ...s, digimons: d };
+                                });
+                                showToast('Token personalizado do Digimon removido.', 'info');
+                              }}
+                              className="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 disabled:opacity-40 border border-rose-500/40 text-rose-200 text-[11px] font-bold"
+                              title="Remover token personalizado"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <input
+                      ref={digiTokenFileRef}
+                      type="file"
+                      accept="image/png,image/webp,image/gif,image/jpeg,image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          const dataUrl = await compressTokenImageFile(f, 256);
+                          updateSheet((s) => {
+                            const d = [...s.digimons];
+                            const cur = d[activeDigimonIdx];
+                            d[activeDigimonIdx] = {
+                              ...cur,
+                              tokenPhoto: dataUrl,
+                              tokenPixelated: cur.tokenPixelated !== undefined ? cur.tokenPixelated : true
+                            };
+                            return { ...s, digimons: d };
+                          });
+                          showToast('Token do Digimon importado e pronto para o tabuleiro!', 'success');
+                        } catch {
+                          showToast('Erro ao processar a imagem do token.', 'error');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+
+                    {showDigiTokenUrlBox && (
+                      <div className="flex gap-1.5">
+                        <input
+                          type="url"
+                          placeholder="Cole a URL do token do Digimon (PNG/GIF/JPG)..."
+                          value={digiTokenUrlInput}
+                          onChange={(e) => setDigiTokenUrlInput(e.target.value)}
+                          className="flex-1 min-w-0 bg-slate-900 border border-orange-500/40 rounded-lg px-2.5 py-1 text-xs outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const clean = digiTokenUrlInput.trim();
+                            if (!isValidImageUrl(clean)) {
+                              showToast('Cole um link válido (http:// ou https://).', 'error');
+                              return;
+                            }
+                            updateSheet((s) => {
+                              const d = [...s.digimons];
+                              const cur = d[activeDigimonIdx];
+                              d[activeDigimonIdx] = { ...cur, tokenPhoto: clean, tokenPixelated: cur.tokenPixelated !== false };
+                              return { ...s, digimons: d };
+                            });
+                            setShowDigiTokenUrlBox(false);
+                            showToast('Token do Digimon atualizado por URL!', 'success');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-orange-600 text-white text-xs font-bold"
+                        >
+                          Usar
+                        </button>
+                      </div>
+                    )}
+
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={isReadOnly}
+                        checked={digimon.tokenPixelated !== false}
+                        onChange={(e) => updateSheet((s) => {
+                          const d = [...s.digimons];
+                          d[activeDigimonIdx] = { ...d[activeDigimonIdx], tokenPixelated: e.target.checked };
+                          return { ...s, digimons: d };
+                        })}
+                        className="accent-orange-400"
+                      />
+                      Estilo Pixel Art (bordas nítidas sem borrar o sprite)
+                    </label>
+                  </div>
+                </div>
+              </section>
+
               <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
                 <h2 className="text-sm font-bold uppercase text-cyan-400">História & Digivice</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -6081,14 +6652,15 @@ export default function App() {
       {damageRollModal && (
         <DamageRollModal
           atk={damageRollModal.atk}
+          sourceLabel={damageRollModal.sourceLabel}
           selectedMod={damageRollModal.selectedMod}
           onChangeMod={(mod) => setDamageRollModal((prev) => (prev ? { ...prev, selectedMod: mod } : null))}
-          digimonType={digiStats.activeForm.type}
-          digimonElement={digiStats.activeForm.element}
-          attrBonus={Number(digiStats.eff[damageRollModal.atk.attr]) || 0}
-          ruinBonus={digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0}
-          pvinCurrent={Number(tamer.pvinCurrent) || 0}
-          onConfirm={() => executeRollAttackDamage(damageRollModal.atk, damageRollModal.selectedMod)}
+          digimonType={damageRollModal.digimonType ?? digiStats.activeForm.type}
+          digimonElement={damageRollModal.digimonElement ?? digiStats.activeForm.element}
+          attrBonus={damageRollModal.attrBonus ?? (Number(digiStats.eff[damageRollModal.atk?.attr]) || 0)}
+          ruinBonus={damageRollModal.ruinBonus ?? (digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0)}
+          pvinCurrent={damageRollModal.pvinCurrent ?? (Number(tamer.pvinCurrent) || 0)}
+          onConfirm={() => executeRollAttackDamage(damageRollModal)}
           onClose={() => setDamageRollModal(null)}
         />
       )}
@@ -6541,7 +7113,7 @@ function ConditionsSection({ title, activeConditions, allConditions, isLive, onT
 // SUBCOMPONENTE: MODAL DE ROLAGEM DE DANO (SELETOR DE VANTAGEM / DESVANTAGEM)
 // ============================================================================
 function DamageRollModal({
-  atk, selectedMod, onChangeMod, digimonType, digimonElement,
+  atk, sourceLabel = '', selectedMod, onChangeMod, digimonType, digimonElement,
   attrBonus, ruinBonus, pvinCurrent, onConfirm, onClose
 }) {
   const atkElem = atk.element || digimonElement || 'Neutro';
@@ -6587,6 +7159,11 @@ function DamageRollModal({
             <div className="flex items-center gap-2 flex-wrap">
               <Swords className="w-4 h-4 text-orange-400 shrink-0" />
               <h2 className="text-base font-black text-white truncate">{atk.name}</h2>
+              {sourceLabel && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200">
+                  {sourceLabel}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1.5 flex-wrap mt-1.5 text-[11px]">
               <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono font-bold">
@@ -8701,7 +9278,7 @@ const getCellsInRadius = (centerX, centerY, radius, cols, rows) => {
   return out;
 };
 
-function TokenAvatar({ name, photo, isDigimon = false }) {
+function TokenAvatar({ name, photo, isDigimon = false, pixelated = false }) {
   const [apiPhoto, setApiPhoto] = useState('');
 
   useEffect(() => {
@@ -8741,7 +9318,8 @@ function TokenAvatar({ name, photo, isDigimon = false }) {
         src={src}
         alt={name}
         draggable={false}
-        className="w-full h-full object-cover pointer-events-none select-none"
+        className={`w-full h-full pointer-events-none select-none ${pixelated ? 'object-contain p-0.5' : 'object-cover'}`}
+        style={pixelated ? { imageRendering: 'pixelated' } : undefined}
       />
     );
   }
@@ -8759,11 +9337,810 @@ function TokenAvatar({ name, photo, isDigimon = false }) {
   );
 }
 
+// ============================================================================
+// SUBCOMPONENTE: FICHA REDUZIDA FLUTUANTE NO CANTO (DUPLO CLIQUE NO TOKEN)
+// ============================================================================
+function TokenMiniSheet({
+  token, linkedSheet, bestiaryData, user, isGM, canControl,
+  corner = 'left', onToggleCorner, onClose,
+  rollMode = 'normal', setRollMode,
+  onRollD20, onRollSheetDamage, onUseSheetPower, onQuickUpdateSheet, onOpenFullSheet,
+  onRollBestiaryAction, onUpsertToken
+}) {
+  const initialView = token?.linkedKind === 'tamer' ? 'tamer' : 'digimon';
+  const [view, setView] = useState(initialView);
+  const digiIdx = Number(token?.linkedDigimonIdx) || 0;
+
+  useEffect(() => {
+    setView(token?.linkedKind === 'tamer' ? 'tamer' : 'digimon');
+  }, [token?.tokenId, token?.id, token?.linkedKind]);
+
+  const cornerClass = corner === 'right' ? 'right-3' : 'left-3';
+  const canEditLinkedSheet = Boolean(linkedSheet && (!linkedSheet.ownerId || linkedSheet.ownerId === user?.uid));
+
+  const renderRollModePills = () => (
+    <div className="flex items-center justify-between gap-1 bg-slate-950/90 border border-slate-800 rounded-xl p-1">
+      <span className="text-[9px] font-bold uppercase text-slate-400 pl-1">d20:</span>
+      <div className="flex items-center gap-1 flex-wrap">
+        {[
+          { id: 'normal', label: 'Normal' },
+          { id: 'adv', label: 'Vant.' },
+          { id: 'dis', label: 'Desv.' },
+          { id: 'abs', label: '3d20' }
+        ].map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => setRollMode?.(m.id)}
+            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+              rollMode === m.id
+                ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  // =========================================================================
+  // MODO A: FICHA REDUZIDA DE JOGADOR (DOMADOR & DIGIMON)
+  // =========================================================================
+  if (linkedSheet) {
+    const t = linkedSheet.tamer || {};
+    const d = linkedSheet.digimons?.[digiIdx] || linkedSheet.digimons?.[0];
+    const tc = computeTamerCalc(t);
+    const dc = d ? computeDigimonCalc(d, t) : null;
+    const prof = tc.prof;
+
+    const stageLabel = !d
+      ? ''
+      : d.mode === 'armor'
+        ? `Armor (${d.armor?.digimental || 'Digimental'})`
+        : d.mode === 'jogress'
+          ? 'Jogress (DNA)'
+          : d.mode === 'burst'
+            ? `Burst Mode (${d.burst?.turnsLeft ?? 3}t)`
+            : (NORMAL_STAGES.find((s) => s.id === d.stage)?.short || 'Novato');
+
+    const handleMiniDigimonHpDelta = (delta) => {
+      if (!canEditLinkedSheet || !d || !dc) return;
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const list = [...s.digimons];
+        const cur = list[digiIdx] || list[0];
+        const calc = computeDigimonCalc(cur, s.tamer);
+        const maxHp = Math.max(1, calc.hpMax);
+        let nextHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : maxHp;
+        let nextTemp = Math.max(0, Number(cur.hpTemp) || 0);
+        let nextMode = cur.mode;
+        let nextStage = cur.stage;
+
+        if (delta < 0) {
+          let dmg = Math.abs(delta);
+          const hadTemp = nextTemp > 0;
+          if (nextTemp > 0) {
+            const absorbed = Math.min(nextTemp, dmg);
+            nextTemp -= absorbed;
+            dmg -= absorbed;
+          }
+          if (dmg > 0) nextHp = Math.max(0, nextHp - dmg);
+          if (cur.mode === 'armor' && hadTemp && nextTemp === 0) {
+            nextMode = 'normal';
+            nextStage = 'novato';
+          }
+        } else {
+          nextHp = Math.min(maxHp, nextHp + delta);
+        }
+        list[digiIdx] = { ...cur, mode: nextMode, stage: nextStage, hpCurrent: nextHp, hpTemp: nextTemp };
+        return { ...s, digimons: list };
+      });
+    };
+
+    const handleMiniTamerHpDelta = (delta) => {
+      if (!canEditLinkedSheet) return;
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const calc = computeTamerCalc(s.tamer);
+        const cur = Number.isFinite(Number(s.tamer.hpCurrent)) ? Number(s.tamer.hpCurrent) : calc.hpMax;
+        return { ...s, tamer: { ...s.tamer, hpCurrent: Math.max(0, Math.min(calc.hpMax, cur + delta)) } };
+      });
+    };
+
+    const handleMiniPvinDelta = (delta) => {
+      if (!canEditLinkedSheet) return;
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const calc = computeTamerCalc(s.tamer);
+        const cur = Number.isFinite(Number(s.tamer.pvinCurrent)) ? Number(s.tamer.pvinCurrent) : calc.pvinMax;
+        return { ...s, tamer: { ...s.tamer, pvinCurrent: Math.max(0, Math.min(calc.pvinMax, cur + delta)) } };
+      });
+    };
+
+    const digiHpCur = Number(d?.hpCurrent ?? dc?.hpMax ?? 0);
+    const digiHpMax = Math.max(1, dc?.hpMax || 1);
+    const tamerHpCur = Number(t.hpCurrent ?? tc.hpMax);
+    const pvinCur = Number(t.pvinCurrent ?? tc.pvinMax);
+
+    return (
+      <div className={`absolute top-3 ${cornerClass} z-30 w-[320px] sm:w-[360px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-6.25rem)] bg-[#070b14]/95 backdrop-blur-xl border border-cyan-500/55 rounded-2xl shadow-2xl shadow-black/70 flex flex-col overflow-hidden`}>
+        {/* HEADER DA MINI FICHA */}
+        <div className="shrink-0 px-3 py-2.5 bg-gradient-to-r from-slate-900 via-cyan-950/40 to-slate-900 border-b border-cyan-500/30 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div
+              className="w-9 h-9 rounded-full overflow-hidden bg-slate-900 flex items-center justify-center shrink-0"
+              style={{ border: `2px solid ${view === 'digimon' ? '#fb923c' : '#22d3ee'}` }}
+            >
+              <TokenAvatar
+                name={view === 'digimon' ? (dc?.activeForm?.name || 'Digimon') : (t.name || 'Domador')}
+                photo={view === 'digimon'
+                  ? (isValidImageUrl(d?.tokenPhoto) ? d.tokenPhoto : (dc?.activeForm?.photo || ''))
+                  : (isValidImageUrl(t.tokenPhoto) ? t.tokenPhoto : (t.photo || ''))}
+                isDigimon={view === 'digimon'}
+                pixelated={view === 'digimon'
+                  ? Boolean(isValidImageUrl(d?.tokenPhoto) && d.tokenPixelated !== false)
+                  : Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated !== false)}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-white truncate">
+                {view === 'digimon' ? (dc?.activeForm?.name || 'Digimon') : (t.name || 'Domador')}
+              </div>
+              <div className="text-[10px] text-cyan-300 truncate">
+                {view === 'digimon'
+                  ? `${stageLabel} • ${dc?.activeForm?.type || 'Livre'} • ${dc?.activeForm?.element || 'Neutro'}`
+                  : `Nv ${t.level || 1} • ${t.archetype || 'Domador'}`}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleCorner}
+              title={`Mover ficha reduzida para o canto ${corner === 'left' ? 'direito' : 'esquerdo'}`}
+              className="px-1.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white text-[10px] font-bold"
+            >
+              {corner === 'left' ? '→' : '←'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenFullSheet?.(linkedSheet)}
+              title="Abrir ficha completa"
+              className="p-1.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/45 border border-cyan-500/40 text-cyan-200"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              title="Fechar ficha reduzida"
+              className="p-1.5 rounded-lg bg-slate-800/90 hover:bg-rose-600 text-slate-300 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* SELETOR RÁPIDO DIGIMON / DOMADOR */}
+        <div className="shrink-0 px-3 pt-2 flex items-center justify-between gap-2">
+          <div className="grid grid-cols-2 gap-1 bg-slate-950 p-0.5 rounded-xl border border-slate-800 flex-1">
+            <button
+              type="button"
+              onClick={() => setView('digimon')}
+              className={`py-1 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                view === 'digimon' ? 'bg-orange-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Flame className="w-3 h-3" /> Digimon
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('tamer')}
+              className={`py-1 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                view === 'tamer' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <User className="w-3 h-3" /> Domador
+            </button>
+          </div>
+          {!canEditLinkedSheet && (
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold shrink-0">
+              Leitura
+            </span>
+          )}
+        </div>
+
+        {/* CORPO ROLÁVEL */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          {view === 'digimon' && d && dc ? (
+            <>
+              {/* BARRAS DE PV & PVIN */}
+              <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-emerald-400 flex items-center gap-1">
+                      <Heart className="w-3 h-3" /> PV Digimon
+                    </span>
+                    <span className="font-black text-white">
+                      {digiHpCur} / {digiHpMax}
+                      {Number(d.hpTemp) > 0 && <span className="text-amber-300 ml-1">(+{d.hpTemp} PVT)</span>}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div
+                      className="h-full bg-gradient-to-r from-emerald-600 to-cyan-400 transition-all"
+                      style={{ width: `${Math.min(100, (digiHpCur / digiHpMax) * 100)}%` }}
+                    />
+                  </div>
+                  {canEditLinkedSheet && (
+                    <div className="flex gap-1 flex-wrap pt-0.5">
+                      {[-10, -5, -1, 1, 5, 10].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => handleMiniDigimonHpDelta(val)}
+                          className={`flex-1 py-0.5 rounded text-[10px] font-bold border ${
+                            val < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
+                          }`}
+                        >
+                          {val > 0 ? `+${val}` : val}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1 pt-1.5 border-t border-slate-800/80">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-cyan-400 flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" /> PVin
+                    </span>
+                    <span className="font-black text-cyan-200">{pvinCur} / {tc.pvinMax}</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div
+                      className="h-full bg-gradient-to-r from-cyan-600 to-sky-400 transition-all"
+                      style={{ width: `${Math.min(100, (pvinCur / Math.max(1, tc.pvinMax)) * 100)}%` }}
+                    />
+                  </div>
+                  {canEditLinkedSheet && (
+                    <div className="flex gap-1 pt-0.5">
+                      {[-2, -1, 1, 2].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => handleMiniPvinDelta(val)}
+                          className={`flex-1 py-0.5 rounded text-[10px] font-bold border ${
+                            val < 0 ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-cyan-950/60 border-cyan-500/30 text-cyan-300'
+                          }`}
+                        >
+                          {val > 0 ? `+${val}` : val}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 4 BOXES COMPACTOS */}
+              <div className="grid grid-cols-4 gap-1.5 text-center">
+                <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                  <span className="text-[9px] uppercase text-slate-400 block">CA</span>
+                  <span className="text-sm font-black text-cyan-300">{dc.def}</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                  <span className="text-[9px] uppercase text-slate-400 block">CD</span>
+                  <span className="text-sm font-black text-purple-300">{dc.cd}</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                  <span className="text-[9px] uppercase text-slate-400 block">Desl.</span>
+                  <span className="text-sm font-black text-emerald-300">{dc.speed}m</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                  <span className="text-[9px] uppercase text-slate-400 block">Prof.</span>
+                  <span className="text-sm font-black text-orange-300">+{prof}</span>
+                </div>
+              </div>
+
+              {/* MODO D20 */}
+              {renderRollModePills()}
+
+              {/* ATRIBUTOS CLICÁVEIS */}
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { key: 'forca', label: 'FOR' },
+                  { key: 'espirito', label: 'ESP' },
+                  { key: 'agilidade', label: 'AGI' },
+                  { key: 'resistencia', label: 'RES' }
+                ].map((a) => (
+                  <button
+                    key={a.key}
+                    type="button"
+                    onClick={() => onRollD20?.(`${dc.activeForm.name}: ${a.label}`, dc.eff[a.key])}
+                    title={`Rolar 1d20 ${formatMod(dc.eff[a.key])}`}
+                    className="bg-slate-950 hover:bg-cyan-950/60 border border-slate-800 hover:border-cyan-400 rounded-lg py-1.5 text-center transition"
+                  >
+                    <span className="text-[9px] font-bold text-slate-400 block">{a.label}</span>
+                    <span className="text-sm font-black text-cyan-200">{formatMod(dc.eff[a.key])}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* ATAQUES & TÉCNICAS */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-black uppercase text-orange-400 flex items-center gap-1">
+                  <Swords className="w-3 h-3" /> Ataques & Técnicas ({dc.activeForm.attacks?.length || 0})
+                </div>
+                {(dc.activeForm.attacks || []).length === 0 ? (
+                  <p className="text-[11px] text-slate-500 text-center py-2">Nenhum ataque cadastrado nesta fase.</p>
+                ) : (dc.activeForm.attacks || []).map((atk, idx) => (
+                  <div key={atk.id || idx} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">{atk.name}</div>
+                        <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
+                          <span className="font-mono text-cyan-300">{atk.dice} + {(atk.attr || 'forca').slice(0, 3).toUpperCase()}</span>
+                          <span>• {atk.element || dc.activeForm.element}</span>
+                          {Number(atk.pvin) > 0 && <span className="text-sky-300 font-bold">• {atk.pvin} PVin</span>}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onRollD20?.(`Acerto (${dc.activeForm.name}): ${atk.name}`, (Number(dc.eff[atk.attr]) || 0) + prof)}
+                          className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
+                        >
+                          Acerto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRollSheetDamage?.(linkedSheet, digiIdx, atk)}
+                          className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
+                          title="Escolher Vantagem / Desvantagem e rolar Dano"
+                        >
+                          Dano ±
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {(d.conditions || []).length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800">
+                  {d.conditions.map((c) => (
+                    <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {/* BARRAS DE PV & PVIN DO DOMADOR */}
+              <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-rose-400 flex items-center gap-1">
+                      <Heart className="w-3 h-3" /> PV Domador
+                    </span>
+                    <span className="font-black text-white">
+                      {tamerHpCur} / {tc.hpMax}
+                      {Number(t.hpTemp) > 0 && <span className="text-sky-300 ml-1">(+{t.hpTemp} PVT)</span>}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div
+                      className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all"
+                      style={{ width: `${Math.min(100, (tamerHpCur / Math.max(1, tc.hpMax)) * 100)}%` }}
+                    />
+                  </div>
+                  {canEditLinkedSheet && (
+                    <div className="flex gap-1 pt-0.5">
+                      {[-5, -1, 1, 5].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => handleMiniTamerHpDelta(val)}
+                          className={`flex-1 py-0.5 rounded text-[10px] font-bold border ${
+                            val < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
+                          }`}
+                        >
+                          {val > 0 ? `+${val}` : val}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1 pt-1.5 border-t border-slate-800/80">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-cyan-400 flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" /> PVin
+                    </span>
+                    <span className="font-black text-cyan-200">{pvinCur} / {tc.pvinMax}</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div
+                      className="h-full bg-gradient-to-r from-cyan-600 to-sky-400 transition-all"
+                      style={{ width: `${Math.min(100, (pvinCur / Math.max(1, tc.pvinMax)) * 100)}%` }}
+                    />
+                  </div>
+                  {canEditLinkedSheet && (
+                    <div className="flex gap-1 pt-0.5">
+                      {[-2, -1, 1, 2].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => handleMiniPvinDelta(val)}
+                          className={`flex-1 py-0.5 rounded text-[10px] font-bold border ${
+                            val < 0 ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-cyan-950/60 border-cyan-500/30 text-cyan-300'
+                          }`}
+                        >
+                          {val > 0 ? `+${val}` : val}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                  <span className="text-[9px] uppercase text-slate-400 block">CA</span>
+                  <span className="text-sm font-black text-cyan-300">{tc.def}</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                  <span className="text-[9px] uppercase text-slate-400 block">Desl.</span>
+                  <span className="text-sm font-black text-orange-300">{tc.speed}m</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                  <span className="text-[9px] uppercase text-slate-400 block">Prof.</span>
+                  <span className="text-sm font-black text-emerald-300">+{prof}</span>
+                </div>
+              </div>
+
+              {renderRollModePills()}
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { key: 'coragem', label: 'Coragem' },
+                  { key: 'intelecto', label: 'Intelecto' },
+                  { key: 'coracao', label: 'Coração' }
+                ].map((a) => (
+                  <button
+                    key={a.key}
+                    type="button"
+                    onClick={() => onRollD20?.(`${t.name || 'Domador'}: ${a.label}`, Number(t.attrs?.[a.key]) || 0)}
+                    className="bg-slate-950 hover:bg-cyan-950/60 border border-slate-800 hover:border-cyan-400 rounded-lg py-1.5 text-center transition"
+                  >
+                    <span className="text-[9px] font-bold text-slate-400 block">{a.label}</span>
+                    <span className="text-sm font-black text-cyan-200">{formatMod(Number(t.attrs?.[a.key]) || 0)}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* PERÍCIAS TREINADAS */}
+              {(t.trainedSkills || []).length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase text-cyan-400">Perícias Treinadas</div>
+                  <div className="flex flex-wrap gap-1">
+                    {TAMER_SKILLS.filter((sk) => (t.trainedSkills || []).includes(sk.id)).map((sk) => {
+                      const bonus = (Number(t.attrs?.[sk.attr]) || 0) + prof;
+                      return (
+                        <button
+                          key={sk.id}
+                          type="button"
+                          onClick={() => onRollD20?.(`${t.name || 'Domador'}: ${sk.name}`, bonus)}
+                          className="px-2 py-0.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-600 border border-cyan-500/40 text-[10px] font-bold text-cyan-200 hover:text-white transition"
+                        >
+                          {sk.name} +{bonus}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* PODERES DO DOMADOR */}
+              {(t.powers || []).length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase text-orange-400">Poderes</div>
+                  {(t.powers || []).map((pw, idx) => (
+                    <div key={(pw.id || pw.name) + idx} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">{pw.name}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {pw.variableCost ? 'Variável' : `${pw.cost} PVin`} • {pw.action}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onUseSheetPower?.(linkedSheet, pw)}
+                        className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold shrink-0"
+                      >
+                        Usar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(t.conditions || []).length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800">
+                  {t.conditions.map((c) => (
+                    <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // MODO B: FICHA REDUZIDA DE CRIATURA DO BESTIÁRIO (DETALHADA PARA O MESTRE)
+  // =========================================================================
+  if (bestiaryData) {
+    const hpCur = Math.max(0, Number(token.hp ?? token.hpMax ?? 1));
+    const hpMax = Math.max(1, Number(token.hpMax ?? 1));
+    const hpPct = Math.round((hpCur / hpMax) * 100);
+    const statusLabel = hpCur === 0 ? 'Derrotado' : hpPct <= 30 ? 'Crítico' : hpPct <= 65 ? 'Ferido' : 'Inteiro';
+
+    return (
+      <div className={`absolute top-3 ${cornerClass} z-30 w-[320px] sm:w-[360px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-6.25rem)] bg-[#070b14]/95 backdrop-blur-xl border border-rose-500/55 rounded-2xl shadow-2xl shadow-black/70 flex flex-col overflow-hidden`}>
+        <div className="shrink-0 px-3 py-2.5 bg-gradient-to-r from-slate-900 via-rose-950/45 to-slate-900 border-b border-rose-500/30 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div
+              className="w-9 h-9 rounded-full overflow-hidden bg-slate-900 flex items-center justify-center shrink-0"
+              style={{ border: `2px solid ${token.color || '#f43f5e'}` }}
+            >
+              <TokenAvatar name={token.name} photo={token.photo} isDigimon pixelated={Boolean(token.isPixelToken)} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-white truncate">{token.name}</div>
+              <div className="text-[10px] text-rose-300 truncate">
+                {isGM ? `${bestiaryData.stage} • ND ${bestiaryData.nd} • ${bestiaryData.type} • ${bestiaryData.element}` : `Ameaça • Estado: ${statusLabel}`}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleCorner}
+              className="px-1.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 text-[10px] font-bold"
+            >
+              {corner === 'left' ? '→' : '←'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg bg-slate-800/90 hover:bg-rose-600 text-slate-300 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {!isGM ? (
+          <div className="p-3.5 text-xs text-slate-300 space-y-2">
+            <p className="text-slate-400">
+              Ficha secreta controlada pelo <strong className="text-amber-300">Mestre</strong>.
+            </p>
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+              <span className="text-[11px] text-slate-400">Estado aparente:</span>
+              <span className={`text-xs font-black ${hpCur === 0 ? 'text-slate-400' : hpPct <= 30 ? 'text-rose-400' : hpPct <= 65 ? 'text-amber-300' : 'text-emerald-300'}`}>
+                {statusLabel}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+            {/* PV DO INIMIGO */}
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-rose-400 flex items-center gap-1"><Heart className="w-3 h-3" /> PV</span>
+                <span className="font-black text-white">
+                  {hpCur} / {hpMax}{Number(token.hpTemp) > 0 ? ` (+${token.hpTemp} PVT)` : ''}
+                </span>
+              </div>
+              <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                <div className="h-full bg-gradient-to-r from-rose-600 to-orange-400 transition-all" style={{ width: `${Math.min(100, hpPct)}%` }} />
+              </div>
+              <div className="flex gap-1 pt-0.5">
+                {[-10, -5, -1, 1, 5, 10].map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => onUpsertToken?.({ ...token, hp: Math.max(0, Math.min(hpMax, hpCur + val)) })}
+                    className={`flex-1 py-0.5 rounded text-[10px] font-bold border ${
+                      val < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
+                    }`}
+                  >
+                    {val > 0 ? `+${val}` : val}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5 text-center">
+              <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                <span className="text-[9px] uppercase text-slate-400 block">CA</span>
+                <span className="text-sm font-black text-cyan-300">{bestiaryData.armor}</span>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                <span className="text-[9px] uppercase text-slate-400 block">CD</span>
+                <span className="text-sm font-black text-purple-300">{bestiaryData.cd}</span>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                <span className="text-[9px] uppercase text-slate-400 block">Desl.</span>
+                <span className="text-sm font-black text-emerald-300">{bestiaryData.speed}</span>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+                <span className="text-[9px] uppercase text-slate-400 block">ND</span>
+                <span className="text-sm font-black text-amber-300">{bestiaryData.nd}</span>
+              </div>
+            </div>
+
+            {renderRollModePills()}
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {[
+                { key: 'forca', label: 'FOR' },
+                { key: 'espirito', label: 'ESP' },
+                { key: 'agilidade', label: 'AGI' },
+                { key: 'resistencia', label: 'RES' }
+              ].map((a) => {
+                const v = Number(bestiaryData.attrs?.[a.key]) || 0;
+                return (
+                  <button
+                    key={a.key}
+                    type="button"
+                    onClick={() => onRollD20?.(`${token.name}: ${a.label}`, v)}
+                    className="bg-slate-950 hover:bg-rose-950/60 border border-slate-800 hover:border-rose-400 rounded-lg py-1.5 text-center transition"
+                  >
+                    <span className="text-[9px] font-bold text-slate-400 block">{a.label}</span>
+                    <span className="text-sm font-black text-rose-200">{formatMod(v)}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(bestiaryData.attacks || []).length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-black uppercase text-orange-400 flex items-center gap-1">
+                  <Swords className="w-3 h-3" /> Ataques ({bestiaryData.attacks.length})
+                </div>
+                {bestiaryData.attacks.map((atk) => (
+                  <div key={atk.id} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">{atk.name}</div>
+                        <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
+                          <span className="font-mono text-cyan-300">{atk.rollFormula}</span>
+                          <span className="font-mono text-orange-300">{atk.damageFormula}</span>
+                          {atk.cooldown && <span className="text-purple-300">[{atk.cooldown}]</span>}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onRollBestiaryAction?.(token.name, atk, 'hit', bestiaryData)}
+                          className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
+                        >
+                          Acerto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRollBestiaryAction?.(token.name, atk, 'damage', bestiaryData)}
+                          className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
+                          title="Escolher Vantagem / Desvantagem e rolar Dano"
+                        >
+                          Dano ±
+                        </button>
+                      </div>
+                    </div>
+                    {atk.desc && <p className="text-[10px] text-slate-400 leading-relaxed">{atk.desc}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(bestiaryData.passives || []).length > 0 && (
+              <div className="space-y-1 pt-1 border-t border-slate-800">
+                <div className="text-[10px] font-bold uppercase text-amber-300">Passivas</div>
+                {bestiaryData.passives.map((p) => (
+                  <div key={p.id} className="text-[10px] text-slate-300 leading-relaxed">
+                    <strong className="text-amber-200">{p.name}:</strong> {p.desc}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // MODO C: TOKEN CUSTOMIZADO / NPC
+  // =========================================================================
+  const hpCur = Math.max(0, Number(token.hp ?? token.hpMax ?? 1));
+  const hpMax = Math.max(1, Number(token.hpMax ?? 1));
+  return (
+    <div className={`absolute top-3 ${cornerClass} z-30 w-[290px] max-w-[calc(100%-1.5rem)] bg-[#070b14]/95 backdrop-blur-xl border border-cyan-500/45 rounded-2xl shadow-2xl overflow-hidden`}>
+      <div className="px-3 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className="w-8 h-8 rounded-full overflow-hidden bg-slate-950 flex items-center justify-center shrink-0"
+            style={{ border: `2px solid ${token.color || '#22d3ee'}` }}
+          >
+            <TokenAvatar name={token.name} photo={token.photo} isDigimon={Boolean(token.isDigimon)} pixelated={Boolean(token.isPixelToken)} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-black text-white truncate">{token.name}</div>
+            <div className="text-[10px] text-slate-400">Token {token.size || 1}x{token.size || 1}</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button type="button" onClick={onToggleCorner} className="px-1.5 py-1 rounded bg-slate-800 text-slate-300 text-[10px] font-bold">
+            {corner === 'left' ? '→' : '←'}
+          </button>
+          <button type="button" onClick={onClose} className="p-1 rounded bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+      <div className="p-3 space-y-2.5">
+        <div className="space-y-1">
+          <div className="flex justify-between text-[11px]">
+            <span className="font-bold text-emerald-400">PV</span>
+            <span className="font-black text-white">{hpCur} / {hpMax}{Number(token.hpTemp) > 0 ? ` (+${token.hpTemp} PVT)` : ''}</span>
+          </div>
+          <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+            <div className="h-full bg-emerald-400" style={{ width: `${Math.min(100, (hpCur / hpMax) * 100)}%` }} />
+          </div>
+          {canControl && (
+            <div className="flex gap-1 pt-1">
+              {[-10, -5, -1, 1, 5, 10].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => onUpsertToken?.({ ...token, hp: Math.max(0, Math.min(hpMax, hpCur + val)) })}
+                  className={`flex-1 py-0.5 rounded text-[10px] font-bold border ${
+                    val < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
+                  }`}
+                >
+                  {val > 0 ? `+${val}` : val}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => onRollD20?.(`${token.name}: Teste (d20)`, 0)}
+          className="w-full py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+        >
+          <Dices className="w-3.5 h-3.5" /> Rolar 1d20
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function TacticalBoard({
   campaign, user, isGM, boardConfig, scenes = [], activeScene, allTokens = [], tokens,
   campaignSheets, personalSheets, digimonCatalog = [],
   bestiary = [], isSyncingBestiary = false, bestiaryLastSync = null,
   onSyncBestiary, onRollBestiaryAction,
+  rollMode = 'normal', setRollMode,
+  onBoardRollD20, onBoardRollSheetDamage, onBoardUseSheetPower, onBoardQuickUpdateSheet, onBoardOpenFullSheet,
   onUpdateConfig, onUpdateFog, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
   onUpsertToken, onDeleteToken, onExitBoard, onCopyCode,
   sheetDrawerOpen, onToggleSheetDrawer, chatOpen, onToggleChat, onOpenMobileRoller, showToast
@@ -8773,6 +10150,11 @@ function TacticalBoard({
   const [zoom, setZoom] = useState(1);
   const [selectedTokenId, setSelectedTokenId] = useState(null);
   const [showTokenStatblock, setShowTokenStatblock] = useState(false);
+  const [miniSheetTokenId, setMiniSheetTokenId] = useState(null);
+  const [miniSheetCorner, setMiniSheetCorner] = useState('left'); // 'left' | 'right'
+  const selectedTokenIdRef = useRef(null);
+  selectedTokenIdRef.current = selectedTokenId;
+  const lastTokenTapRef = useRef({ tokenId: null, time: 0 });
 
   // Popovers & Modais do Mestre / Jogador
   const [showMapPanel, setShowMapPanel] = useState(false);
@@ -8865,10 +10247,28 @@ function TacticalBoard({
   useEffect(() => {
     setSelectedTokenId(null);
     setShowTokenStatblock(false);
+    setMiniSheetTokenId(null);
     setRulerState(null);
     setAlignBox(null);
     setLocalFogCells(null);
   }, [activeScene?.id]);
+
+  // Helper central de seleção + detecção de 2º clique / duplo clique para abrir Ficha Reduzida no canto
+  const handleTokenTapSelection = useCallback((tkKey) => {
+    const now = Date.now();
+    const prevTap = lastTokenTapRef.current;
+    const isRapidDoubleTap = prevTap.tokenId === tkKey && (now - prevTap.time) < 480;
+    const isAlreadySelected = selectedTokenIdRef.current === tkKey;
+
+    if (isRapidDoubleTap || isAlreadySelected) {
+      setSelectedTokenId(tkKey);
+      setMiniSheetTokenId(tkKey);
+      lastTokenTapRef.current = { tokenId: null, time: 0 };
+    } else {
+      setSelectedTokenId(tkKey);
+      lastTokenTapRef.current = { tokenId: tkKey, time: now };
+    }
+  }, []);
 
   // ============================================================================
   // MATEMÁTICA DA GRADE ESTILO FOUNDRY VTT / ROLL20 (QUADRADOS SEMPRE 1:1!)
@@ -8925,6 +10325,62 @@ function TacticalBoard({
     () => tokens.find((t) => (t.tokenId || t.id) === selectedTokenId) || null,
     [tokens, selectedTokenId]
   );
+
+  const miniSheetToken = useMemo(
+    () => tokens.find((t) => (t.tokenId || t.id) === miniSheetTokenId) || null,
+    [tokens, miniSheetTokenId]
+  );
+
+  const resolveTokenBestiaryData = useCallback((tk) => {
+    if (!tk) return null;
+    if (!tk.bestiaryData && tk.linkedKind !== 'bestiary') return null;
+    const liveMatch = bestiary.find((c) => normalizeText(c.name) === normalizeText(tk.name));
+    if (liveMatch) {
+      return {
+        stage: liveMatch.stage,
+        element: liveMatch.element,
+        type: liveMatch.type,
+        nd: liveMatch.nd,
+        armor: liveMatch.armor,
+        speed: liveMatch.speed,
+        xp: liveMatch.xp,
+        cd: liveMatch.cd,
+        atkBonus: liveMatch.atkBonus,
+        skillBonus: liveMatch.skillBonus,
+        attrs: liveMatch.attrs,
+        attacks: liveMatch.attacks || [],
+        passives: liveMatch.passives || []
+      };
+    }
+    return tk.bestiaryData || null;
+  }, [bestiary]);
+
+  const resolveTokenLinkedSheet = useCallback((tk) => {
+    if (!tk || tk.linkedKind === 'bestiary' || tk.bestiaryData) return null;
+    if (tk.linkedSheetId) {
+      const fromCamp = campaignSheets.find((s) => s.id === tk.linkedSheetId);
+      if (fromCamp) return fromCamp;
+      const fromPers = personalSheets.find((s) => s.id === tk.linkedSheetId);
+      if (fromPers) return fromPers;
+    }
+    if (!tk.isEnemy && tk.ownerId) {
+      const ownerCampSheets = campaignSheets.filter((s) => s.ownerId === tk.ownerId);
+      if (ownerCampSheets.length === 1) return ownerCampSheets[0];
+      const byName = ownerCampSheets.find((s) =>
+        normalizeText(s.tamer?.name) === normalizeText(tk.name) ||
+        (s.digimons || []).some((d) => normalizeText(computeDigimonCalc(d, s.tamer).activeForm?.name) === normalizeText(tk.name))
+      );
+      if (byName) return byName;
+      if (tk.ownerId === user?.uid) {
+        const persMatch = personalSheets.find((s) =>
+          normalizeText(s.tamer?.name) === normalizeText(tk.name) ||
+          (s.digimons || []).some((d) => normalizeText(computeDigimonCalc(d, s.tamer).activeForm?.name) === normalizeText(tk.name))
+        );
+        if (persMatch) return persMatch;
+      }
+    }
+    return null;
+  }, [campaignSheets, personalSheets, user]);
 
   // Mantém os dados do Bestiário do token sempre sincronizados com a planilha ao vivo
   const selectedTokenBestiary = useMemo(() => {
@@ -9169,7 +10625,7 @@ function TacticalBoard({
             revealAroundToken(tk, ds.curX, ds.curY);
           }
         } else {
-          setSelectedTokenId(ds.tokenId);
+          handleTokenTapSelection(ds.tokenId);
         }
         return;
       }
@@ -9188,7 +10644,7 @@ function TacticalBoard({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [clientToGrid, cols, rows, tokens, zoom, tool, applyFogBrushAt, onUpsertToken, onUpdateFog, onUpdateConfig, revealAroundToken, showToast]);
+  }, [clientToGrid, cols, rows, tokens, zoom, tool, applyFogBrushAt, onUpsertToken, onUpdateFog, onUpdateConfig, revealAroundToken, handleTokenTapSelection, showToast]);
 
   const handleImportSheetToken = (sh, kind, digimonIdx = 0) => {
     if (!user) return;
@@ -9205,6 +10661,7 @@ function TacticalBoard({
       isEnemy: false,
       name: stats.name,
       photo: stats.photo,
+      isPixelToken: Boolean(stats.isPixelToken),
       color: stats.color,
       x: spot.x,
       y: spot.y,
@@ -9296,6 +10753,7 @@ function TacticalBoard({
       isEnemy: isGM,
       name: cleanName,
       photo: customToken.photo || '',
+      isPixelToken: Boolean(customToken.isPixelToken),
       color: customToken.color,
       x: spot.x,
       y: spot.y,
@@ -10490,7 +11948,7 @@ function TacticalBoard({
                     if (tool !== 'move') return;
                     e.stopPropagation();
                     if (!canDragToken(tk)) {
-                      setSelectedTokenId(tkKey);
+                      handleTokenTapSelection(tkKey);
                       if (!isGM && tk.ownerId === user?.uid && boardConfig.playersCanMove === false) {
                         showToast('O Mestre travou o movimento dos jogadores temporariamente.', 'info');
                       }
@@ -10557,7 +12015,7 @@ function TacticalBoard({
                       boxShadow: `0 0 12px ${(tk.color || '#22d3ee')}66`
                     }}
                   >
-                    <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={Boolean(tk.isDigimon)} />
+                    <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={Boolean(tk.isDigimon)} pixelated={Boolean(tk.isPixelToken)} />
                     {hpCur === 0 && (
                       <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
                         <Skull className="w-4 h-4 text-rose-400" />
@@ -10580,6 +12038,33 @@ function TacticalBoard({
           </div>
         </div>
 
+        {/* FICHA REDUZIDA FLUTUANTE NO CANTO (ABRE AO SELECIONAR O TOKEN 2x) */}
+        {miniSheetToken && (
+          <TokenMiniSheet
+            token={miniSheetToken}
+            linkedSheet={resolveTokenLinkedSheet(miniSheetToken)}
+            bestiaryData={resolveTokenBestiaryData(miniSheetToken)}
+            user={user}
+            isGM={isGM}
+            canControl={canControlToken(miniSheetToken)}
+            corner={miniSheetCorner}
+            onToggleCorner={() => setMiniSheetCorner((c) => (c === 'left' ? 'right' : 'left'))}
+            onClose={() => setMiniSheetTokenId(null)}
+            rollMode={rollMode}
+            setRollMode={setRollMode}
+            onRollD20={onBoardRollD20}
+            onRollSheetDamage={onBoardRollSheetDamage}
+            onUseSheetPower={onBoardUseSheetPower}
+            onQuickUpdateSheet={onBoardQuickUpdateSheet}
+            onOpenFullSheet={(sh) => {
+              setMiniSheetTokenId(null);
+              onBoardOpenFullSheet?.(sh);
+            }}
+            onRollBestiaryAction={onRollBestiaryAction}
+            onUpsertToken={onUpsertToken}
+          />
+        )}
+
         {/* BARRA FLUTUANTE DO TOKEN SELECIONADO (+ ATAQUES DO BESTIÁRIO COM ROLAGEM 1-CLIQUE!) */}
         {selectedToken && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-cyan-500/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-h-[65%] overflow-y-auto">
@@ -10589,7 +12074,7 @@ function TacticalBoard({
                   className="w-9 h-9 rounded-full overflow-hidden bg-slate-950 flex items-center justify-center shrink-0"
                   style={{ border: `2.5px solid ${selectedToken.color || '#22d3ee'}` }}
                 >
-                  <TokenAvatar name={selectedToken.name} photo={selectedToken.photo} isDigimon={Boolean(selectedToken.isDigimon)} />
+                  <TokenAvatar name={selectedToken.name} photo={selectedToken.photo} isDigimon={Boolean(selectedToken.isDigimon)} pixelated={Boolean(selectedToken.isPixelToken)} />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -10612,6 +12097,22 @@ function TacticalBoard({
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const key = selectedToken.tokenId || selectedToken.id;
+                    setMiniSheetTokenId((prev) => (prev === key ? null : key));
+                  }}
+                  title="Abrir ou fechar a Ficha Reduzida no canto (ou clique 2x no token)"
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
+                    miniSheetTokenId === (selectedToken.tokenId || selectedToken.id)
+                      ? 'bg-cyan-600 border-cyan-400 text-white shadow'
+                      : 'bg-cyan-950/60 hover:bg-cyan-900/70 border-cyan-500/40 text-cyan-200'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" /> Mini Ficha
+                </button>
+
                 {isGM && selectedTokenBestiary && (
                   <button
                     type="button"
@@ -10678,8 +12179,9 @@ function TacticalBoard({
                         const f = e.target.files?.[0];
                         if (!f) return;
                         try {
-                          const compressed = await compressImageFile(f, 180);
-                          onUpsertToken({ ...selectedToken, photo: compressed });
+                          const compressed = await compressTokenImageFile(f, 256);
+                          const isAlpha = /image\/(png|webp|gif)/i.test(f.type || '');
+                          onUpsertToken({ ...selectedToken, photo: compressed, isPixelToken: isAlpha });
                         } catch {
                           showToast('Erro ao carregar foto do token.', 'error');
                         }
@@ -10717,6 +12219,33 @@ function TacticalBoard({
                   )}
                 </div>
 
+                {setRollMode && (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-800/80">
+                    <span className="text-[10px] uppercase font-bold text-slate-400">Acerto (d20):</span>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {[
+                        { id: 'normal', label: 'Normal' },
+                        { id: 'adv', label: 'Vant. 2d20' },
+                        { id: 'dis', label: 'Desv. 2d20' },
+                        { id: 'abs', label: '3d20' }
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setRollMode(m.id)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
+                            rollMode === m.id
+                              ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                              : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {(selectedTokenBestiary.attacks || []).length > 0 && (
                   <div className="space-y-1.5">
                     {selectedTokenBestiary.attacks.map((atk) => (
@@ -10738,17 +12267,18 @@ function TacticalBoard({
                         <div className="flex items-center gap-1 shrink-0 pt-0.5">
                           <button
                             type="button"
-                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'hit')}
+                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'hit', selectedTokenBestiary)}
                             className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
                           >
                             Acerto
                           </button>
                           <button
                             type="button"
-                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage')}
+                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage', selectedTokenBestiary)}
                             className="px-2.5 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
+                            title="Abre seletor de Vantagem / Desvantagem antes de rolar o dano"
                           >
-                            Dano
+                            Dano ±
                           </button>
                         </div>
                       </div>
@@ -11132,16 +12662,22 @@ function TacticalBoard({
                           <button
                             type="button"
                             onClick={() => handleImportSheetToken(sh, 'tamer', 0)}
-                            className="flex-1 py-1.5 px-3 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/50 text-cyan-200 text-xs font-bold"
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/50 text-cyan-200 text-xs font-bold flex items-center justify-center gap-2"
                           >
-                            + Domador ({tamerPreview.name})
+                            <span className="w-6 h-6 rounded-full overflow-hidden border border-cyan-400 bg-slate-900 flex items-center justify-center shrink-0">
+                              <TokenAvatar name={tamerPreview.name} photo={tamerPreview.photo} pixelated={tamerPreview.isPixelToken} />
+                            </span>
+                            <span className="truncate">+ Domador ({tamerPreview.name})</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleImportSheetToken(sh, 'digimon', 0)}
-                            className="flex-1 py-1.5 px-3 rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-xs font-bold"
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-xs font-bold flex items-center justify-center gap-2"
                           >
-                            + Digimon ({digi0Preview.name})
+                            <span className="w-6 h-6 rounded-full overflow-hidden border border-orange-400 bg-slate-900 flex items-center justify-center shrink-0">
+                              <TokenAvatar name={digi0Preview.name} photo={digi0Preview.photo} isDigimon pixelated={digi0Preview.isPixelToken} />
+                            </span>
+                            <span className="truncate">+ Digimon ({digi0Preview.name})</span>
                           </button>
                         </div>
                       </div>
@@ -11281,8 +12817,9 @@ function TacticalBoard({
                         const f = e.target.files?.[0];
                         if (!f) return;
                         try {
-                          const dataUrl = await compressImageFile(f, 180);
-                          setCustomToken((prev) => ({ ...prev, photo: dataUrl }));
+                          const dataUrl = await compressTokenImageFile(f, 256);
+                          const isAlpha = /image\/(png|webp|gif)/i.test(f.type || '');
+                          setCustomToken((prev) => ({ ...prev, photo: dataUrl, isPixelToken: isAlpha }));
                         } catch {
                           showToast('Erro ao carregar imagem.', 'error');
                         }
