@@ -1649,9 +1649,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
       hp: 30,
       hpMax: 30,
       hpTemp: 0,
-      pvin: pvinCur,
-      pvinMax: tc.pvinMax,
-      showPvin: true,
+      pvin: 0,
+      pvinMax: 0,
+      showPvin: false,
       color: '#fb923c'
     };
   }
@@ -1665,9 +1665,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
     hp: Number(d.hpCurrent ?? dc.hpMax),
     hpMax: dc.hpMax,
     hpTemp: Number(d.hpTemp || 0),
-    pvin: pvinCur,
-    pvinMax: tc.pvinMax,
-    showPvin: true,
+    pvin: 0,
+    pvinMax: 0,
+    showPvin: false,
     color: '#fb923c'
   };
 };
@@ -2654,6 +2654,7 @@ export default function App() {
               tk.hpTemp !== stats.hpTemp ||
               tk.pvin !== stats.pvin ||
               tk.pvinMax !== stats.pvinMax ||
+              Boolean(tk.showPvin) !== Boolean(stats.showPvin) ||
               tk.name !== stats.name ||
               (stats.photo && tk.photo !== stats.photo) ||
               Boolean(tk.isPixelToken) !== Boolean(stats.isPixelToken)
@@ -2677,6 +2678,7 @@ export default function App() {
                   hpTemp: stats.hpTemp,
                   pvin: stats.pvin,
                   pvinMax: stats.pvinMax,
+                  showPvin: Boolean(stats.showPvin),
                   userId,
                   actorName: stats.name,
                   createdAt: tk.createdAt || evNow,
@@ -5845,7 +5847,7 @@ export default function App() {
                       <div
                         onClick={() => !isReadOnly && tamerTokenFileRef.current?.click()}
                         title="Clique para importar o token do Domador"
-                        className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-cyan-400 bg-slate-900 flex items-center justify-center shrink-0 cursor-pointer group shadow-lg shadow-cyan-500/15"
+                        className="relative w-20 h-20 rounded-xl overflow-hidden border border-cyan-500/40 bg-slate-900/70 flex items-end justify-center shrink-0 cursor-pointer group shadow-lg shadow-cyan-500/10"
                         style={{
                           backgroundImage: 'radial-gradient(rgba(34,211,238,0.16) 1px, transparent 1px)',
                           backgroundSize: '8px 8px'
@@ -5992,7 +5994,7 @@ export default function App() {
                       <div
                         onClick={() => !isReadOnly && digiTokenFileRef.current?.click()}
                         title="Clique para importar o token do Digimon"
-                        className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-orange-400 bg-slate-900 flex items-center justify-center shrink-0 cursor-pointer group shadow-lg shadow-orange-500/15"
+                        className="relative w-20 h-20 rounded-xl overflow-hidden border border-orange-500/40 bg-slate-900/70 flex items-end justify-center shrink-0 cursor-pointer group shadow-lg shadow-orange-500/10"
                         style={{
                           backgroundImage: 'radial-gradient(rgba(251,146,60,0.16) 1px, transparent 1px)',
                           backgroundSize: '8px 8px'
@@ -9278,7 +9280,10 @@ const getCellsInRadius = (centerX, centerY, radius, cols, rows) => {
   return out;
 };
 
-function TokenAvatar({ name, photo, isDigimon = false, pixelated = false }) {
+function TokenAvatar({
+  name, photo, isDigimon = false, pixelated = false,
+  standee = false, color = '#22d3ee', isSelected = false, isHiddenByFog = false
+}) {
   const [apiPhoto, setApiPhoto] = useState('');
 
   useEffect(() => {
@@ -9313,6 +9318,24 @@ function TokenAvatar({ name, photo, isDigimon = false, pixelated = false }) {
 
   const src = isValidImageUrl(photo) ? photo : apiPhoto;
   if (src) {
+    if (standee) {
+      const glowColor = color || '#22d3ee';
+      const filterStr = isSelected
+        ? `drop-shadow(0 0 6px ${glowColor}) drop-shadow(0 0 2px #ffffff) drop-shadow(0 3px 4px rgba(0,0,0,0.9))`
+        : 'drop-shadow(0 3px 4px rgba(0,0,0,0.85))';
+      return (
+        <img
+          src={src}
+          alt={name}
+          draggable={false}
+          className="w-full h-full object-contain object-bottom pointer-events-none select-none"
+          style={{
+            imageRendering: pixelated ? 'pixelated' : 'auto',
+            filter: filterStr
+          }}
+        />
+      );
+    }
     return (
       <img
         src={src}
@@ -9330,6 +9353,23 @@ function TokenAvatar({ name, photo, isDigimon = false, pixelated = false }) {
     .map((w) => w[0])
     .join('')
     .toUpperCase();
+  if (standee) {
+    return (
+      <div
+        className={`w-[78%] h-[78%] rounded-full bg-slate-900/95 flex items-center justify-center shadow-lg ${
+          isSelected ? 'ring-2 ring-white ring-offset-1 ring-offset-slate-950' : ''
+        }`}
+        style={{
+          border: `3px ${isHiddenByFog ? 'dashed' : 'solid'} ${color || '#22d3ee'}`,
+          boxShadow: `0 0 10px ${(color || '#22d3ee')}66`
+        }}
+      >
+        <span className="text-xs sm:text-sm font-black text-white select-none pointer-events-none">
+          {initials || '?'}
+        </span>
+      </div>
+    );
+  }
   return (
     <span className="text-xs sm:text-sm font-black text-white select-none pointer-events-none">
       {initials || '?'}
@@ -9349,10 +9389,13 @@ function TokenMiniSheet({
 }) {
   const initialView = token?.linkedKind === 'tamer' ? 'tamer' : 'digimon';
   const [view, setView] = useState(initialView);
+  const [skillFilter, setSkillFilter] = useState('all'); // 'all' | 'trained'
+  const [skillSearch, setSkillSearch] = useState('');
   const digiIdx = Number(token?.linkedDigimonIdx) || 0;
 
   useEffect(() => {
     setView(token?.linkedKind === 'tamer' ? 'tamer' : 'digimon');
+    setSkillSearch('');
   }, [token?.tokenId, token?.id, token?.linkedKind]);
 
   const cornerClass = corner === 'right' ? 'right-3' : 'left-3';
@@ -9590,36 +9633,6 @@ function TokenMiniSheet({
                   )}
                 </div>
 
-                <div className="space-y-1 pt-1.5 border-t border-slate-800/80">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-cyan-400 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" /> PVin
-                    </span>
-                    <span className="font-black text-cyan-200">{pvinCur} / {tc.pvinMax}</span>
-                  </div>
-                  <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                    <div
-                      className="h-full bg-gradient-to-r from-cyan-600 to-sky-400 transition-all"
-                      style={{ width: `${Math.min(100, (pvinCur / Math.max(1, tc.pvinMax)) * 100)}%` }}
-                    />
-                  </div>
-                  {canEditLinkedSheet && (
-                    <div className="flex gap-1 pt-0.5">
-                      {[-2, -1, 1, 2].map((val) => (
-                        <button
-                          key={val}
-                          type="button"
-                          onClick={() => handleMiniPvinDelta(val)}
-                          className={`flex-1 py-0.5 rounded text-[10px] font-bold border ${
-                            val < 0 ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-cyan-950/60 border-cyan-500/30 text-cyan-300'
-                          }`}
-                        >
-                          {val > 0 ? `+${val}` : val}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
 
               {/* 4 BOXES COMPACTOS */}
@@ -9668,8 +9681,13 @@ function TokenMiniSheet({
 
               {/* ATAQUES & TÉCNICAS */}
               <div className="space-y-1.5">
-                <div className="text-[10px] font-black uppercase text-orange-400 flex items-center gap-1">
-                  <Swords className="w-3 h-3" /> Ataques & Técnicas ({dc.activeForm.attacks?.length || 0})
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[10px] font-black uppercase text-orange-400 flex items-center gap-1">
+                    <Swords className="w-3 h-3" /> Ataques & Técnicas ({dc.activeForm.attacks?.length || 0})
+                  </div>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/30 text-cyan-300 font-bold">
+                    PVin Domador: {pvinCur}/{tc.pvinMax}
+                  </span>
                 </div>
                 {(dc.activeForm.attacks || []).length === 0 ? (
                   <p className="text-[11px] text-slate-500 text-center py-2">Nenhum ataque cadastrado nesta fase.</p>
@@ -9704,6 +9722,67 @@ function TokenMiniSheet({
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* PERÍCIAS DO DIGIMON (TODAS ROLÁVEIS!) */}
+              <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[10px] font-black uppercase text-orange-300">
+                    Perícias do Digimon ({DIGIMON_SKILLS.length})
+                  </span>
+                  <div className="inline-flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[9px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setSkillFilter('all')}
+                      className={`px-1.5 py-0.5 rounded ${skillFilter === 'all' ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Todas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSkillFilter('trained')}
+                      className={`px-1.5 py-0.5 rounded ${skillFilter === 'trained' ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Trein. ({(d.trainedSkills || []).length})
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={skillSearch}
+                  onChange={(e) => setSkillSearch(e.target.value)}
+                  placeholder="Filtrar perícia..."
+                  className="w-full bg-slate-950 border border-slate-800 focus:border-orange-400 rounded-lg px-2 py-1 text-[11px] outline-none"
+                />
+                <div className="grid grid-cols-2 gap-1">
+                  {DIGIMON_SKILLS.filter((sk) => {
+                    const trained = (d.trainedSkills || []).includes(sk.id);
+                    if (skillFilter === 'trained' && !trained) return false;
+                    if (skillSearch.trim() && !normalizeText(sk.name).includes(normalizeText(skillSearch))) return false;
+                    return true;
+                  }).map((sk) => {
+                    const trained = (d.trainedSkills || []).includes(sk.id);
+                    const bonus = (Number(dc.eff[sk.attr]) || 0) + (trained ? prof : 0);
+                    return (
+                      <button
+                        key={sk.id}
+                        type="button"
+                        onClick={() => onRollD20?.(`${dc.activeForm.name}: ${sk.name}`, bonus)}
+                        title={trained ? `Treinada (${sk.attr.slice(0, 3).toUpperCase()} + Prof)` : `Não treinada (${sk.attr.slice(0, 3).toUpperCase()})`}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-between gap-1 transition text-left ${
+                          trained
+                            ? 'bg-orange-950/60 hover:bg-orange-600 border-orange-500/50 text-orange-100 hover:text-white'
+                            : 'bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <span className="truncate">{trained ? `★ ${sk.name}` : sk.name}</span>
+                        <span className={`font-mono shrink-0 ${trained ? 'text-orange-300' : 'text-slate-400'}`}>
+                          {formatMod(bonus)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {(d.conditions || []).length > 0 && (
@@ -9821,27 +9900,66 @@ function TokenMiniSheet({
                 ))}
               </div>
 
-              {/* PERÍCIAS TREINADAS */}
-              {(t.trainedSkills || []).length > 0 && (
-                <div className="space-y-1">
-                  <div className="text-[10px] font-bold uppercase text-cyan-400">Perícias Treinadas</div>
-                  <div className="flex flex-wrap gap-1">
-                    {TAMER_SKILLS.filter((sk) => (t.trainedSkills || []).includes(sk.id)).map((sk) => {
-                      const bonus = (Number(t.attrs?.[sk.attr]) || 0) + prof;
-                      return (
-                        <button
-                          key={sk.id}
-                          type="button"
-                          onClick={() => onRollD20?.(`${t.name || 'Domador'}: ${sk.name}`, bonus)}
-                          className="px-2 py-0.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-600 border border-cyan-500/40 text-[10px] font-bold text-cyan-200 hover:text-white transition"
-                        >
-                          {sk.name} +{bonus}
-                        </button>
-                      );
-                    })}
+              {/* PERÍCIAS DO DOMADOR (TODAS AS 17 ROLÁVEIS!) */}
+              <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[10px] font-black uppercase text-cyan-400">
+                    Perícias ({TAMER_SKILLS.length})
+                  </span>
+                  <div className="inline-flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[9px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setSkillFilter('all')}
+                      className={`px-1.5 py-0.5 rounded ${skillFilter === 'all' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Todas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSkillFilter('trained')}
+                      className={`px-1.5 py-0.5 rounded ${skillFilter === 'trained' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      Trein. ({(t.trainedSkills || []).length})
+                    </button>
                   </div>
                 </div>
-              )}
+                <input
+                  type="text"
+                  value={skillSearch}
+                  onChange={(e) => setSkillSearch(e.target.value)}
+                  placeholder="Filtrar perícia (ex.: Atletismo, Percepção...)"
+                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] outline-none"
+                />
+                <div className="grid grid-cols-2 gap-1">
+                  {TAMER_SKILLS.filter((sk) => {
+                    const trained = (t.trainedSkills || []).includes(sk.id);
+                    if (skillFilter === 'trained' && !trained) return false;
+                    if (skillSearch.trim() && !normalizeText(sk.name).includes(normalizeText(skillSearch))) return false;
+                    return true;
+                  }).map((sk) => {
+                    const trained = (t.trainedSkills || []).includes(sk.id);
+                    const bonus = (Number(t.attrs?.[sk.attr]) || 0) + (trained ? prof : 0);
+                    return (
+                      <button
+                        key={sk.id}
+                        type="button"
+                        onClick={() => onRollD20?.(`${t.name || 'Domador'}: ${sk.name}`, bonus)}
+                        title={trained ? `Treinada (${sk.attr.slice(0, 3).toUpperCase()} + Prof)` : `Não treinada (${sk.attr.slice(0, 3).toUpperCase()})`}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-between gap-1 transition text-left ${
+                          trained
+                            ? 'bg-cyan-950/60 hover:bg-cyan-600 border-cyan-500/50 text-cyan-100 hover:text-white'
+                            : 'bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <span className="truncate">{trained ? `★ ${sk.name}` : sk.name}</span>
+                        <span className={`font-mono shrink-0 ${trained ? 'text-cyan-300' : 'text-slate-400'}`}>
+                          {formatMod(bonus)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               {/* PODERES DO DOMADOR */}
               {(t.powers || []).length > 0 && (
@@ -10671,7 +10789,7 @@ function TacticalBoard({
       hpTemp: stats.hpTemp,
       pvin: stats.pvin,
       pvinMax: stats.pvinMax,
-      showPvin: true,
+      showPvin: Boolean(stats.showPvin),
       isDigimon: kind === 'digimon'
     };
     onUpsertToken(newTk);
@@ -11925,14 +12043,16 @@ function TacticalBoard({
               const hpMax = Math.max(1, Number(tk.hpMax) || 1);
               const hpCur = Math.max(0, Number(tk.hp ?? hpMax));
               const hpPct = Math.max(0, Math.min(100, (hpCur / hpMax) * 100));
-              const hpBarColor = hpPct > 50 ? 'bg-emerald-400' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-500';
-              const hasPvin = Boolean(tk.showPvin && Number(tk.pvinMax) > 0);
+              const hpBarColor = hpPct > 50 ? 'bg-rose-500' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-600';
+              const isDigimonToken = Boolean(tk.isDigimon || tk.linkedKind === 'digimon');
+              const hasPvin = Boolean(!isDigimonToken && tk.showPvin && Number(tk.pvinMax) > 0);
               const pvinMax = Math.max(1, Number(tk.pvinMax) || 1);
               const pvinCur = Math.max(0, Number(tk.pvin ?? 0));
               const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
+              const useCircleStyle = tk.tokenShape === 'circle';
 
               const tokenPx = size * cellPx;
-              const avatarPx = Math.max(20, Math.round(tokenPx * 0.7));
+              const circlePx = Math.max(24, Math.round(tokenPx * 0.78));
 
               const leftPx = isDragging
                 ? dragState.px - tokenPx / 2
@@ -11978,13 +12098,74 @@ function TacticalBoard({
                     touchAction: draggable ? 'none' : 'auto',
                     zIndex: isDragging ? 40 : isSelected ? 28 : 24
                   }}
-                  className={`absolute p-1 flex flex-col items-center justify-center transition-shadow ${
+                  className={`group absolute overflow-visible flex flex-col items-center justify-end transition-transform ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                   } ${isDragging ? 'scale-105 opacity-95' : ''} ${isGM && fogEnabled && !revealed ? 'opacity-65' : ''}`}
                 >
-                  {/* BARRAS DE PV E PVIN */}
-                  <div className="w-[94%] -mt-2 mb-0.5 space-y-[2px] pointer-events-none z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                    <div className="relative h-2.5 w-full rounded-full bg-slate-950/95 border border-slate-700/90 overflow-hidden">
+                  {/* IMAGEM LIVRE DO TOKEN (SPRITE DIRETO NO MAPA SEM CÍRCULO, OU CÍRCULO OPCIONAL) */}
+                  {useCircleStyle ? (
+                    <div
+                      className={`relative rounded-full overflow-hidden flex items-center justify-center bg-slate-900 shadow-lg shrink-0 ${
+                        isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''
+                      } ${hpCur === 0 ? 'grayscale opacity-60' : ''}`}
+                      style={{
+                        width: `${circlePx}px`,
+                        height: `${circlePx}px`,
+                        border: `3px ${isGM && fogEnabled && !revealed ? 'dashed' : 'solid'} ${tk.color || '#22d3ee'}`,
+                        boxShadow: `0 0 12px ${(tk.color || '#22d3ee')}66`
+                      }}
+                    >
+                      <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={isDigimonToken} pixelated={Boolean(tk.isPixelToken)} />
+                      {hpCur === 0 && (
+                        <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                          <Skull className="w-4 h-4 text-rose-400" />
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      className={`relative w-full h-full flex items-end justify-center shrink-0 ${
+                        hpCur === 0 ? 'grayscale opacity-60' : ''
+                      }`}
+                    >
+                      {isSelected && (
+                        <div
+                          className="pointer-events-none absolute -bottom-0.5 inset-x-1 h-2.5 rounded-full blur-[2px] opacity-80"
+                          style={{ backgroundColor: tk.color || '#22d3ee' }}
+                        />
+                      )}
+                      <TokenAvatar
+                        name={tk.name}
+                        photo={tk.photo}
+                        isDigimon={isDigimonToken}
+                        pixelated={Boolean(tk.isPixelToken)}
+                        standee
+                        color={tk.color || '#22d3ee'}
+                        isSelected={isSelected}
+                        isHiddenByFog={Boolean(isGM && fogEnabled && !revealed)}
+                      />
+                      {hpCur === 0 && (
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                          <div className="p-1 rounded-full bg-black/70 border border-rose-500/60">
+                            <Skull className="w-4 h-4 text-rose-400" />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isGM && fogEnabled && !revealed && (
+                    <div title="Oculto dos jogadores pela névoa" className="pointer-events-none absolute top-0 right-0 p-0.5 rounded-full bg-indigo-950/90 border border-indigo-400 text-indigo-200 z-20">
+                      <EyeOff className="w-2.5 h-2.5" />
+                    </div>
+                  )}
+
+                  {/* BARRAS DE VIDA (E PVin SOMENTE NO DOMADOR) POSICIONADAS ABAIXO DO TOKEN */}
+                  <div
+                    className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-0.5 z-20 flex flex-col items-center gap-[2px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]"
+                    style={{ width: `${Math.max(tokenPx, 58)}px` }}
+                  >
+                    <div className="relative h-[11px] w-full rounded-full bg-slate-950/92 border border-black/85 overflow-hidden">
                       <div className={`h-full ${hpBarColor} transition-all duration-300`} style={{ width: `${hpPct}%` }} />
                       {Number(tk.hpTemp) > 0 && (
                         <div className="absolute inset-y-0 right-0 w-1.5 bg-sky-300" title={`PVT: ${tk.hpTemp}`} />
@@ -11993,44 +12174,24 @@ function TacticalBoard({
                         {hpCur}/{hpMax}{Number(tk.hpTemp) > 0 ? `+${tk.hpTemp}` : ''}
                       </span>
                     </div>
+
                     {hasPvin && (
-                      <div className="relative h-2 w-full rounded-full bg-slate-950/95 border border-cyan-500/60 overflow-hidden">
+                      <div className="relative h-[9px] w-full rounded-full bg-slate-950/92 border border-cyan-500/70 overflow-hidden">
                         <div className="h-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-all duration-300" style={{ width: `${pvinPct}%` }} />
                         <span className="absolute inset-0 flex items-center justify-center text-[7px] font-black text-white leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,1)]">
                           {pvinCur}/{pvinMax}
                         </span>
                       </div>
                     )}
-                  </div>
 
-                  {/* AVATAR CIRCULAR */}
-                  <div
-                    className={`relative rounded-full overflow-hidden flex items-center justify-center bg-slate-900 shadow-lg shrink-0 ${
-                      isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''
-                    } ${hpCur === 0 ? 'grayscale opacity-60' : ''}`}
-                    style={{
-                      width: `${avatarPx}px`,
-                      height: `${avatarPx}px`,
-                      border: `3px ${isGM && fogEnabled && !revealed ? 'dashed' : 'solid'} ${tk.color || '#22d3ee'}`,
-                      boxShadow: `0 0 12px ${(tk.color || '#22d3ee')}66`
-                    }}
-                  >
-                    <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={Boolean(tk.isDigimon)} pixelated={Boolean(tk.isPixelToken)} />
-                    {hpCur === 0 && (
-                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                        <Skull className="w-4 h-4 text-rose-400" />
-                      </div>
-                    )}
-                    {isGM && fogEnabled && !revealed && (
-                      <div title="Oculto dos jogadores pela névoa" className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-indigo-950/90 border border-indigo-400 text-indigo-200">
-                        <EyeOff className="w-2.5 h-2.5" />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* NOME DO TOKEN */}
-                  <div className="max-w-full px-1.5 py-[1px] -mb-1 rounded bg-slate-950/90 border border-slate-700/80 text-[9px] font-bold text-white truncate pointer-events-none shadow">
-                    {tk.name}
+                    {/* NOME DISCRETO (APARECE AO PASSAR O MOUSE OU SELECIONAR) */}
+                    <div
+                      className={`max-w-[130px] px-1.5 py-[1px] rounded bg-slate-950/90 border border-slate-700/80 text-[9px] font-bold text-white truncate shadow transition-opacity ${
+                        isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      }`}
+                    >
+                      {tk.name}
+                    </div>
                   </div>
                 </div>
               );
@@ -12143,6 +12304,18 @@ function TacticalBoard({
                         </button>
                       ))}
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onUpsertToken({
+                        ...selectedToken,
+                        tokenShape: selectedToken.tokenShape === 'circle' ? 'sprite' : 'circle'
+                      })}
+                      title="Alternar entre imagem livre (Sprite) ou moldura circular"
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold"
+                    >
+                      {selectedToken.tokenShape === 'circle' ? 'Círculo' : 'Sprite'}
+                    </button>
 
                     {isGM && fogEnabled && (
                       <button
@@ -12353,45 +12526,54 @@ function TacticalBoard({
                   </div>
                 </div>
 
-                {/* PVin + Cor */}
-                <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-1 text-xs">
-                    <label className="font-bold text-cyan-400 flex items-center gap-1 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedToken.showPvin)}
-                        onChange={(e) => onUpsertToken({
-                          ...selectedToken,
-                          showPvin: e.target.checked,
-                          pvinMax: e.target.checked && !(Number(selectedToken.pvinMax) > 0) ? 20 : selectedToken.pvinMax,
-                          pvin: e.target.checked && !(Number(selectedToken.pvinMax) > 0) ? 20 : selectedToken.pvin
-                        })}
-                        className="accent-cyan-400"
-                      />
-                      <Sparkles className="w-3 h-3" /> PVin
-                    </label>
-                    {selectedToken.showPvin && (
-                      <div className="flex items-center gap-1">
+                {/* PVin (apenas Domador/Humano) + Cor de Destaque */}
+                <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5 flex flex-col justify-between">
+                  {selectedToken.isDigimon || selectedToken.linkedKind === 'digimon' ? (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <span className="font-bold text-orange-300 flex items-center gap-1">
+                        <Flame className="w-3 h-3" /> Token de Digimon
+                      </span>
+                      <span className="text-[10px] text-slate-500">PVin fica no Domador</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-1 text-xs">
+                      <label className="font-bold text-cyan-400 flex items-center gap-1 cursor-pointer">
                         <input
-                          type="number"
-                          min={0}
-                          value={selectedToken.pvin ?? 0}
-                          onChange={(e) => onUpsertToken({ ...selectedToken, pvin: Math.max(0, Number(e.target.value) || 0) })}
-                          className="w-11 bg-slate-900 border border-cyan-500/40 rounded px-1 py-0.5 text-center font-black text-cyan-200 outline-none"
+                          type="checkbox"
+                          checked={Boolean(selectedToken.showPvin)}
+                          onChange={(e) => onUpsertToken({
+                            ...selectedToken,
+                            showPvin: e.target.checked,
+                            pvinMax: e.target.checked && !(Number(selectedToken.pvinMax) > 0) ? 20 : selectedToken.pvinMax,
+                            pvin: e.target.checked && !(Number(selectedToken.pvinMax) > 0) ? 20 : selectedToken.pvin
+                          })}
+                          className="accent-cyan-400"
                         />
-                        <span className="text-slate-500">/</span>
-                        <input
-                          type="number"
-                          min={1}
-                          value={selectedToken.pvinMax ?? 20}
-                          onChange={(e) => onUpsertToken({ ...selectedToken, pvinMax: Math.max(1, Number(e.target.value) || 1) })}
-                          className="w-11 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-bold text-slate-300 outline-none"
-                        />
-                      </div>
-                    )}
-                  </div>
+                        <Sparkles className="w-3 h-3" /> PVin
+                      </label>
+                      {selectedToken.showPvin && (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            value={selectedToken.pvin ?? 0}
+                            onChange={(e) => onUpsertToken({ ...selectedToken, pvin: Math.max(0, Number(e.target.value) || 0) })}
+                            className="w-11 bg-slate-900 border border-cyan-500/40 rounded px-1 py-0.5 text-center font-black text-cyan-200 outline-none"
+                          />
+                          <span className="text-slate-500">/</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={selectedToken.pvinMax ?? 20}
+                            onChange={(e) => onUpsertToken({ ...selectedToken, pvinMax: Math.max(1, Number(e.target.value) || 1) })}
+                            className="w-11 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-bold text-slate-300 outline-none"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    {selectedToken.showPvin ? (
+                    {!(selectedToken.isDigimon || selectedToken.linkedKind === 'digimon') && selectedToken.showPvin ? (
                       <div className="flex gap-1">
                         {[-5, -1, 1, 5].map((d) => (
                           <button
@@ -12410,7 +12592,9 @@ function TacticalBoard({
                         ))}
                       </div>
                     ) : (
-                      <span className="text-[10px] text-slate-500">Ative PVin</span>
+                      <span className="text-[10px] text-slate-500">
+                        {selectedToken.isDigimon || selectedToken.linkedKind === 'digimon' ? 'Cor do destaque:' : 'Ative PVin'}
+                      </span>
                     )}
                     <div className="flex items-center gap-1">
                       {TOKEN_COLOR_PRESETS.map((c) => (
