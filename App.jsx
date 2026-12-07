@@ -143,6 +143,24 @@ const DEFAULT_SHEET_URLS = [
 // ============================================================================
 // PLANILHA OFICIAL DO BESTIÁRIO (SINCRONIZAÇÃO AO VIVO POR ESTÁGIO)
 // ============================================================================
+const SISTEMA_LIVRO1 = 'livro1_base';
+const SISTEMA_FRONTIER = 'livro2_frontier';
+
+const getEntitySistema = (entity) =>
+  entity?.sistema === SISTEMA_FRONTIER ? SISTEMA_FRONTIER : SISTEMA_LIVRO1;
+
+const isFrontierEntity = (entity) => getEntitySistema(entity) === SISTEMA_FRONTIER;
+
+// Catálogo oficial de Digimons (abas do Livro 2: H-SPIRIT, B-SPIRIT e futuras A-SPIRIT / Z-SPIRIT / ANCESTRAL)
+const DIGIMON_CATALOG_SPREADSHEET_ID = '12XYda_TLQktOpAhXtUIbZos4IX8vxeUwnARPm9JMb8Y';
+const FRONTIER_DIGISPIRIT_TABS = [
+  { sheet: 'H-SPIRIT', stage: 'h_spirit', label: 'H-Spirit' },
+  { sheet: 'B-SPIRIT', stage: 'b_spirit', label: 'B-Spirit' },
+  { sheet: 'A-SPIRIT', stage: 'a_spirit', label: 'A-Spirit' },
+  { sheet: 'Z-SPIRIT', stage: 'z_spirit', label: 'Z-Spirit' },
+  { sheet: 'ANCESTRAL', stage: 'ancestral', label: 'Ancestral' }
+];
+
 const BESTIARY_SPREADSHEET_ID = '1w0BaEP7nBwzkkp-o0OMYQPmbL1na6w1Y3pkIfIDTk2Q';
 const BESTIARY_TABS = [
   { sheet: 'BEBE', label: 'Bebê', defaultSize: 1 },
@@ -954,6 +972,192 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
   return creatures;
 };
 
+// Parser das abas de Digiespíritos do Catálogo Oficial (H-SPIRIT, B-SPIRIT, A-SPIRIT, Z-SPIRIT, ANCESTRAL)
+const parseDigispiritCatalogSheetCSV = (csvText, stageId = 'h_spirit') => {
+  const rows = parseCSV(csvText);
+  if (rows.length === 0) return [];
+
+  const firstRowNorm = rows[0].map(normalizeText);
+  const headerJoin = firstRowNorm.join(' | ');
+  if (
+    headerJoin.includes('NOME') &&
+    headerJoin.includes('ELEMENTO') &&
+    headerJoin.includes('TIPO') &&
+    headerJoin.includes('ATAQUE')
+  ) {
+    return rows.slice(1).filter((r) => r[0]).map((r, i) => ({
+      id: `fsp-tab-${stageId}-${i}-${slugifyTokenName(r[0])}`,
+      name: r[0].trim(),
+      sistema: SISTEMA_FRONTIER,
+      stage: stageId,
+      slidePair: '',
+      photo: isValidImageUrl(r[1]) ? normalizeImageUrl(r[1]) : '',
+      element: r[2] || 'Neutro',
+      type: r[3] || 'Livre',
+      attacks: buildAttacksFromRow(r, 4, 3, r[2] || 'Neutro')
+    }));
+  }
+
+  // Layout de cards horizontais do Catálogo de Digimons (blocos de ~16 colunas por card)
+  const items = [];
+  const seenNames = new Set();
+
+  const elemAnchors = [];
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r] || [];
+    for (let c = 0; c < row.length; c++) {
+      const n = normalizeText(row[c]);
+      if (n === 'ELEMENTO:' || n === 'ELEMENTO') {
+        elemAnchors.push({ r, c });
+      }
+    }
+  }
+
+  const maxRowLen = rows.reduce((m, r) => Math.max(m, r.length), 0);
+
+  elemAnchors.forEach((anchor, aIdx) => {
+    const cStart = anchor.c;
+    const rightAnchors = elemAnchors
+      .filter((o) => Math.abs(o.r - anchor.r) <= 3 && o.c > cStart)
+      .sort((a, b) => a.c - b.c);
+    const cEnd = rightAnchors.length > 0 ? rightAnchors[0].c - 1 : Math.min(maxRowLen - 1, cStart + 15);
+
+    const aboveAnchors = elemAnchors
+      .filter((o) => Math.abs(o.c - cStart) <= 2 && o.r < anchor.r)
+      .sort((a, b) => b.r - a.r);
+    const rTopLimit = aboveAnchors.length > 0 ? aboveAnchors[0].r + 2 : 0;
+    const rStart = Math.max(rTopLimit, anchor.r - 16);
+    const rEnd = Math.min(rows.length - 1, anchor.r + 2);
+
+    let name = '';
+    let nameRow = rStart;
+    for (let r = rStart; r <= anchor.r - 1; r++) {
+      const row = rows[r] || [];
+      for (let c = cStart; c <= Math.min(cEnd, cStart + 8); c++) {
+        const val = String(row[c] || '').trim();
+        const nv = normalizeText(val);
+        if (!val || val.length > 48) continue;
+        if (nv.startsWith('ELEMENTO') || nv.startsWith('TIPO') || nv.includes('PVIN') || nv.startsWith('HTTP')) continue;
+        if (/^\d*d\d+/i.test(val) || nv.includes('/')) continue;
+        name = val;
+        nameRow = r;
+        break;
+      }
+      if (name) break;
+    }
+
+    if (!name || normalizeText(name) === 'NOME' || normalizeText(name).startsWith('MODELO')) return;
+    const normKey = `${stageId}:${normalizeText(name)}`;
+    if (seenNames.has(normKey)) return;
+
+    let element = 'Neutro';
+    let type = 'Livre';
+    let photo = '';
+
+    for (let r = Math.max(rStart, anchor.r - 1); r <= rEnd; r++) {
+      const row = rows[r] || [];
+      for (let c = cStart; c <= Math.min(row.length - 1, cEnd); c++) {
+        const val = String(row[c] || '').trim();
+        const nv = normalizeText(val);
+        if (!val) continue;
+        if (nv.startsWith('ELEMENTO')) {
+          const inline = val.includes(':') ? val.split(':').slice(1).join(':').trim() : '';
+          if (inline) {
+            element = inline;
+          } else {
+            for (let k = c + 1; k <= Math.min(row.length - 1, c + 6); k++) {
+              const v2 = String(row[k] || '').trim();
+              if (v2 && !normalizeText(v2).startsWith('TIPO')) { element = v2; break; }
+            }
+          }
+        } else if (nv.startsWith('TIPO')) {
+          const inline = val.includes(':') ? val.split(':').slice(1).join(':').trim() : '';
+          if (inline) {
+            type = inline;
+          } else {
+            for (let k = c + 1; k <= Math.min(row.length - 1, c + 6); k++) {
+              const v2 = String(row[k] || '').trim();
+              if (v2) { type = v2; break; }
+            }
+          }
+        } else if (!photo && isValidImageUrl(val)) {
+          photo = normalizeImageUrl(val);
+        }
+      }
+    }
+
+    const attacks = [];
+    const atkColStart = Math.min(cEnd, cStart + 8);
+    for (let r = nameRow; r <= rEnd; r++) {
+      const row = rows[r] || [];
+      let atkHeader = '';
+      let atkCol = -1;
+      for (let c = atkColStart; c <= Math.min(row.length - 1, cEnd); c++) {
+        const val = String(row[c] || '').trim();
+        if (val && val.includes('/') && /\d+d\d+/i.test(val)) {
+          atkHeader = val;
+          atkCol = c;
+          break;
+        }
+      }
+      if (!atkHeader) continue;
+      const slashIdx = atkHeader.indexOf('/');
+      const atkName = atkHeader.slice(0, slashIdx).trim();
+      const rawDamage = atkHeader.slice(slashIdx + 1).trim();
+
+      let pvin = 0;
+      let action = 'Padrão';
+      const metaRow = rows[r + 1] || [];
+      for (let c = atkCol; c <= Math.min(metaRow.length - 1, cEnd); c++) {
+        const mv = String(metaRow[c] || '').trim();
+        const nm = normalizeText(mv);
+        if (!mv) continue;
+        if (nm.includes('PVIN')) pvin = parseNum(mv, 0);
+        else if (['PADRAO', 'BONUS', 'REACAO', 'LIVRE', 'MOVIMENTO'].some((a) => nm.includes(a))) action = mv;
+      }
+
+      let desc = '';
+      const descRow = rows[r + 2] || [];
+      for (let c = atkCol; c <= Math.min(descRow.length - 1, cEnd); c++) {
+        const dv = String(descRow[c] || '').trim();
+        if (dv && dv.length > 15 && !dv.includes('/')) {
+          desc = dv;
+          break;
+        }
+      }
+
+      attacks.push({
+        id: `fsp-live-${stageId}-${aIdx}-${attacks.length}`,
+        name: atkName || `Ataque ${attacks.length + 1}`,
+        dice: extractDiceFromFormula(rawDamage),
+        rawDamage,
+        attr: inferAttrFromFormula(rawDamage),
+        pvin,
+        element: matchCanonicalElement(element) || element || 'Neutro',
+        action,
+        desc
+      });
+    }
+
+    seenNames.add(normKey);
+    const elems = splitDualElements(element);
+    items.push({
+      id: `fsp-live-${stageId}-${aIdx}-${slugifyTokenName(name)}`,
+      name,
+      sistema: SISTEMA_FRONTIER,
+      stage: stageId,
+      slidePair: '',
+      photo,
+      element: elems.element,
+      element2: elems.element2,
+      type: DIGIMON_TYPES.find((t) => normalizeText(t) === normalizeText(type)) || type || 'Livre',
+      attacks
+    });
+  });
+
+  return items;
+};
+
 // Parser da aba opcional "TOKENS" na planilha do Bestiário (Coluna A: Nome | Coluna B: Link Drive/PNG)
 const parseBestiaryTokensTabCSV = (csvText) => {
   const rows = parseCSV(csvText);
@@ -1027,8 +1231,15 @@ const getProficiency = (level) => {
 const getMaxPowers = (level) => 1 + Math.floor((Number(level) || 1) / 2);
 const getExtraAttrPoints = (level) => [4, 8, 12, 16, 19].filter((m) => (Number(level) || 1) >= m).length;
 
-const getUnlockedMilestone = (level) => {
+const getUnlockedMilestone = (level, sistema = SISTEMA_LIVRO1) => {
   const lvl = Number(level) || 1;
+  if (sistema === SISTEMA_FRONTIER) {
+    if (lvl >= 20) return 'Evolução Ancestral';
+    if (lvl >= 15) return 'Z-Spirit (Hiper)';
+    if (lvl >= 10) return 'A-Spirit (Fusão)';
+    if (lvl >= 5) return 'B-Spirit + Slide';
+    return 'H-Spirit (Humano)';
+  }
   if (lvl >= 20) return 'Modo Explosivo / Fusão';
   if (lvl >= 15) return 'Mega';
   if (lvl >= 10) return 'Perfeito (Ultimate)';
@@ -1088,8 +1299,40 @@ const FALLBACK_CONDITIONS = [
   { id: 'vulneravel', name: 'Vulnerável', desc: 'Sofre +1 dado de dano adicional em todos os ataques recebidos.' },
   { id: 'atordoado', name: 'Atordoado', desc: 'Incapacitado; falha automática em Reflexos e Força.' },
   { id: 'adormecido', name: 'Adormecido', desc: 'Incapacitado e Caído; ataques corpo a corpo são Críticos automáticos.' },
-  { id: 'paralisado', name: 'Congelado/Paralisado', desc: 'Incapacitado, não se move nem fala; ataques adjacentes são Críticos.' }
+  { id: 'paralisado', name: 'Congelado/Paralisado', desc: 'Incapacitado, não se move nem fala; ataques adjacentes são Críticos.' },
+  { id: 'exausto', name: 'Exausto', desc: 'Corpo/Espírito sobrecarregado: impede Evolução Espiritual e Slide Evolution até estabilizar (Descanso Curto, Cura Digital, Pílula do Despertar ou Medicina CD 15).' }
 ];
+
+const ensureOfficialConditions = (list) => {
+  const arr = Array.isArray(list) ? [...list] : [];
+  const hasExausto = arr.some((c) => normalizeText(c?.name).includes('EXAUSTO'));
+  if (!hasExausto) {
+    arr.push(FALLBACK_CONDITIONS[FALLBACK_CONDITIONS.length - 1]);
+  }
+  return arr;
+};
+
+// ============================================================================
+// BANCOS DE DADOS OFICIAIS DO LIVRO 2: EXPANSÃO FRONTIER (GUERREIROS ESCOLHIDOS)
+// ============================================================================
+const FRONTIER_STAGES = [
+  { id: 'forma_humana', short: 'Forma Humana', full: 'Forma Humana', reqLevel: 1, stepCost: 0, directCost: 0, attrMod: null, hpBonus: 0, healOnEvo: 0, speed: 9 },
+  { id: 'h_spirit', short: 'H-Spirit', full: 'Espírito Humano (H-Spirit)', reqLevel: 1, stepCost: 1, directCost: 1, attrMod: 0, hpBonus: 0, healOnEvo: 0, speed: 9 },
+  { id: 'b_spirit', short: 'B-Spirit', full: 'Espírito Fera (B-Spirit)', reqLevel: 5, stepCost: 2, directCost: 3, attrMod: 2, hpBonus: 20, healOnEvo: 20, speed: 9 },
+  { id: 'a_spirit', short: 'A-Spirit', full: 'Evolução Dupla (A-Spirit)', reqLevel: 10, stepCost: 4, directCost: 7, attrMod: 4, hpBonus: 40, healOnEvo: 40, speed: 9 },
+  { id: 'z_spirit', short: 'Z-Spirit', full: 'Hiper Evolução (Z-Spirit)', reqLevel: 15, stepCost: 6, directCost: 13, attrMod: 6, hpBonus: 60, healOnEvo: 60, speed: 9 },
+  { id: 'ancestral', short: 'Ancestral', full: 'Evolução Ancestral', reqLevel: 20, stepCost: 8, directCost: 8, attrMod: 8, hpBonus: 80, healOnEvo: 80, speed: 12, sharedGroupCost: true }
+];
+
+const FRONTIER_ARCHETYPES = [{"id": "farq_0_o_gnio_da_rede", "name": "O Gênio da Rede", "desc": "Você recebe proficiência em Computação/Hackear. Além disso, tem Vantagem em qualquer teste para acessar portas digitais, procurar informações em terminais ou interceptar sinais de comunicação. → Aumento de Atributo: +1 em INTELECTO.", "alteredFromL1": false}, {"id": "farq_1_o_atleta", "name": "O Atleta", "desc": "Você ganha proficiência em Atletismo. Seu deslocamento base no tabuleiro aumenta em +3 metros e você tem Vantagem em testes de resistência contra exaustão física, aplicando-se tanto na Forma Humana quanto na Forma Espiritual. → Aumento de Atributo: +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_2_o_rebelde", "name": "O Rebelde", "desc": "Você recebe proficiência em Furtividade. Sua vivência nas ruas te deu uma lábia natural, garantindo grande facilidade em abordar pessoas estranhas para extrair rumores, segredos ou informações úteis através de conversas informais, sem levantar suspeitas. → Aumento de Atributo: +1 em CORAGEM ou +1 em CORAÇÃO.", "alteredFromL1": false}, {"id": "farq_3_o_invisvel", "name": "O Invisível", "desc": "Você recebe proficiência em Furtividade. Sua habilidade de passar despercebido é quase sobrenatural: você rola com Vantagem qualquer teste para se esconder ou despistar perseguidores. Além disso, pode tentar se esconder mesmo sem cobertura total, usando distrações do ambiente ou multidões. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO.", "alteredFromL1": false}, {"id": "farq_4_o_lder_nato", "name": "O Líder Nato", "desc": "Você recebe proficiência em Diplomacia. Uma vez por combate, como uma Ação Livre, você pode discursar ou gritar para o grupo e transferir 1 Ponto de Vínculo (PVin) seu diretamente para o D-Tector de outro Guerreiro aliado. → Aumento de Atributo: +1 em CORAÇÃO ou +1 em CORAGEM.", "alteredFromL1": false}, {"id": "farq_5_o_herdeiro_corporati", "name": "O Herdeiro Corporativo", "desc": "Você ganha proficiência em Diplomacia ou Enganação. Começa a campanha com o dobro do dinheiro inicial (2.000 Bits) e possui Credibilidade Mercantil, recebendo Vantagem ao negociar com guildas, mercados digitais e estações de Trailmon, além de acesso e hospedagem facilitados. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO.", "alteredFromL1": true}, {"id": "farq_6_o_escolhido_precoce", "name": "O Escolhido Precoce", "desc": "Você recebe proficiência em Instinto Ancestral. Uma vez por combate, como uma Ação Livre, um flash de memória do seu Digiespírito orienta seu próprio corpo, concedendo Vantagem no seu próximo teste de ataque ou Teste de Resistência naquele turno. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO.", "alteredFromL1": true}, {"id": "farq_7_o_prodgio_arruinado", "name": "O Prodígio Arruinado", "desc": "Você recebe proficiência em Vontade. Uma vez por combate, quando um aliado sofre Quebra do Espírito/cai a 0 PV ou quando você sofre um Acerto Crítico, sua carga emocional se transforma em foco: como Ação Livre, você recupera 2 PVin instantaneamente e rola com Vantagem seu próximo teste de ataque. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_8_o_veterano_assombrad", "name": "O Veterano Assombrado", "desc": "Você recebe proficiência em Sobrevivência. Uma vez por cena, quando seu PV Espiritual (ou Humano) cair abaixo da metade, você pode usar uma Ação Livre para receber +3 na Armadura e imunidade à condição Amedrontado até o final do combate. → Aumento de Atributo: +1 em CORAÇÃO ou +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_9_o_pesquisador_proibi", "name": "O Pesquisador Proibido", "desc": "Você recebe proficiência em Conhecimento. Como uma Ação de Movimento e gastando 1 PVin, você pode ler a aura de dados de um inimigo para descobrir instantaneamente seu Elemento, seu Tipo (Vacina, Data, Vírus) e sua principal vulnerabilidade. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO.", "alteredFromL1": false}, {"id": "farq_10_o_combatente_endivid", "name": "O Combatente Endividado", "desc": "Você recebe proficiência em Atletismo. Uma vez por cena, se você falhar em um teste decisivo que possa custar a missão ou a sua vida, pode invocar sua determinação para rolar o dado novamente, aceitando o novo resultado. Se escolher +1 em Força, soma esse ponto no Corpo Digital. → Aumento de Atributo: +1 em CORAGEM ou +1 em FORÇA (Corpo Digital).", "alteredFromL1": true}, {"id": "farq_11_o_brigo", "name": "O Brigão", "desc": "Você recebe proficiência em Atletismo. Na Forma Humana, seus ataques desarmados atingem Digimons e causam 1d6 + CORAGEM de dano físico. Na Forma Espiritual, 1x por combate ao acertar um ataque corpo a corpo, você pode gastar 2 PVin para ativar Golpe Espiritual: causa +2d6 de dano extra e o próximo ataque corpo a corpo contra esse alvo (seu ou de um aliado, até o início do seu próximo turno) recebe Vantagem. → Aumento de Atributo: +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_12_o_domador_de_cartas", "name": "O Domador de Cartas", "desc": "Você recebe proficiência em Computação/Hackear. Uma vez por combate, ao ativar um Plug-in (Chip de Código) no D-Tector, escolha: aumentar sua duração em 1 rodada ou aumentar em +1 qualquer bônus numérico concedido pelo Plug-in. → Aumento de Atributo: +1 em INTELECTO.", "alteredFromL1": false}, {"id": "farq_13_o_pacificador", "name": "O Pacificador", "desc": "Você recebe proficiência em Diplomacia. Sempre que iniciar uma interação com um NPC ou Digimon inteligente, realiza o primeiro teste social com Vantagem. Além disso, 1x por cena, ao evitar um combate através do diálogo, todos os Guerreiros aliados recuperam 1 PVin. → Aumento de Atributo: +1 em CORAÇÃO.", "alteredFromL1": false}, {"id": "farq_14_o_impulsivo", "name": "O Impulsivo", "desc": "Você recebe proficiência em Vontade. Uma vez por cena, quando seu PV Espiritual estiver abaixo da metade, você recebe +1 em todos os testes de Ataque e Testes de Resistência até o final do combate. → Aumento de Atributo: +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_15_o_estrategista", "name": "O Estrategista", "desc": "Você recebe proficiência em Investigação ou Percepção (à sua escolha). Uma vez por combate, como uma Ação Livre, escolha um inimigo visível: até o início do seu próximo turno, o primeiro ataque realizado contra esse alvo (por você ou por um aliado à sua escolha) recebe Vantagem. → Aumento de Atributo: +1 em INTELECTO.", "alteredFromL1": true}, {"id": "farq_16_o_mecnico", "name": "O Mecânico", "desc": "Você recebe proficiência em Mecânica/Ofício. Durante um Descanso Curto, você pode reparar um equipamento danificado ou restaurar um Plug-in inutilizado. Além disso, recebe Vantagem em qualquer teste envolvendo equipamentos eletrônicos. → Aumento de Atributo: +1 em INTELECTO.", "alteredFromL1": false}, {"id": "farq_17_o_cuidador", "name": "O Cuidador", "desc": "Você recebe proficiência em Medicina. Sempre que utilizar Medicina ou um Item Consumível para recuperar PV (em um aliado ou em si mesmo, humano ou transformado), o alvo recupera PV adicionais iguais ao seu atributo Coração. → Aumento de Atributo: +1 em CORAÇÃO.", "alteredFromL1": true}];
+
+const FRONTIER_POWERS = [{"id": "fpow_0_ataque_sincronizado", "name": "Ataque Sincronizado", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Quando você acerta um ataque na Forma Espiritual, canaliza sua determinação no impacto e adiciona o seu atributo Coragem ou Coração ao dano final daquele ataque."}, {"id": "fpow_1_foco_de_batalha", "name": "Foco de Batalha", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação de Movimento", "category": "rebalanceado_1_corpo", "desc": "Você trava a mira em um único alvo. Até o fim da cena (ou até o alvo ser derrotado), você recebe +2 em todas as rolagens de Acerto (Ataque) contra aquele inimigo específico."}, {"id": "fpow_2_postura_defensiva", "name": "Postura Defensiva", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando você for ser atacado, antecipa o perigo e recebe +5 na Defesa (Esquiva) contra aquele ataque específico. Deve ser usado antes do Mestre declarar se o ataque acertou ou errou."}, {"id": "fpow_3_cura_digital", "name": "Cura Digital", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você canaliza a energia do D-Tector para restaurar dados vitais. Você mesmo ou um aliado adjacente recupera 2d8 + seu atributo Coração em Pontos de Vida (PV) Espirituais."}, {"id": "fpow_4_despertar", "name": "Despertar!", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando você falha em um teste de Vontade ou recebe uma condição negativa mental (como Atordoado, Assustado, Confuso), canaliza sua força interior para rolar o teste novamente com Vantagem ou encerrar a condição mental."}, {"id": "fpow_5_escudo_do_guerreiro", "name": "Escudo do Guerreiro", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Se você estiver adjacente a outro Guerreiro aliado quando ele for sofrer um ataque que causaria Quebra do Espírito ou 0 PV, você salta na frente e absorve 100% do dano no lugar dele (sem direito a defesa)."}, {"id": "fpow_6_anlise_de_fraqueza", "name": "Análise de Fraqueza", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação de Movimento", "category": "mantido_autoaplicacao", "desc": "Você usa o D-Tector para vasculhar os dados do inimigo com um teste de Conhecimento (CD do Mestre). Se passar, descobre uma imunidade, resistência ou vulnerabilidade do alvo, e seu próximo ataque contra ele rola o dado de dano com Vantagem (rola dois dados de dano e pega o maior)."}, {"id": "fpow_7_manobra_evasiva", "name": "Manobra Evasiva", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você mapeia a rota de fuga perfeita. Neste turno, você ganha deslocamento extra e pode se mover pelo campo de batalha sem provocar ataques de oportunidade dos inimigos."}, {"id": "fpow_8_sobrecarga_de_dados_", "name": "Sobrecarga de Dados (Overclock)", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você força o limite do seu D-Tector. O seu próximo Ataque Especial neste turno tem seu dano maximizado (assume o valor máximo possível dos dados), mas no próximo turno você não poderá realizar ações de ataque por fadiga."}, {"id": "fpow_9_surto_de_vnculo", "name": "Surto de Vínculo", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Ação Livre", "category": "mantido_autoaplicacao", "desc": "Como uma Ação Livre, você infunde seu Digiespírito com pura determinação e ganha uma Ação Padrão extra neste turno."}, {"id": "fpow_10_sincronia_defensiva", "name": "Sincronia Defensiva", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Sempre que você estiver adjacente a outro Guerreiro Escolhido no grid, ambos recebem +2 na Armadura."}, {"id": "fpow_11_vigor_compartilhado", "name": "Vigor Compartilhado", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Como uma Ação Padrão, você pode sacrificar seus próprios Pontos de Vida atuais para curar um aliado adjacente na mesma proporção."}, {"id": "fpow_12_reconfigurar_cdigo", "name": "Reconfigurar Código", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Utilizando o D-Tector, você reorganiza a estrutura digital sua ou de um aliado adjacente, removendo imediatamente uma das seguintes condições: Queimado, Envenenado, Corrompido, Bugado ou Confuso."}, {"id": "fpow_13_transferncia_de_ener", "name": "Transferência de Energia", "cost": 0, "rawCost": "Variável", "variableCost": true, "action": "Livre (1x/rodada)", "category": "rebalanceado_1_corpo", "desc": "Você converte sua própria vitalidade em energia para o D-Tector. Sofra até 5 PV da sua barra ativa atual para recuperar 1 PVin a cada 2 PV perdidos (1x por rodada; esse dano não pode ser curado pela ativação de uma evolução)."}, {"id": "fpow_14_interceptar", "name": "Interceptar", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando um inimigo entrar voluntariamente no seu alcance corpo a corpo, você realiza imediatamente um Ataque Básico contra ele. Se acertar, o inimigo encerra seu movimento naquele espaço."}, {"id": "fpow_15_ltima_ordem", "name": "Última Ordem", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você sofrer Quebra do Espírito (0 PV Espiritual), antes de reverter para a Forma Humana, realiza imediatamente um Ataque Básico."}, {"id": "fpow_16_ltimo_batimento_do_v", "name": "Último Batimento do Vínculo", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você sofreria Quebra do Espírito (0 PV Espiritual), força o código a se manter com 1 PV Espiritual, mas recebe a condição Vulnerável e não pode evoluir ou usar Slide Evolution até o final do próximo turno."}, {"id": "fpow_17_evoluo_interceptora", "name": "Evolução Interceptora", "cost": 0, "rawCost": "1 PVin + custo da forma", "variableCost": true, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você for escolhido como alvo de um ataque (antes da rolagem), pode ativar Evolução Espiritual (mesmo partindo da Forma Humana) ou subir de estágio imediatamente. O ataque inimigo é resolvido contra a nova forma."}, {"id": "fpow_18_elo_sensorial", "name": "Elo Sensorial", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você sincroniza seu D-Tector com o de outro Guerreiro aliado (até 1 km), passando a enxergar e ouvir pelos sentidos dele por até 10 minutos (enquanto usa, fica alheio ao próprio entorno)."}, {"id": "fpow_19_varredura_de_rastro_", "name": "Varredura de Rastro Digital", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Você usa o D-Tector como scanner tático realizando um teste de Investigação ou Computação (CD do Mestre). Em caso de sucesso, identifica eventos digitais ocorridos ali nas últimas 24h (fendas, evoluções, Plug-ins ou combates) e a direção do rastro principal."}, {"id": "fpow_20_pulso_de_estabilizao", "name": "Pulso de Estabilização", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Você projeta uma frequência do D-Tector com um teste de Vontade (somando Coração) contra a CD do perigo ambiental. Se passar, cria uma zona segura de 3x3 metros que suprime danos ou penalidades ambientais até o início do seu próximo turno."}, {"id": "fpow_21_pulso_de_combate", "name": "Pulso de Combate", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Na Forma Humana, seus ataques desarmados atingem Digimons causando 1d4 + Coragem (ou +1 dado se for O Brigão) com o elemento do seu Espírito. Na Forma Espiritual, seus ataques básicos corpo a corpo causam +1 de dano e podem adotar o elemento do seu Espírito."}, {"id": "fpow_22_eco_marcial", "name": "Eco Marcial", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Livre", "category": "rebalanceado_1_corpo", "desc": "Você canaliza sua técnica de luta humana dentro da Forma Espiritual, realizando um golpe extra rápido neste turno que causa 1d6 + Coragem de dano (do elemento do seu Espírito)."}, {"id": "fpow_23_mpeto_acelerado", "name": "Ímpeto Acelerado", "cost": 4, "rawCost": "4 PVin", "variableCost": false, "action": "Ação Livre", "category": "rebalanceado_1_corpo", "desc": "No seu turno, ao usar sua Ação Padrão para atacar, você sobrecarrega sua velocidade para desferir dois Ataques Básicos consecutivos."}, {"id": "fpow_24_sincronia_letal", "name": "Sincronia Letal", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Sua sintonia com o Digiespírito atinge nível cirúrgico. Sua margem de ameaça aumenta, causando Acertos Críticos ao rolar 19 ou 20 no d20."}, {"id": "fpow_25_postura_temerria", "name": "Postura Temerária", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você abandona a guarda para causar estrago máximo: recebe Vantagem na rolagem de Ataque e soma +1d4 no Dano, mas inimigos também ganham Vantagem para atacar você até o início do seu próximo turno."}, {"id": "fpow_26_aura_de_pavor", "name": "Aura de Pavor", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você libera uma aura aterradora: todos os inimigos em uma área circular de 6 metros ao seu redor fazem Teste de Resistência de Vontade (CD 8 + ESPÍRITO + PROF) ou ficam Amedrontados até o final do próximo turno deles."}, {"id": "fpow_27_re_data_marcial", "name": "Re-Data Marcial", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Pré-requisito: O Brigão e Pulso de Combate. Sempre que causar dano com Ataque Desarmado humano ou Ataque Básico corpo a corpo (0 PVin) na Forma Espiritual, recupera metade do dano em PVin (máximo de 2 PVin por turno, respeitando o teto de metade do seu PVin Máximo por cena)."}, {"id": "fpow_28_imploso_condicional", "name": "Implosão Condicional", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Quando você realizar um ataque capaz de aplicar uma condição ou efeito negativo, força o inimigo alvo a rolar o Teste de Resistência duas vezes e ficar com o pior resultado."}, {"id": "fpow_29_re_data_estratgica", "name": "Re-Data Estratégica", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Pré-requisito: Análise de Fraqueza. Após usar Análise de Fraqueza em um alvo, sempre que você causar dano nesse alvo com um Ataque Básico, recupera PVin igual à metade do dano causado (teto de metade do seu PVin Máximo por cena)."}, {"id": "fpow_30_fortalecimento_comba", "name": "Fortalecimento Combativo", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Seu domínio sobre o Digiespírito cresce continuamente: qualquer dano causado por você (na Forma Humana ou Espiritual) passa a somar o seu bônus de proficiência no valor total."}, {"id": "fpow_31_ressonncia_estabiliz", "name": "Ressonância Estabilizada", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Pré-requisito: Nível 5+. Seu corpo harmoniza-se ao Digiespírito: ativar o Espírito Humano passa a custar 0 PVin e o custo do Espírito Fera cai em 1 PVin (de 2 para 1 PVin a partir do H-Spirit, ou 1 PVin direto da Forma Humana)."}, {"id": "fpow_32_memria_expandida_esp", "name": "Memória Expandida: Espírito Humano", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Seu Espírito Humano (H-Spirit) destrava permanentemente um 3º slot de técnica: pode ser um segundo Ataque Básico (0 PVin) ou um novo Ataque Especial alternativo (2 PVin, 2d6 + Atributo)."}, {"id": "fpow_33_memria_expandida_esp", "name": "Memória Expandida: Espírito Fera", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Seu Espírito Fera (B-Spirit) destrava permanentemente um 3º slot de técnica: pode ser um ataque de controle sem custo (0 PVin) ou um novo Ataque Especial alternativo (4 PVin, 3d8 + Atributo)."}, {"id": "fpow_34_maestria_em_slide_ev", "name": "Maestria em Slide Evolution", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Pré-requisito: Nível 5+. Alternar entre Espírito Humano e Espírito Fera via Slide Evolution passa a custar 0 PVin (1x por turno, mantendo a Ação de Movimento) — ou pode ser feito como Ação Livre pagando 1 PVin."}, {"id": "fpow_35_assalto_em_mudana_sl", "name": "Assalto em Mudança (Slide Combo)", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "novo_exclusivo_frontier", "desc": "Pré-requisito: Nível 5+. No turno em que realizar uma Slide Evolution, seu primeiro ataque na nova forma recebe Vantagem na rolagem de acerto e causa +1 dado de dano extra."}, {"id": "fpow_36_formao_dos_guerreiro", "name": "Formação dos Guerreiros", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Sempre que você e outro Guerreiro aliado estiverem adjacentes ao mesmo inimigo (flanqueamento), você recebe +2 nas rolagens de Ataque contra aquele alvo."}, {"id": "fpow_37_escudo_de_esquadro", "name": "Escudo de Esquadrão", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Reação", "category": "novo_exclusivo_frontier", "desc": "Quando outro Guerreiro aliado a até 3 metros for alvo de um ataque que causaria dano, você se projeta na frente do golpe, sofrendo o ataque no lugar dele com Resistência (metade do dano)."}, {"id": "fpow_38_sincronia_de_esquadr", "name": "Sincronia de Esquadrão", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "novo_exclusivo_frontier", "desc": "Quando outro Guerreiro aliado acertar um ataque contra um inimigo que esteja ao seu alcance, você gasta sua Reação e 1 PVin para desferir um Ataque Básico imediato contra o mesmo alvo."}, {"id": "fpow_39_corao_dos_guerreiros", "name": "Coração dos Guerreiros", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Sempre que um aliado acertar um ataque ou aplicar uma condição em um inimigo nesta rodada, seu próximo ataque contra esse mesmo alvo recebe +1 cumulativo no acerto (máximo igual ao seu Coração; zera ao fim da rodada)."}, {"id": "fpow_40_purificao_energizant", "name": "Purificação Energizante", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Ao executar Purificação de Código (Scan) em um inimigo derrotado, você recupera 2 PVin (em vez de 1 PVin) e restaura 1d8 + Coração em PV Espirituais."}];
+
+const FRONTIER_REMOVED_L1_POWERS = ["Comando em Dupla", "Comando em Trio", "Sobrecarga Tática", "Sincronia de Impacto", "Formação de Vanguarda", "Escudo de Matilha", "Coração Unido"];
+
+const FRONTIER_PASSIVES = [{"id": "fpas_0_voo", "name": "Voo", "desc": "O Digimon possui asas ou flutua. Ele ganha deslocamento de voo igual ao seu deslocamento terrestre, ignorando terrenos difíceis e buracos, e pode atacar oponentes no ar.", "alteredFromL1": false}, {"id": "fpas_1_adaptao_aqutica", "name": "Adaptação Aquática", "desc": "Perfeito para Digimons peixes ou anfíbios. O monstro respira debaixo d'água, tem deslocamento de nado e não sofre penalidades (como Desvantagem) para lutar ou se esquivar enquanto estiver submerso.", "alteredFromL1": false}, {"id": "fpas_2_escavador_rpido", "name": "Escavador Rápido", "desc": "O Digimon possui garras ou brocas. Ele ganha deslocamento de escavação, podendo se mover através de terra e pedra solta. Pode ser usado para se esconder no subsolo (Furtividade) e atacar por baixo.", "alteredFromL1": false}, {"id": "fpas_3_montaria_veloz", "name": "Montaria Veloz", "desc": "O tamanho e a anatomia da sua Forma Espiritual permitem que outro Guerreiro aliado (na Forma Humana ou de tamanho compatível) monte em você confortavelmente. Enquanto estiver montado, ambos compartilham o mesmo espaço e ganham +3 metros (2 quadrados) de deslocamento no turno.", "alteredFromL1": true}, {"id": "fpas_4_armadura_natural", "name": "Armadura Natural", "desc": "O corpo do Digimon é coberto por carapaças, metal cromado digizoid ou escamas grossas. Ele recebe +2 permanente na Defesa (Esquiva).", "alteredFromL1": false}, {"id": "fpas_5_aura_elemental", "name": "Aura Elemental", "desc": "O corpo do Digimon é imbuído com um elemento específico (Fogo, Gelo, Eletricidade, Trevas, Luz). Ele recebe resistência contra aquele elemento, reduzindo todo o dano daquele tipo sofrido pela metade.", "alteredFromL1": false}, {"id": "fpas_6_resilincia_digital", "name": "Resiliência Digital", "desc": "O Digimon possui um código anti-vírus muito forte. O jogador escolhe duas Condições (ex: Atordoado, Envenenado, Assustado). O Digimon passa a ter Vantagem em todos os testes para resistir ou remover essas condições.", "alteredFromL1": false}, {"id": "fpas_7_firmeza_bestial", "name": "Firmeza Bestial", "desc": "Digimons incrivelmente pesados ou robustos. O Digimon tem Vantagem em testes de Fortitude e Guarda/Bloqueio para evitar ser derrubado (condição Caído) ou empurrado contra a própria vontade.", "alteredFromL1": false}, {"id": "fpas_8_viso_no_escuro", "name": "Visão no Escuro", "desc": "Os olhos do Digimon brilham nas sombras. Ele enxerga perfeitamente no escuro absoluto ou em névoas densas, não sofrendo penalidade na Percepção ou nos ataques nesses ambientes.", "alteredFromL1": false}, {"id": "fpas_9_faro_de_caador", "name": "Faro de Caçador", "desc": "O Digimon tem um olfato formidável. Ele rola com Vantagem testes de Sobrevivência para rastrear inimigos e testes de Percepção para notar inimigos invisíveis ou furtivos.", "alteredFromL1": false}, {"id": "fpas_10_sexto_sentido_selvag", "name": "Sexto Sentido Selvagem", "desc": "O Digimon nunca é pego totalmente desprevenido. Ele soma seu atributo Espírito na Iniciativa (além da Agilidade) e o grupo não pode ser surpreendido na primeira rodada de combate se o Digimon não estiver dormindo.", "alteredFromL1": false}, {"id": "fpas_11_fria_do_sobrevivente", "name": "Fúria do Sobrevivente", "desc": "Quando os Pontos de Vida (PV) do Digimon chegam à metade do seu total ou menos, ele entra em estado de fúria. Ele passa a somar +2 no Dano de todos os seus ataques.", "alteredFromL1": false}, {"id": "fpas_12_bote_sorrateiro", "name": "Bote Sorrateiro", "desc": "O Digimon é letal atacando das sombras. Se ele realizar um ataque físico contra um inimigo que ainda não agiu no combate, ou se atacar estando furtivo, ele rola o dano com Vantagem (rola dois dados de dano e pega o maior).", "alteredFromL1": false}, {"id": "fpas_13_instinto_protetor", "name": "Instinto Protetor", "desc": "A lealdade ao esquadrão fala mais alto. Sempre que um inimigo se mover para atacar um aliado na Forma Humana ou que tenha sofrido Quebra do Espírito, você pode usar sua Reação para se deslocar até ele, caso tenha alcance, colocando-se no caminho.", "alteredFromL1": true}, {"id": "fpas_14_ttica_de_bando", "name": "Tática de Bando", "desc": "O Digimon sabe lutar em equipe. Ele rola ataques com Vantagem contra um inimigo se houver pelo menos um aliado (outro Digimon do grupo) adjacente a esse mesmo inimigo.", "alteredFromL1": false}, {"id": "fpas_15_desafiante_corajoso", "name": "Desafiante Corajoso", "desc": "O instinto de sobrevivência do parceiro entra em combustão ao enfrentar ameaças esmagadoras. Se este Digimon atacar um alvo que seja de um estágio evolutivo superior ao seu (ex: um Novato atacando um Campeão ou Perfeito), ele adiciona o dobro do seu Modificador de Atributo ao cálculo do dano final.", "alteredFromL1": false}, {"id": "fpas_16_carapaa_de_dados", "name": "Carapaça de Dados", "desc": "O Digimon possui uma infraestrutura de dados tão densa que ele não tenta desviar dos golpes, ele simplesmente os absorve. O parceiro substitui a Agilidade pela Resistência no cálculo de sua Defesa (CA) base. Além disso, ele passa a rolar com Vantagem qualquer teste para evitar ser Derrubado ou empurrado no grid.", "alteredFromL1": false}];
+
+const FRONTIER_DIGISPIRITS_FALLBACK = [{"id": "fsp_0_agnimon", "name": "Agnimon", "sistema": "livro2_frontier", "stage": "h_spirit", "slidePair": "Vritramon", "element": "Fogo", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_0_0", "name": "Quebra Salamandra", "dice": "1d6", "rawDamage": "1d6 + FORÇA", "attr": "forca", "pvin": 0, "element": "Fogo", "action": "Padrão", "desc": "Agnimon salta em um giro acrobático envolto em chamas e desfere um chute giratório flamejante contra um inimigo em curto alcance (1,5 metro / 1 quadrado). O alvo atingido deve realizar um Teste de Resistência de Fortitude (CD 8 + FORÇA + PROF); em caso de falha, além de sofrer o dano físico e de Fogo, a força do turbilhão quebra sua postura defensiva, aplicando a condição Vulnerável até o final do seu próximo turno. Em caso de sucesso, sofre apenas o dano limpo e mantém sua guarda intacta."}, {"id": "fsp_atk_0_1", "name": "Salamandra Flamejante", "dice": "2d6", "rawDamage": "2d6 + ESPÍRITO", "attr": "espirito", "pvin": 2, "element": "Fogo", "action": "Padrão", "desc": "Agnimon reveste ambos os punhos com chamas intensas e dispara uma rajada de fogo em forma de dragão flamejante contra um inimigo a até 9 metros (6 quadrados) de distância. O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + ESPÍRITO + PROF); em caso de falha, sofre o dano elemental integral de Fogo e as labaredas aderem aos seus dados, aplicando a condição Queimado até a condição ser removida. Em caso de sucesso, consegue desviar do centro da explosão, sofrendo apenas metade do dano total e evitando a combustão contínua."}]}, {"id": "fsp_1_lwemon", "name": "Löwemon", "sistema": "livro2_frontier", "stage": "h_spirit", "slidePair": "Kaiser Leomon", "element": "Trevas", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_1_0", "name": "Sono Eterno", "dice": "1d6", "rawDamage": "1d6 + FORÇA", "attr": "forca", "pvin": 0, "element": "Trevas", "action": "Padrão", "desc": "Löwemon avança com elegância sombria e desfere uma estocada perfurante carregada de energia negra com sua lança contra um inimigo em curto alcance estendido (até 3 metros / 2 quadrados). O alvo atingido deve realizar um Teste de Resistência de Fortitude (CD 8 + FORÇA + PROF); em caso de falha, além de sofrer o dano físico perfurante e de Trevas, a lâmina abre uma ferida sombria profunda, aplicando a condição Sangrando até receber cura ou ter a ferida estancada. Em caso de sucesso, sofre apenas o dano limpo e evita o sangramento."}, {"id": "fsp_atk_1_1", "name": "Meteoro Final", "dice": "2d6", "rawDamage": "2d6 + ESPÍRITO", "attr": "espirito", "pvin": 2, "element": "Trevas", "action": "Padrão", "desc": "Löwemon concentra energia dourada e sombria no brasão de leão em seu peito e dispara uma onda de energia devastadora contra um inimigo a até 9 metros (6 quadrados) de distância. O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + ESPÍRITO + PROF); em caso de falha, sofre o dano elemental integral de Trevas e o clarão do impacto ofusca seus sensores, aplicando a condição Cego até o final do seu próximo turno. Em caso de sucesso, consegue desviar do centro da rajada, sofrendo apenas metade do dano total e evitando a cegueira."}]}, {"id": "fsp_2_chackmon", "name": "Chackmon", "sistema": "livro2_frontier", "stage": "h_spirit", "slidePair": "Blizzarmon", "element": "Gelo", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_2_0", "name": "Estalactite Glacial", "dice": "1d6", "rawDamage": "1d6 + AGILIDADE", "attr": "agilidade", "pvin": 0, "element": "Gelo", "action": "Padrão", "desc": "Chackmon reveste seu corpo em gelo rígido assumindo a forma de uma estalactite afiada e salta contra um inimigo a até 4,5 metros (3 quadrados) de distância. O alvo atingido deve realizar um Teste de Resistência de Fortitude (CD 8 + AGILIDADE + PROF); em caso de falha, além de sofrer o dano físico e elemental de Gelo, o frio súbito enrijece suas articulações, aplicando a condição Lento até o final do seu próximo turno. Em caso de sucesso, sofre apenas o dano limpo e mantém sua mobilidade intacta."}, {"id": "fsp_atk_2_1", "name": "Bombardeio de Neve", "dice": "2d6", "rawDamage": "2d6 + ESPÍRITO", "attr": "espirito", "pvin": 2, "element": "Gelo", "action": "Padrão", "desc": "Empunhando seu lançador de neve Romeo, Chackmon dispara uma saraivada frenética de bolas de neve super-resfriadas contra um inimigo a até 9 metros (6 quadrados) de distância. O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + ESPÍRITO + PROF); em caso de falha, sofre o dano elemental integral de Gelo e o impacto congelante o derruba sobre o gelo formado, aplicando a condição Caído. Em caso de sucesso, consegue desviar do centro da rajada, sofrendo apenas metade do dano total e mantendo-se de pé."}]}, {"id": "fsp_3_fairimon", "name": "Fairimon", "sistema": "livro2_frontier", "stage": "h_spirit", "slidePair": "Shutumon", "element": "Vento", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_3_0", "name": "Tempestade Rosada", "dice": "1d6", "rawDamage": "1d6 + AGILIDADE", "attr": "agilidade", "pvin": 0, "element": "Vento", "action": "Padrão", "desc": "Fairimon avança com agilidade acrobática contra um inimigo em curto alcance (1,5 metro / 1 quadrado), desferindo uma sequência fluida de chutes encerrada por um salto mortal para trás. O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + AGILIDADE + PROF); em caso de falha, além de sofrer o dano físico contundente, o ritmo acrobático e o golpe final quebram sua postura defensiva, aplicando a condição Vulnerável até o início do seu próximo turno. Em caso de sucesso, sofre apenas o dano limpo e mantém sua guarda intacta."}, {"id": "fsp_atk_3_1", "name": "Tornado Gamba", "dice": "2d6", "rawDamage": "2d6 + AGILIDADE", "attr": "agilidade", "pvin": 2, "element": "Vento", "action": "Padrão", "desc": "Fairimon executa uma parada de mãos perfeita e gira em altíssima velocidade, disparando um chute giratório que projeta um turbilhão cortante contra um inimigo a até 6 metros (4 quadrados) de distância. O alvo atingido deve realizar um Teste de Resistência de Fortitude (CD 8 + AGILIDADE + PROF); em caso de falha, sofre o dano elemental integral de Vento e a força rotativa do tornado desorienta seus sentidos, aplicando a condição Bugado / Confuso até o final do seu próximo turno (ou até sofrer dano). Em caso de sucesso, consegue resistir ao redemoinho, sofrendo apenas metade do dano total e mantendo o controle de suas ações."}]}, {"id": "fsp_4_blitzmon", "name": "Blitzmon", "sistema": "livro2_frontier", "stage": "h_spirit", "slidePair": "Bolgmon", "element": "Trovão", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_4_0", "name": "Martelo de Thor", "dice": "1d6", "rawDamage": "1d6 + FORÇA", "attr": "forca", "pvin": 0, "element": "Trovão", "action": "Padrão", "desc": "Blitzmon une ambas as mãos acima da cabeça acumulando relâmpagos intensos e as desce em um golpe esmagador contra um inimigo em curto alcance (1,5 metro / 1 quadrado). O alvo atingido deve realizar um Teste de Resistência de Fortitude (CD 8 + FORÇA + PROF); em caso de falha, além de sofrer o dano físico contundente e elemental de Trovão, a força brutal do impacto o derruba violentamente no chão, aplicando a condição Caído. Em caso de sucesso, suporta o golpe, sofrendo apenas o dano limpo e mantendo-se de pé."}, {"id": "fsp_atk_4_1", "name": "Trovão Mjölnir", "dice": "2d6", "rawDamage": "2d6 + FORÇA", "attr": "forca", "pvin": 2, "element": "Trovão", "action": "Padrão", "desc": "Blitzmon golpeia o solo com toda a sua potência, enviando uma poderosa descarga de relâmpagos que percorre o chão em linha reta contra um inimigo a até 9 metros (6 quadrados) de distância. O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + FORÇA + PROF); em caso de falha, sofre o dano elemental integral de Trovão e a corrente elétrica enrijece suas articulações e dados de locomoção, aplicando a condição Lento até o final do seu próximo turno. Em caso de sucesso, consegue saltar parcialmente da descarga, sofrendo apenas metade do dano total e mantendo sua mobilidade intacta."}]}, {"id": "fsp_5_bolgmon", "name": "Bolgmon", "sistema": "livro2_frontier", "stage": "b_spirit", "slidePair": "Blitzmon", "element": "Trovão", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_5_0", "name": "Impacto Gigante", "dice": "2d6", "rawDamage": "2d6 + FORÇA", "attr": "forca", "pvin": 0, "element": "Trovão", "action": "Padrão", "desc": "Bolgmon aciona sua propulsão blindada e investe pesadamente contra um inimigo em curto alcance (1,5 metro / 1 quadrado), atingindo-o com um choque brutal de seu chassi metálico eletrificado. O alvo atingido deve realizar um Teste de Resistência de Fortitude (CD 8 + FORÇA + PROF); em caso de falha, além de sofrer o dano físico contundente e elemental de Trovão, a força colossal da colisão o arremessa 3 metros (2 quadrados) para trás e aplica a condição Caído. Em caso de sucesso, suporta o impacto, sofrendo apenas o dano limpo e mantendo-se de pé."}, {"id": "fsp_atk_5_1", "name": "Trovão Supremo", "dice": "3d8", "rawDamage": "3d8 + FORÇA", "attr": "forca", "pvin": 4, "element": "Trovão", "action": "Padrão", "desc": "Bolgmon concentra toda a sua carga elétrica acumulada nos reatores de ambos os braços e dispara uma descarga fulminante em linha reta de 12 metros (8 quadrados) de comprimento por 1,5 metro (1 quadrado) de largura (ou contra uma área circular de 3 metros / 2 quadrados de raio a até 12 metros / 8 quadrados). Todas as criaturas inimigas na área devem realizar um Teste de Resistência de Reflexos (CD 8 + FORÇA + PROF); em caso de falha, sofrem o dano elemental integral de Trovão enquanto a sobrecarga elétrica trava seus sistemas, aplicando simultaneamente as condições Atordoado até o final do seu próximo turno e Lento. Em caso de sucesso, conseguem desviar parcialmente do centro da descarga, sofrendo apenas metade do dano total e evitando ambas as condições."}]}, {"id": "fsp_6_kaiser_leomon", "name": "Kaiser Leomon", "sistema": "livro2_frontier", "stage": "b_spirit", "slidePair": "Löwemon", "element": "Trevas", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_6_0", "name": "Trovão Negro", "dice": "2d6", "rawDamage": "2d6 + ESPÍRITO", "attr": "espirito", "pvin": 0, "element": "Trevas", "action": "Padrão", "desc": "Kaiser Leomon abre suas mandíbulas sombrias e dispara uma rajada veloz de energia espiritual negra contra um inimigo a até 12 metros (8 quadrados) de distância. O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + ESPÍRITO + PROF); em caso de falha, além de sofrer o dano elemental de Trevas, a explosão sombria obscurece sua visão, aplicando a condição Cego até o início do seu próximo turno. Em caso de sucesso, protege os sentidos a tempo, sofrendo apenas o dano limpo e mantendo a visão intacta."}, {"id": "fsp_atk_6_1", "name": "Rei Negro", "dice": "3d8", "rawDamage": "3d8 + FORÇA", "attr": "forca", "pvin": 4, "element": "Trevas", "action": "Padrão", "desc": "Envolvendo todo o seu corpo em uma aura colossal em forma de leão negro, Kaiser Leomon avança ferozmente até 9 metros (6 quadrados) em linha reta (sem provocar Ataques de Oportunidade), pulverizando todos os inimigos em uma faixa de 1,5 metro (1 quadrado) de largura. Todas as criaturas inimigas na trajetória devem realizar um Teste de Resistência de Fortitude (CD 8 + FORÇA + PROF); em caso de falha, sofrem o dano físico e elemental integral de Trevas enquanto a pressão da fera negra quebra sua resistência e moral, aplicando simultaneamente as condições Caído e Assustado / Amedrontado até o final do seu próximo turno. Em caso de sucesso, suportam a passagem da investida, sofrendo apenas metade do dano total e evitando ambas as condições."}]}, {"id": "fsp_7_vritramon", "name": "Vritramon", "sistema": "livro2_frontier", "stage": "b_spirit", "slidePair": "Agnimon", "element": "Fogo", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_7_0", "name": "Detonador Corona", "dice": "2d6", "rawDamage": "2d6 + ESPÍRITO", "attr": "espirito", "pvin": 0, "element": "Fogo", "action": "Padrão", "desc": "Vritramon aponta as lâminas Rudriya Darpana acopladas aos seus braços e dispara lasers térmicos incandescentes que rivalizam com o calor solar contra um inimigo a até 12 metros (8 quadrados) de distância. O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + ESPÍRITO + PROF); em caso de falha, além de sofrer o dano elemental de Fogo, o calor extremo incendeia sua estrutura digital, aplicando a condição Queimado até ser removida. Em caso de sucesso, desvia do foco principal dos lasers, sofrendo apenas o dano limpo e evitando a combustão contínua."}, {"id": "fsp_atk_7_1", "name": "Tempestade de Chamas", "dice": "3d8", "rawDamage": "3d8 + FORÇA", "attr": "forca", "pvin": 4, "element": "Fogo", "action": "Padrão", "desc": "Incendiando todo o seu corpo dracônico em labaredas furiosas, Vritramon bate suas asas com força brutal para liberar um tornado de altíssima temperatura que varre todos os inimigos em um raio de 4,5 metros (3 quadrados) ao seu redor (ou em um cone de 9 metros / 6 quadrados à sua frente). Todas as criaturas inimigas na área devem realizar um Teste de Resistência de Fortitude (CD 8 + FORÇA + PROF); em caso de falha, sofrem o dano elemental integral de Fogo enquanto o vórtice abrasador consome suas defesas, aplicando simultaneamente as condições Queimado e Vulnerável até o final do seu próximo turno. Em caso de sucesso, conseguem resistir à fúria do tornado, sofrendo apenas metade do dano total e evitando ambas as condições."}]}, {"id": "fsp_8_blizzarmon", "name": "Blizzarmon", "sistema": "livro2_frontier", "stage": "b_spirit", "slidePair": "Chackmon", "element": "Gelo", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_8_0", "name": "Passo da Avalanche", "dice": "2d6", "rawDamage": "2d6 + AGILIDADE", "attr": "agilidade", "pvin": 0, "element": "Gelo", "action": "Padrão", "desc": "Empunhando seus dois machados tomahawk gélidos, Éji e Ōji, Blizzarmon executa movimentos fluidos semelhantes a uma dança marcial para retalhar um inimigo em curto alcance estendido (até 3 metros / 2 quadrados). O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + AGILIDADE + PROF); em caso de falha, além de sofrer o dano físico cortante e elemental de Gelo, a geada cortante enrijece seus membros, aplicando a condição Lento até o final do seu próximo turno. Em caso de sucesso, consegue aparar a sequência, sofrendo apenas o dano limpo e mantendo sua mobilidade intacta."}, {"id": "fsp_atk_8_1", "name": "Torpedo Glacial", "dice": "3d8", "rawDamage": "3d8 + ESPÍRITO", "attr": "espirito", "pvin": 4, "element": "Gelo", "action": "Padrão", "desc": "Blizzarmon estende as longas tranças congeladas de sua cabeça contra um inimigo a até 12 metros (8 quadrados) de distância para prender seus movimentos e finalizá-lo com as lâminas gélidas em suas pontas. O alvo atingido deve realizar um Teste de Resistência de Fortitude (CD 8 + ESPÍRITO + PROF); em caso de falha, sofre o dano integral perfurante e elemental de Gelo enquanto o gelo e as tranças travam completamente seu corpo, aplicando simultaneamente as condições Enraizado / Imobilizado e Vulnerável até o final do seu próximo turno. Em caso de sucesso, consegue romper o aprisionamento antes do golpe final, sofrendo apenas metade do dano total e evitando ambas as condições."}]}, {"id": "fsp_9_shutumon", "name": "Shutumon", "sistema": "livro2_frontier", "stage": "b_spirit", "slidePair": "Fairimon", "element": "Vento", "type": "Livre", "photo": "", "attacks": [{"id": "fsp_atk_9_0", "name": "Fatiador Gilgamesh", "dice": "2d6", "rawDamage": "2d6 + AGILIDADE", "attr": "agilidade", "pvin": 0, "element": "Vento", "action": "Padrão", "desc": "Shutumon avança em velocidade cortante e dilacera um inimigo e a própria atmosfera ao redor usando as garras afiadas de suas mãos e pés em curto alcance estendido (até 3 metros / 2 quadrados). O alvo atingido deve realizar um Teste de Resistência de Reflexos (CD 8 + AGILIDADE + PROF); em caso de falha, além de sofrer o dano físico cortante e elemental de Vento, as lâminas de ar abrem feridas profundas em seus dados, aplicando a condição Sangrando até receber cura ou ter a ferida estancada. Em caso de sucesso, consegue desviar do centro das garras, sofrendo apenas o dano limpo e evitando o sangramento."}, {"id": "fsp_atk_9_1", "name": "Vento da Dor", "dice": "3d8", "rawDamage": "3d8 + AGILIDADE", "attr": "agilidade", "pvin": 4, "element": "Vento", "action": "Padrão", "desc": "Alçando voo sobre o campo de batalha, Shutumon dispara uma saraivada implacável das penas afiadas de seus cabelos e asas como flechas perfurantes sobre uma área circular de 4,5 metros (3 quadrados) de raio a até 12 metros (8 quadrados) de distância. Todas as criaturas inimigas na área devem realizar um Teste de Resistência de Reflexos (CD 8 + AGILIDADE + PROF); em caso de falha, sofrem o dano perfurante e elemental integral de Vento enquanto a chuva de lâminas rasga suas defesas, aplicando simultaneamente as condições Sangrando e Vulnerável até o final do seu próximo turno. Em caso de sucesso, conseguem se proteger da rajada principal, sofrendo apenas metade do dano total e evitando ambas as condições."}]}];
 
 const FALLBACK_PASSIVES = [
   { id: 'voo', name: 'Voo Digital', desc: 'Deslocamento de voo igual ao terrestre; ignora terreno difícil no solo.' },
@@ -1425,23 +1668,80 @@ const computeTamerCalc = (tamer) => {
   };
 };
 
-// Motor oficial de cálculo do Digimon (Bebê II, Rookie, Champion, Ultimate, Mega, Armor, Jogress, Burst)
-const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride = null) => {
+// Motor oficial de cálculo do Digimon / Corpo Digital (Livro 1 Base & Livro 2 Frontier)
+const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride = null, sistema = SISTEMA_LIVRO1) => {
   const d = digimon || {};
   const t = tamer || {};
+  const isFrontier = sistema === SISTEMA_FRONTIER;
   const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
   const prof = getProficiency(lvl);
   const cora = Number(t.attrs?.coracao) || 0;
   const int = Number(t.attrs?.intelecto) || 0;
+  const cor = Number(t.attrs?.coragem) || 0;
+  const isAtleta = normalizeText(t.archetype).includes('ATLETA');
   const base = d.attrs || { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
   const baseFor = Number(base.forca) || 0;
   const baseEsp = Number(base.espirito) || 0;
   const baseAgi = Number(base.agilidade) || 0;
   const baseRes = Number(base.resistencia) || 0;
 
-  // Fórmulas oficiais de PV base (Especificação v1.1)
+  // Fórmulas oficiais de PV base (Especificação v1.2 / Frontier v1.0)
   const hpRookie = 20 + baseRes * 5 + cora * 5 + (lvl - 1) * 5;
   const hpBebe2 = Math.max(1, 5 + ((baseRes - 2) * 2) + (cora * 2));
+
+  if (isFrontier) {
+    const rawStage = stageOverride || d.stage || 'forma_humana';
+    const stageObj = FRONTIER_STAGES.find((s) => s.id === rawStage) || FRONTIER_STAGES[0];
+    const isHumanForm = stageObj.id === 'forma_humana';
+    const mod = stageObj.attrMod ?? 0;
+
+    const eff = {
+      forca: baseFor + mod,
+      espirito: baseEsp + mod,
+      agilidade: baseAgi + mod,
+      resistencia: baseRes + mod
+    };
+
+    // b_spirit = pv_h_spirit + 20, a_spirit = pv_h_spirit + 40, z_spirit = pv_h_spirit + 60 (sem multiplicar res elevada * 5)
+    const hpMax = hpRookie + (stageObj.hpBonus || 0);
+    const hasCarapaca = (d.passives || []).some((p) => normalizeText(p.name).includes('CARAPACA DE DADOS'));
+    const def = isHumanForm
+      ? (10 + cor + (Number(t.bonuses?.def) || 0))
+      : (10 + (hasCarapaca ? eff.resistencia : eff.agilidade));
+    const speed = (stageObj.speed || 9) + (isAtleta ? 3 : 0);
+    const cd = 8 + eff.espirito + prof;
+
+    const activeForm = isHumanForm
+      ? {
+          name: t.name || 'Forma Humana',
+          type: 'Livre',
+          element: d.forms?.h_spirit?.element || 'Neutro',
+          element2: d.forms?.h_spirit?.element2 || '',
+          photo: t.photo || '',
+          attacks: []
+        }
+      : (d.forms?.[stageObj.id] || d.forms?.h_spirit || { name: stageObj.short, type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] });
+
+    return {
+      eff,
+      hpBebe2,
+      hpRookie,
+      hpMax,
+      def,
+      cd,
+      speed,
+      activeForm,
+      isHumanForm,
+      stageObj,
+      atkBonus: eff.forca + prof,
+      agiBonus: eff.agilidade + prof,
+      skillBonus: eff.espirito + prof,
+      maxSkills: 2 + int,
+      totalAttrPoints: baseFor + baseEsp + baseAgi + baseRes,
+      expectedAttrPoints: 8 + getExtraAttrPoints(lvl),
+      remainingAttrPoints: (8 + getExtraAttrPoints(lvl)) - (baseFor + baseEsp + baseAgi + baseRes)
+    };
+  }
 
   const mode = modeOverride || d.mode || 'normal';
   const stage = stageOverride || d.stage || 'novato';
@@ -1479,7 +1779,7 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     const resolveBurstMod = (rawVal) => {
       const n = Number(rawVal);
       if (!Number.isFinite(n) || n <= 0) return 9;
-      return n <= 5 ? 6 + n : n; // Aceita tanto +3 sobre Mega quanto +9 sobre Rookie
+      return n <= 5 ? 6 + n : n;
     };
     eff = {
       forca: baseFor + resolveBurstMod(bb.forca),
@@ -1500,13 +1800,11 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
       agilidade: baseAgi + mod,
       resistencia: baseRes + mod
     };
-    // Bebê II: Math.max(1, 5 + ((res_rookie - 2) * 2) + (coracao * 2)) | Champion/Ultimate/Mega: pv_rookie + 20/40/60 (SEM recalcular res_fase * 5)
     hpMax = stage === 'bebe2' ? hpBebe2 : (hpRookie + stageObj.hpBonus);
     speed = stageObj.speed;
   }
 
   const def = 10 + eff.agilidade;
-  // CD padrão oficial da ficha: 8 + espirito_fase + proficiencia
   const cd = 8 + eff.espirito + prof;
 
   return {
@@ -1526,6 +1824,57 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     expectedAttrPoints: 8 + getExtraAttrPoints(lvl),
     remainingAttrPoints: (8 + getExtraAttrPoints(lvl)) - (baseFor + baseEsp + baseAgi + baseRes)
   };
+};
+
+// Regra Oficial Frontier: Regra do Maior Valor em Fortitude, Reflexos e Vontade enquanto transformado
+const computeFrontierResistances = (tamer, digimon, digiCalc) => {
+  const t = tamer || {};
+  const d = digimon || {};
+  const prof = getProficiency(t.level);
+  const tTrained = Array.isArray(t.trainedSkills) ? t.trainedSkills : [];
+  const dTrained = Array.isArray(d.trainedSkills) ? d.trainedSkills : [];
+  const transformed = Boolean(digiCalc && !digiCalc.isHumanForm);
+
+  const pairs = [
+    { id: 'fortitude', hAttr: 'coragem', dAttr: 'resistencia' },
+    { id: 'reflexos', hAttr: 'coragem', dAttr: 'agilidade' },
+    { id: 'vontade', hAttr: 'coracao', dAttr: 'espirito' }
+  ];
+
+  const out = {};
+  pairs.forEach(({ id, hAttr, dAttr }) => {
+    const human = (Number(t.attrs?.[hAttr]) || 0) + (tTrained.includes(id) ? prof : 0);
+    const spirit = (Number(digiCalc?.eff?.[dAttr]) || 0) + (dTrained.includes(id) ? prof : 0);
+    const effective = transformed ? Math.max(human, spirit) : human;
+    const source = !transformed ? 'humano' : (spirit > human ? 'espirito' : (human > spirit ? 'humano' : 'empate'));
+    out[id] = { human, spirit, effective, source, transformed };
+  });
+  return out;
+};
+
+// Calcula o custo real de PVin para evoluir no Livro 2 Frontier (passo a passo ou salto direto + Ressonância Estabilizada)
+const getFrontierEvolutionCost = (currentStageId, targetStageId, tamerPowers = []) => {
+  if (targetStageId === 'forma_humana' || targetStageId === currentStageId) return 0;
+  const targetObj = FRONTIER_STAGES.find((s) => s.id === targetStageId);
+  if (!targetObj) return 0;
+  if (targetStageId === 'ancestral') return 8;
+
+  const order = ['forma_humana', 'h_spirit', 'b_spirit', 'a_spirit', 'z_spirit'];
+  const curIdx = Math.max(0, order.indexOf(currentStageId));
+  const tgtIdx = order.indexOf(targetStageId);
+  if (tgtIdx <= curIdx) return 0;
+
+  const hasRessonancia = (tamerPowers || []).some((p) => normalizeText(p.name).includes('RESSONANCIA ESTABILIZADA'));
+  let total = 0;
+  for (let i = curIdx + 1; i <= tgtIdx; i++) {
+    const st = FRONTIER_STAGES.find((x) => x.id === order[i]);
+    if (!st) continue;
+    let step = st.stepCost;
+    if (hasRessonancia && st.id === 'h_spirit') step = 0;
+    if (hasRessonancia && st.id === 'b_spirit') step = Math.max(0, step - 1);
+    total += step;
+  }
+  return total;
 };
 
 // ============================================================================
@@ -1702,7 +2051,7 @@ const DEFAULT_BOARD_CONFIG = {
   playersCanMove: true
 };
 
-// Todos os estágios / evoluções com suporte a token pixelado individual
+// Todos os estágios / evoluções com suporte a token pixelado individual (Livro 1 & Livro 2 Frontier)
 const DIGIMON_TOKEN_SLOTS = [
   { key: 'bebe2', label: 'Bebê II', group: 'normal', badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-500/40' },
   { key: 'novato', label: 'Novato', group: 'normal', badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-500/40' },
@@ -1714,8 +2063,17 @@ const DIGIMON_TOKEN_SLOTS = [
   { key: 'burst', label: 'Burst Mode', group: 'special', badgeClass: 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-500/40' }
 ];
 
-const getActiveDigimonTokenSlot = (d) => {
-  if (!d) return 'novato';
+const FRONTIER_TOKEN_SLOTS = [
+  { key: 'h_spirit', label: 'H-Spirit', group: 'frontier', badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-500/40' },
+  { key: 'b_spirit', label: 'B-Spirit', group: 'frontier', badgeClass: 'bg-orange-500/20 text-orange-200 border-orange-500/40' },
+  { key: 'a_spirit', label: 'A-Spirit', group: 'frontier', badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-500/40' },
+  { key: 'z_spirit', label: 'Z-Spirit', group: 'frontier', badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-500/40' },
+  { key: 'ancestral', label: 'Ancestral', group: 'frontier', badgeClass: 'bg-purple-500/20 text-purple-200 border-purple-500/40' }
+];
+
+const getActiveDigimonTokenSlot = (d, sistema = SISTEMA_LIVRO1) => {
+  if (!d) return sistema === SISTEMA_FRONTIER ? 'forma_humana' : 'novato';
+  if (sistema === SISTEMA_FRONTIER) return d.stage || 'forma_humana';
   if (d.mode === 'armor' || d.mode === 'jogress' || d.mode === 'burst') return d.mode;
   return d.stage || 'novato';
 };
@@ -1729,19 +2087,58 @@ const getDigimonFormBySlot = (d, slotKey) => {
 };
 
 // Retorna o token personalizado da evolução específica (com retrocompatibilidade para d.tokenPhoto no Novato)
-const getDigimonEvolutionToken = (d, slotKey = null) => {
+const getDigimonEvolutionToken = (d, slotKey = null, sistema = SISTEMA_LIVRO1) => {
   if (!d) return '';
-  const key = slotKey || getActiveDigimonTokenSlot(d);
+  const key = slotKey || getActiveDigimonTokenSlot(d, sistema);
   const bySlot = d.evolutionTokens?.[key];
   if (isValidImageUrl(bySlot)) return normalizeImageUrl(bySlot);
-  if (key === 'novato' && isValidImageUrl(d.tokenPhoto)) return normalizeImageUrl(d.tokenPhoto);
+  if ((key === 'novato' || key === 'h_spirit') && isValidImageUrl(d.tokenPhoto)) return normalizeImageUrl(d.tokenPhoto);
   return '';
 };
 
 const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
+  const sistema = getEntitySistema(sh);
   const t = sh?.tamer || {};
   const tc = computeTamerCalc(t);
   const pvinCur = Number(t.pvinCurrent ?? tc.pvinMax);
+
+  // Livro 2 Frontier: Guerreiro Escolhido é 1 único corpo no tabuleiro (troca sprite e barra de PV ao transformar!)
+  if (sistema === SISTEMA_FRONTIER) {
+    const d = sh?.digimons?.[0];
+    const dc = computeDigimonCalc(d, t, null, null, SISTEMA_FRONTIER);
+    if (!d || dc.isHumanForm) {
+      const hasCustomToken = isValidImageUrl(t.tokenPhoto);
+      return {
+        formKey: 'forma_humana',
+        name: t.name || 'Guerreiro Escolhido',
+        photo: hasCustomToken ? normalizeImageUrl(t.tokenPhoto) : normalizeImageUrl(t.photo || ''),
+        isPixelToken: hasCustomToken ? (t.tokenPixelated !== false) : false,
+        hp: Number(t.hpCurrent ?? tc.hpMax),
+        hpMax: tc.hpMax,
+        hpTemp: Number(t.hpTemp || 0),
+        pvin: pvinCur,
+        pvinMax: tc.pvinMax,
+        showPvin: true,
+        color: '#f97316'
+      };
+    }
+    const activeSlot = getActiveDigimonTokenSlot(d, SISTEMA_FRONTIER);
+    const evoToken = getDigimonEvolutionToken(d, activeSlot, SISTEMA_FRONTIER);
+    const hasCustomDigiToken = isValidImageUrl(evoToken);
+    return {
+      formKey: activeSlot,
+      name: dc.activeForm.name || 'Digiespírito',
+      photo: hasCustomDigiToken ? evoToken : normalizeImageUrl(dc.activeForm.photo || ''),
+      isPixelToken: hasCustomDigiToken ? (d.tokenPixelated !== false) : false,
+      hp: Number(d.hpCurrent ?? dc.hpMax),
+      hpMax: dc.hpMax,
+      hpTemp: Number(d.hpTemp || 0),
+      pvin: pvinCur,
+      pvinMax: tc.pvinMax,
+      showPvin: true,
+      color: '#f97316'
+    };
+  }
 
   if (kind === 'tamer') {
     const hasCustomToken = isValidImageUrl(t.tokenPhoto);
@@ -1777,9 +2174,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
     };
   }
 
-  const dc = computeDigimonCalc(d, t);
-  const activeSlot = getActiveDigimonTokenSlot(d);
-  const evoToken = getDigimonEvolutionToken(d, activeSlot);
+  const dc = computeDigimonCalc(d, t, null, null, SISTEMA_LIVRO1);
+  const activeSlot = getActiveDigimonTokenSlot(d, SISTEMA_LIVRO1);
+  const evoToken = getDigimonEvolutionToken(d, activeSlot, SISTEMA_LIVRO1);
   const hasCustomDigiToken = isValidImageUrl(evoToken);
   return {
     formKey: activeSlot,
@@ -2006,8 +2403,104 @@ const createDigimonTemplate = (isExample = false, index = 1) => ({
   burst: { ...FALLBACK_BURST[0], element2: '', turnsLeft: 3, ruinMode: false }
 });
 
+const createFrontierDigispiritTemplate = (isExample = false) => {
+  const agnimon = FRONTIER_DIGISPIRITS_FALLBACK.find((s) => s.name === 'Agnimon') || FRONTIER_DIGISPIRITS_FALLBACK[0];
+  const vritramon = FRONTIER_DIGISPIRITS_FALLBACK.find((s) => s.name === 'Vritramon') || FRONTIER_DIGISPIRITS_FALLBACK[7];
+  return {
+    mode: 'normal',
+    stage: isExample ? 'h_spirit' : 'forma_humana',
+    attrs: isExample
+      ? { forca: 3, espirito: 2, agilidade: 2, resistencia: 1 }
+      : { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 },
+    hpCurrent: isExample ? 55 : 40,
+    hpTemp: 0,
+    trainedSkills: isExample ? ['reflexos', 'luta', 'atletismo'] : [],
+    conditions: [],
+    combatHealedStages: [],
+    passives: isExample
+      ? [{ id: 'fpas-ex-1', name: 'Aura Elemental', desc: FRONTIER_PASSIVES.find((p) => p.name === 'Aura Elemental')?.desc || '' }]
+      : [],
+    forms: {
+      h_spirit: isExample
+        ? { name: agnimon.name, type: agnimon.type, element: agnimon.element, element2: '', photo: '', slidePair: agnimon.slidePair, attacks: agnimon.attacks.map((a) => ({ ...a })) }
+        : { name: 'Espírito Humano (H-Spirit)', type: 'Livre', element: 'Fogo', element2: '', photo: '', slidePair: '', attacks: [] },
+      b_spirit: isExample
+        ? { name: vritramon.name, type: vritramon.type, element: vritramon.element, element2: '', photo: '', slidePair: vritramon.slidePair, attacks: vritramon.attacks.map((a) => ({ ...a })) }
+        : { name: 'Espírito Fera (B-Spirit)', type: 'Livre', element: 'Fogo', element2: '', photo: '', slidePair: '', attacks: [] },
+      a_spirit: { name: isExample ? 'Aldamon' : 'Evolução Dupla (A-Spirit)', type: 'Livre', element: 'Fogo', element2: '', photo: '', attacks: [] },
+      z_spirit: { name: isExample ? 'KaiserGreymon' : 'Hiper Evolução (Z-Spirit)', type: 'Livre', element: 'Fogo', element2: '', photo: '', attacks: [] },
+      ancestral: { name: isExample ? 'Susanoomon' : 'Evolução Ancestral', type: 'Vacina', element: 'Luz', element2: '', photo: '', attacks: [] }
+    }
+  };
+};
+
+const createFrontierExampleSheet = () => ({
+  id: 'sheet-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+  sistema: SISTEMA_FRONTIER,
+  updatedAt: Date.now(),
+  tamer: {
+    name: 'Takuya Kanbara',
+    player: 'Jogador Frontier',
+    photo: '',
+    level: 5,
+    xp: 3000,
+    archetype: 'O Atleta',
+    attrs: { coragem: 3, intelecto: 1, coracao: 2 },
+    bonuses: { def: 0, speed: 0 },
+    hpCurrent: 31,
+    hpTemp: 0,
+    pvinCurrent: 24,
+    trainedSkills: ['atletismo', 'fortitude', 'vontade', 'percepcao'],
+    powers: [
+      FRONTIER_POWERS.find((p) => p.name === 'Ataque Sincronizado') || FRONTIER_POWERS[0],
+      FRONTIER_POWERS.find((p) => p.name === 'Maestria em Slide Evolution') || FRONTIER_POWERS[34],
+      FRONTIER_POWERS.find((p) => p.name === 'Purificação Energizante') || FRONTIER_POWERS[40]
+    ],
+    conditions: []
+  },
+  digimons: [createFrontierDigispiritTemplate(true)],
+  inventory: {
+    bits: 1000,
+    activePlugin: '',
+    items: [
+      { id: 'i1', name: 'D-Tector', qty: 1, space: 0, category: 'Item-Chave', desc: 'Canaliza Energia Espiritual (PVin), Digiespíritos e Purificação de Código (Scan).' },
+      { id: 'i2', name: 'Disco de Recuperação P', qty: 2, space: 1, category: 'Consumível', desc: 'Restaura 2d6 + 4 PV.' }
+    ]
+  },
+  lore: {
+    appearance: 'Óculos de proteção na testa, jaqueta vermelha e D-Tector na cintura.',
+    personality: 'Determinado, protetor e pronto para cruzar a fronteira do Mundo Digital.',
+    history: 'Recebeu a mensagem misteriosa e despertou o Espírito Humano do Fogo.',
+    digivice: 'D-Tector Vermelho e Preto (Chama Ancestral).',
+    notes: ''
+  },
+  sessions: []
+});
+
+const createBlankFrontierSheet = (name = 'Novo Guerreiro Escolhido') => ({
+  id: 'sheet-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+  sistema: SISTEMA_FRONTIER,
+  updatedAt: Date.now(),
+  tamer: {
+    name, player: '', photo: '', level: 1, xp: 0, archetype: FRONTIER_ARCHETYPES[0].name,
+    attrs: { coragem: 2, intelecto: 2, coracao: 2 },
+    bonuses: { def: 0, speed: 0 },
+    hpCurrent: 16, hpTemp: 0, pvinCurrent: 22,
+    trainedSkills: [], powers: [], conditions: []
+  },
+  digimons: [createFrontierDigispiritTemplate(false)],
+  inventory: {
+    bits: 1000,
+    activePlugin: '',
+    items: [{ id: 'i1', name: 'D-Tector', qty: 1, space: 0, category: 'Item-Chave', desc: 'Dispositivo dos Guerreiros Escolhidos.' }]
+  },
+  lore: { appearance: '', personality: '', history: '', digivice: '', notes: '' },
+  sessions: []
+});
+
 const createExampleSheet = () => ({
   id: 'sheet-' + Date.now(),
+  sistema: SISTEMA_LIVRO1,
   updatedAt: Date.now(),
   tamer: {
     name: 'Tai Kamiya',
@@ -2048,6 +2541,7 @@ const createExampleSheet = () => ({
 
 const createBlankSheet = (name = 'Novo Domador') => ({
   id: 'sheet-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+  sistema: SISTEMA_LIVRO1,
   updatedAt: Date.now(),
   tamer: {
     name, player: '', photo: '', level: 1, xp: 0, archetype: 'O Gênio da Rede',
@@ -2294,6 +2788,15 @@ export default function App() {
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(null);
 
+  // Catálogo Ao Vivo de Digiespíritos (Livro 2: Frontier — abas H-SPIRIT, B-SPIRIT, A-SPIRIT, Z-SPIRIT, ANCESTRAL)
+  const [frontierDigispirits, setFrontierDigispirits] = useState({
+    items: FRONTIER_DIGISPIRITS_FALLBACK,
+    live: false
+  });
+  const [sheetsModalTab, setSheetsModalTab] = useState('list');
+  const [newSheetNameDraft, setNewSheetNameDraft] = useState('');
+  const [newSheetSistemaDraft, setNewSheetSistemaDraft] = useState(SISTEMA_LIVRO1);
+
   // Bestiário Oficial Ao Vivo (5 abas: Bebê, Rookie, Champion, Ultimate, Mega)
   const [bestiary, setBestiary] = useState([]);
   const [isSyncingBestiary, setIsSyncingBestiary] = useState(false);
@@ -2482,12 +2985,57 @@ export default function App() {
         const next = { ...prev };
         results.forEach((res) => {
           if (res.status === 'fulfilled' && res.value && res.value.items.length > 0) {
-            next[res.value.key] = { items: res.value.items, live: true };
+            const finalItems = res.value.key === 'condicoes'
+              ? ensureOfficialConditions(res.value.items)
+              : res.value.items;
+            next[res.value.key] = { items: finalItems, live: true };
             liveCount++;
           }
         });
         return next;
       });
+
+      // Sincroniza também as abas de Digiespíritos (H-SPIRIT, B-SPIRIT, A-SPIRIT, Z-SPIRIT, ANCESTRAL) do Catálogo Oficial
+      try {
+        const spiritResults = await Promise.allSettled(
+          FRONTIER_DIGISPIRIT_TABS.map((tab) => {
+            const url = `https://docs.google.com/spreadsheets/d/${DIGIMON_CATALOG_SPREADSHEET_ID}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tab.sheet)}&_t=${Date.now()}`;
+            return fetch(url)
+              .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
+              .then((text) => parseDigispiritCatalogSheetCSV(text, tab.stage));
+          })
+        );
+        const liveSpirits = [];
+        spiritResults.forEach((sr) => {
+          if (sr.status === 'fulfilled' && Array.isArray(sr.value)) {
+            liveSpirits.push(...sr.value);
+          }
+        });
+        if (liveSpirits.length > 0) {
+          const byKey = new Map();
+          FRONTIER_DIGISPIRITS_FALLBACK.forEach((sp) => {
+            byKey.set(`${sp.stage}:${normalizeText(sp.name)}`, sp);
+          });
+          liveSpirits.forEach((sp) => {
+            const k = `${sp.stage}:${normalizeText(sp.name)}`;
+            const existing = byKey.get(k);
+            if (existing) {
+              byKey.set(k, {
+                ...existing,
+                photo: sp.photo || existing.photo,
+                element: sp.element || existing.element,
+                type: sp.type || existing.type,
+                attacks: sp.attacks && sp.attacks.length > 0 ? sp.attacks : existing.attacks
+              });
+            } else {
+              byKey.set(k, sp);
+            }
+          });
+          setFrontierDigispirits({ items: Array.from(byKey.values()), live: true });
+        }
+      } catch (spErr) {
+        console.warn('Sync Digiespíritos Frontier:', spErr);
+      }
 
       const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       setLastSyncTime(now);
@@ -3205,7 +3753,7 @@ export default function App() {
   // ============================================================================
   // AÇÕES DAS MESAS / AVENTURAS (MESTRE & JOGADORES)
   // ============================================================================
-  const handleCreateCampaign = useCallback(async (name, description = '', bannerImage = '') => {
+  const handleCreateCampaign = useCallback(async (name, description = '', bannerImage = '', sistema = SISTEMA_LIVRO1) => {
     if (!user || !db) {
       showToast('Faça login na sua conta para criar uma Mesa.', 'error');
       return false;
@@ -3215,6 +3763,7 @@ export default function App() {
       showToast('Digite um nome para a aventura.', 'error');
       return false;
     }
+    const validSistema = sistema === SISTEMA_FRONTIER ? SISTEMA_FRONTIER : SISTEMA_LIVRO1;
     try {
       const inviteCode = generateInviteCode();
       const now = Date.now();
@@ -3222,6 +3771,7 @@ export default function App() {
       const campaignObj = {
         id: inviteCode,
         inviteCode,
+        sistema: validSistema,
         name: cleanName,
         description: String(description || '').trim(),
         bannerImage: cleanBanner,
@@ -3305,13 +3855,26 @@ export default function App() {
 
   const handleCreateCampaignSheet = useCallback(async (sourceSheet = null) => {
     if (!activeCampaign || !user || !db) return;
+    const campSistema = getEntitySistema(activeCampaign);
+    if (sourceSheet && getEntitySistema(sourceSheet) !== campSistema) {
+      showToast(
+        campSistema === SISTEMA_FRONTIER
+          ? 'Campanhas Frontier aceitam apenas fichas do Livro 2 (Guerreiros Escolhidos).'
+          : 'Esta mesa usa o Livro 1 (Base) e aceita apenas fichas do Livro 1.',
+        'error'
+      );
+      return;
+    }
     try {
       const base = sourceSheet
         ? JSON.parse(JSON.stringify(sourceSheet))
-        : createBlankSheet(user.displayName || 'Novo Domador');
+        : (campSistema === SISTEMA_FRONTIER
+            ? createBlankFrontierSheet(user.displayName || 'Novo Guerreiro')
+            : createBlankSheet(user.displayName || 'Novo Domador'));
       const newId = `csheet-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const payload = {
         ...base,
+        sistema: campSistema,
         id: newId,
         ownerId: user.uid,
         ownerName: user.displayName || user.email?.split('@')[0] || 'Jogador',
@@ -3818,9 +4381,10 @@ export default function App() {
 
   const handleBoardRollSheetDamage = useCallback((targetSheet, digimonIdx, atk) => {
     if (!targetSheet || !atk) return;
-    const d = targetSheet.digimons?.[digimonIdx] || targetSheet.digimons?.[0];
+    const sys = getEntitySistema(targetSheet);
+    const d = targetSheet.digimons?.[sys === SISTEMA_FRONTIER ? 0 : digimonIdx] || targetSheet.digimons?.[0];
     const t = targetSheet.tamer || {};
-    const dc = computeDigimonCalc(d, t);
+    const dc = computeDigimonCalc(d, t, null, null, sys);
     const atkElem = atk.element || dc.activeForm.element || 'Neutro';
     setDamageRollModal({
       source: 'board_sheet',
@@ -4170,23 +4734,56 @@ export default function App() {
   }, [isReadOnly, currentSheet, updateSheet, user, communityDbStatus, communityPosts, persistLocalCommunityPosts, showToast]);
 
   // ============================================================================
-  // CÁLCULOS AUTOMÁTICOS (DOMADOR & DIGIMON)
+  // CÁLCULOS AUTOMÁTICOS (LIVRO 1: DOMADOR & DIGIMON | LIVRO 2: FRONTIER)
   // ============================================================================
+  const currentSistema = getEntitySistema(currentSheet);
+  const isFrontier = currentSistema === SISTEMA_FRONTIER;
+  const effectiveDigimonIdx = isFrontier ? 0 : activeDigimonIdx;
   const tamer = currentSheet.tamer;
-  const digimon = currentSheet.digimons[activeDigimonIdx] || currentSheet.digimons[0];
+  const digimon = currentSheet.digimons[effectiveDigimonIdx] || currentSheet.digimons[0];
   const prof = getProficiency(tamer.level);
 
+  const activeArchetypesList = useMemo(
+    () => (isFrontier ? FRONTIER_ARCHETYPES : catalogs.arquetipos.items),
+    [isFrontier, catalogs.arquetipos.items]
+  );
+
+  const activePowersCatalog = useMemo(
+    () => (isFrontier ? FRONTIER_POWERS : catalogs.poderes.items),
+    [isFrontier, catalogs.poderes.items]
+  );
+
+  const activePassivesCatalog = useMemo(
+    () => (isFrontier ? FRONTIER_PASSIVES : catalogs.passivas.items),
+    [isFrontier, catalogs.passivas.items]
+  );
+
+  const activeConditionsCatalog = useMemo(
+    () => ensureOfficialConditions(catalogs.condicoes.items),
+    [catalogs.condicoes.items]
+  );
+
   const selectedArchetypeObj = useMemo(() => {
-    const list = catalogs.arquetipos.items;
-    return list.find((a) => normalizeText(a.name) === normalizeText(tamer.archetype)) || list[0];
-  }, [catalogs.arquetipos.items, tamer.archetype]);
+    return activeArchetypesList.find((a) => normalizeText(a.name) === normalizeText(tamer.archetype)) || activeArchetypesList[0];
+  }, [activeArchetypesList, tamer.archetype]);
 
   const tamerStats = useMemo(() => computeTamerCalc(tamer), [tamer]);
 
   const digiStats = useMemo(
-    () => computeDigimonCalc(digimon, tamer),
-    [digimon, tamer]
+    () => computeDigimonCalc(digimon, tamer, null, null, currentSistema),
+    [digimon, tamer, currentSistema]
   );
+
+  const frontierResistances = useMemo(
+    () => (isFrontier ? computeFrontierResistances(tamer, digimon, digiStats) : null),
+    [isFrontier, tamer, digimon, digiStats]
+  );
+
+  const isFrontierExausto = isFrontier && (tamer.conditions || []).some((c) => normalizeText(c).includes('EXAUSTO'));
+
+  useEffect(() => {
+    if (isFrontier && activeDigimonIdx !== 0) setActiveDigimonIdx(0);
+  }, [isFrontier, activeDigimonIdx]);
 
   const inventoryStats = useMemo(() => {
     const usedSpace = (currentSheet.inventory.items || []).reduce(
@@ -4444,18 +5041,182 @@ export default function App() {
     showToast(`${label} ativado!`, 'success');
   };
 
-  // Aplica dano ou cura no Digimon respeitando a Regra Crítica de PVT (absorve dano primeiro; Armor quebra em 0 PVT)
-  const handleDigimonHpDelta = (delta) => {
-    let armorBroke = false;
+  // Evolução Espiritual (Livro 2: Frontier)
+  const handleFrontierEvolve = (targetStageId) => {
+    const st = FRONTIER_STAGES.find((x) => x.id === targetStageId);
+    if (!st) return;
+
+    if (targetStageId !== 'forma_humana' && isFrontierExausto) {
+      showToast('Espírito Quebrado (Exausto)! Estabilize antes de evoluir novamente (Descanso Curto, Cura Digital, Pílula do Despertar ou Medicina CD 15).', 'error');
+      return;
+    }
+
+    const curStageId = digimon.stage || 'forma_humana';
+    const cost = autoEvoCost ? getFrontierEvolutionCost(curStageId, targetStageId, tamer.powers) : 0;
+    if (cost > 0 && tamer.pvinCurrent < cost) {
+      showToast(`PVin insuficiente! Precisa de ${cost} PVin.`, 'error');
+      return;
+    }
+
+    let healApplied = 0;
     updateSheet((s) => {
       const d = [...s.digimons];
-      const cur = d[activeDigimonIdx];
-      const curCalc = computeDigimonCalc(cur, s.tamer);
+      const cur = d[0];
+      const newCalc = computeDigimonCalc(cur, s.tamer, 'normal', targetStageId, SISTEMA_FRONTIER);
+      const newMax = Math.max(1, newCalc.hpMax);
+      const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : newMax;
+      const healedList = Array.isArray(cur.combatHealedStages) ? [...cur.combatHealedStages] : [];
+
+      let nextHp = safeCurHp;
+      if (targetStageId === 'forma_humana') {
+        nextHp = safeCurHp;
+      } else {
+        const canHealThisStage = autoEvoCost && st.healOnEvo > 0 && !healedList.includes(targetStageId);
+        if (canHealThisStage) {
+          healApplied = st.healOnEvo;
+          healedList.push(targetStageId);
+          nextHp = Math.min(newMax, safeCurHp + healApplied);
+        } else {
+          nextHp = Math.min(newMax, safeCurHp);
+        }
+      }
+
+      d[0] = {
+        ...cur,
+        mode: 'normal',
+        stage: targetStageId,
+        hpCurrent: Math.max(0, nextHp),
+        combatHealedStages: healedList
+      };
+      return {
+        ...s,
+        tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) },
+        digimons: d
+      };
+    });
+
+    const formName = targetStageId === 'forma_humana'
+      ? `${tamer.name || 'Guerreiro'} (Forma Humana)`
+      : (digimon.forms?.[targetStageId]?.name || st.short);
+    addLog({
+      type: 'evo',
+      title: targetStageId === 'forma_humana' ? `REVERSÃO: ${formName}` : `EVOLUÇÃO ESPIRITUAL: ${formName}!`,
+      detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healApplied > 0 ? ` | Cura de Evolução +${healApplied} PV (1x/combate)` : ''}${targetStageId === 'forma_humana' ? ' | PV Espiritual preservado' : ''}`
+    });
+    showToast(`Forma alterada para ${formName}!`, 'success');
+  };
+
+  // Slide Evolution (Nv 5+): alterna entre H-Spirit e B-Spirit vinculado
+  const handleSlideEvolution = () => {
+    if (isFrontierExausto) {
+      showToast('Você está Exausto (Espírito Quebrado) e não pode usar Slide Evolution!', 'error');
+      return;
+    }
+    if ((Number(tamer.level) || 1) < 5) {
+      showToast('Slide Evolution é desbloqueada a partir do Nível 5 (com B-Spirit).', 'info');
+      return;
+    }
+    const curStage = digimon.stage || 'forma_humana';
+    const targetStage = curStage === 'b_spirit' ? 'h_spirit' : 'b_spirit';
+    const hasMaestria = (tamer.powers || []).some((p) => normalizeText(p.name).includes('MAESTRIA EM SLIDE EVOLUTION'));
+    const cost = autoEvoCost ? (hasMaestria ? 0 : 1) : 0;
+
+    if (cost > 0 && tamer.pvinCurrent < cost) {
+      showToast(`PVin insuficiente para Slide Evolution! Precisa de ${cost} PVin.`, 'error');
+      return;
+    }
+
+    let healApplied = 0;
+    updateSheet((s) => {
+      const d = [...s.digimons];
+      const cur = d[0];
+      const newCalc = computeDigimonCalc(cur, s.tamer, 'normal', targetStage, SISTEMA_FRONTIER);
+      const newMax = Math.max(1, newCalc.hpMax);
+      const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : newMax;
+      const healedList = Array.isArray(cur.combatHealedStages) ? [...cur.combatHealedStages] : [];
+
+      let nextHp = Math.min(newMax, safeCurHp);
+      if (targetStage === 'b_spirit' && autoEvoCost && !healedList.includes('b_spirit')) {
+        healApplied = 20;
+        healedList.push('b_spirit');
+        nextHp = Math.min(newMax, safeCurHp + 20);
+      }
+
+      d[0] = {
+        ...cur,
+        mode: 'normal',
+        stage: targetStage,
+        hpCurrent: Math.max(0, nextHp),
+        combatHealedStages: healedList
+      };
+      return {
+        ...s,
+        tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) },
+        digimons: d
+      };
+    });
+
+    const targetName = digimon.forms?.[targetStage]?.name || (targetStage === 'b_spirit' ? 'B-Spirit' : 'H-Spirit');
+    addLog({
+      type: 'evo',
+      title: `SLIDE EVOLUTION → ${targetName}!`,
+      detail: `${targetStage === 'b_spirit' ? 'H-Spirit → B-Spirit' : 'B-Spirit → H-Spirit'} | ${cost > 0 ? `-${cost} PVin` : '0 PVin (Maestria)'}${healApplied > 0 ? ' | +20 PV (1x/combate)' : ' | PV Espiritual mantido'}`
+    });
+    showToast(`Slide Evolution para ${targetName}!`, 'success');
+  };
+
+  // Purificação de Código (Scan)
+  const handlePurifyCodeScan = () => {
+    const hasEnergizante = (tamer.powers || []).some((p) => normalizeText(p.name).includes('PURIFICACAO ENERGIZANTE'));
+    const pvinGain = hasEnergizante ? 2 : 1;
+    const coracao = Number(tamer.attrs?.coracao) || 0;
+    const healRoll = hasEnergizante ? rollDie(8) : 0;
+    const hpGain = hasEnergizante ? (healRoll + coracao) : 0;
+
+    updateSheet((s) => {
+      const tc = computeTamerCalc(s.tamer);
+      const nextPvin = Math.min(tc.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + pvinGain);
+      const d = [...s.digimons];
+      if (hasEnergizante && d[0]) {
+        const curCalc = computeDigimonCalc(d[0], s.tamer, null, null, SISTEMA_FRONTIER);
+        const curHp = Number.isFinite(Number(d[0].hpCurrent)) ? Number(d[0].hpCurrent) : curCalc.hpMax;
+        d[0] = { ...d[0], hpCurrent: Math.min(curCalc.hpMax, curHp + hpGain) };
+      }
+      return {
+        ...s,
+        tamer: { ...s.tamer, pvinCurrent: nextPvin },
+        digimons: d
+      };
+    });
+
+    addLog({
+      type: 'power',
+      title: 'Purificação de Código (Scan)!',
+      total: hasEnergizante ? hpGain : undefined,
+      detail: hasEnergizante
+        ? `Purificação Energizante: +${pvinGain} PVin e +${hpGain} PV Espiritual (1d8 [${healRoll}] + ${coracao} Coração)!`
+        : `Código purificado em Digitama pacífico: +${pvinGain} PVin recuperado.`,
+      dice3d: hasEnergizante ? { sides: 8, rolls: [healRoll], chosen: healRoll, bonus: coracao, mode: 'quick' } : undefined
+    });
+    showToast(hasEnergizante ? `Scan completo! +${pvinGain} PVin e +${hpGain} PV Espiritual.` : `Scan completo! +${pvinGain} PVin.`, 'success');
+  };
+
+  // Aplica dano ou cura no Digimon / Corpo Digital (Livro 1: Armor quebra em 0 PVT | Livro 2: Quebra do Espírito em 0 PV)
+  const handleDigimonHpDelta = (delta) => {
+    let armorBroke = false;
+    let spiritBroke = false;
+    updateSheet((s) => {
+      const sys = getEntitySistema(s);
+      const idx = sys === SISTEMA_FRONTIER ? 0 : activeDigimonIdx;
+      const d = [...s.digimons];
+      const cur = d[idx];
+      const curCalc = computeDigimonCalc(cur, s.tamer, null, null, sys);
       const maxHp = Math.max(1, curCalc.hpMax);
       let nextHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : maxHp;
       let nextTemp = Math.max(0, Number(cur.hpTemp) || 0);
       let nextMode = cur.mode;
       let nextStage = cur.stage;
+      let nextTamerConditions = Array.isArray(s.tamer.conditions) ? [...s.tamer.conditions] : [];
 
       if (delta < 0) {
         let dmg = Math.abs(delta);
@@ -4468,8 +5229,16 @@ export default function App() {
         if (dmg > 0) {
           nextHp = Math.max(0, nextHp - dmg);
         }
-        // Regra oficial Armor: quando PVT chega a 0 por dano, a armadura quebra e regride para Rookie
-        if (cur.mode === 'armor' && hadTemp && nextTemp === 0) {
+
+        if (sys === SISTEMA_FRONTIER) {
+          if (nextHp <= 0 && cur.stage !== 'forma_humana') {
+            nextHp = 0;
+            nextStage = 'forma_humana';
+            if (!nextTamerConditions.some((c) => normalizeText(c).includes('CAIDO'))) nextTamerConditions.push('Caído');
+            if (!nextTamerConditions.some((c) => normalizeText(c).includes('EXAUSTO'))) nextTamerConditions.push('Exausto');
+            spiritBroke = true;
+          }
+        } else if (cur.mode === 'armor' && hadTemp && nextTemp === 0) {
           nextMode = 'normal';
           nextStage = 'novato';
           armorBroke = true;
@@ -4478,17 +5247,28 @@ export default function App() {
         nextHp = Math.min(maxHp, nextHp + delta);
       }
 
-      d[activeDigimonIdx] = {
+      d[idx] = {
         ...cur,
         mode: nextMode,
         stage: nextStage,
         hpCurrent: Math.max(0, nextHp),
         hpTemp: nextTemp
       };
-      return { ...s, digimons: d };
+      return {
+        ...s,
+        tamer: { ...s.tamer, conditions: nextTamerConditions },
+        digimons: d
+      };
     });
 
-    if (armorBroke) {
+    if (spiritBroke) {
+      addLog({
+        type: 'fail',
+        title: `QUEBRA DO ESPÍRITO: ${digiStats.activeForm.name}!`,
+        detail: 'PV Espiritual chegou a 0! O excesso de dano NÃO vazou para o PV Humano. Reverteu para Forma Humana com Caído + Exausto.'
+      });
+      showToast('Quebra do Espírito! Reverteu para Forma Humana (Caído + Exausto). Dano excedente não vazou!', 'error');
+    } else if (armorBroke) {
       addLog({
         type: 'fail',
         title: `Armadura Quebrada: ${digimon.armor?.name || 'Armor'}`,
@@ -4500,38 +5280,64 @@ export default function App() {
 
   const handleShortRest = () => {
     updateSheet((s) => {
+      const sys = getEntitySistema(s);
       const tc = computeTamerCalc(s.tamer);
+      const nextConditions = sys === SISTEMA_FRONTIER
+        ? (s.tamer.conditions || []).filter((c) => !normalizeText(c).includes('EXAUSTO'))
+        : (s.tamer.conditions || []);
       return {
         ...s,
         tamer: {
           ...s.tamer,
           hpCurrent: Math.min(tc.hpMax, (Number(s.tamer.hpCurrent) || 0) + Math.ceil(tc.hpMax * 0.5)),
-          pvinCurrent: Math.min(tc.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + Math.ceil(tc.pvinMax * 0.5))
+          pvinCurrent: Math.min(tc.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + Math.ceil(tc.pvinMax * 0.5)),
+          conditions: nextConditions
         },
         digimons: s.digimons.map((d, i) => {
-          if (i !== activeDigimonIdx) return d;
-          const dc = computeDigimonCalc(d, s.tamer);
-          return { ...d, hpCurrent: Math.min(dc.hpMax, (Number(d.hpCurrent) || 0) + Math.ceil(dc.hpMax * 0.5)) };
+          if (sys !== SISTEMA_FRONTIER && i !== activeDigimonIdx) return d;
+          const dc = computeDigimonCalc(d, s.tamer, null, null, sys);
+          return {
+            ...d,
+            hpCurrent: Math.min(dc.hpMax, (Number(d.hpCurrent) || 0) + Math.ceil(dc.hpMax * 0.5)),
+            combatHealedStages: []
+          };
         })
       };
     });
-    addLog({ type: 'info', title: 'Descanso Curto', detail: 'Recuperou 50% PV e 50% PVin.' });
-    showToast('Descanso Curto aplicado!', 'success');
+    addLog({
+      type: 'info',
+      title: 'Descanso Curto',
+      detail: isFrontier
+        ? 'Recuperou 50% PV Humano, PV Espiritual e PVin; Espírito Quebrado estabilizado (Exausto removido).'
+        : 'Recuperou 50% PV e 50% PVin.'
+    });
+    showToast(isFrontier ? 'Descanso Curto aplicado! Espírito estabilizado.' : 'Descanso Curto aplicado!', 'success');
   };
 
   const handleLongRest = () => {
     updateSheet((s) => {
+      const sys = getEntitySistema(s);
       const tc = computeTamerCalc(s.tamer);
       return {
         ...s,
         tamer: { ...s.tamer, hpCurrent: tc.hpMax, hpTemp: 0, pvinCurrent: tc.pvinMax, conditions: [] },
         digimons: s.digimons.map((d) => {
-          const dc = computeDigimonCalc(d, s.tamer, 'normal', 'novato');
+          if (sys === SISTEMA_FRONTIER) {
+            const dc = computeDigimonCalc(d, s.tamer, 'normal', 'h_spirit', SISTEMA_FRONTIER);
+            return { ...d, mode: 'normal', stage: 'forma_humana', hpCurrent: dc.hpRookie, hpTemp: 0, combatHealedStages: [], conditions: [] };
+          }
+          const dc = computeDigimonCalc(d, s.tamer, 'normal', 'novato', SISTEMA_LIVRO1);
           return { ...d, mode: 'normal', stage: 'novato', hpCurrent: dc.hpRookie, hpTemp: 0, hpBeforeBebe: null, conditions: [] };
         })
       };
     });
-    addLog({ type: 'info', title: 'Descanso Longo', detail: 'PV/PVin ao máximo, condições limpas e Digimons regredidos para Novato.' });
+    addLog({
+      type: 'info',
+      title: 'Descanso Longo',
+      detail: isFrontier
+        ? 'PV Humano, PV Espiritual e PVin restaurados a 100%, Exausto/condições limpas e retorno à Forma Humana.'
+        : 'PV/PVin ao máximo, condições limpas e Digimons regredidos para Novato.'
+    });
     showToast('Descanso Longo completo!', 'success');
   };
 
@@ -4542,7 +5348,59 @@ export default function App() {
     const type = catalogPicker?.type;
     if (!type) return;
 
-    if (type === 'digimons') {
+    if (type === 'digiespiritos') {
+      const elems = splitDualElements(item.element, item.element2);
+      const targetStage = (item.stage && item.stage !== 'forma_humana')
+        ? item.stage
+        : (digimon.stage && digimon.stage !== 'forma_humana' ? digimon.stage : 'h_spirit');
+      const pairObj = item.slidePair
+        ? frontierDigispirits.items.find((x) => normalizeText(x.name) === normalizeText(item.slidePair))
+        : null;
+
+      updateSheet((s) => {
+        const d = [...s.digimons];
+        const cur = d[0];
+        const forms = { ...(cur.forms || {}) };
+        forms[targetStage] = {
+          name: item.name,
+          type: item.type || 'Livre',
+          element: elems.element,
+          element2: elems.element2,
+          photo: item.photo || '',
+          slidePair: item.slidePair || '',
+          attacks: (item.attacks || []).map((a) => ({ ...a, id: 'atk-' + Date.now() + Math.random() }))
+        };
+        if (pairObj && pairObj.stage) {
+          const curPair = forms[pairObj.stage];
+          const isPlaceholder = !curPair?.name || curPair.name.includes('(H-Spirit)') || curPair.name.includes('(B-Spirit)') || (curPair.attacks || []).length === 0;
+          if (isPlaceholder) {
+            const pElems = splitDualElements(pairObj.element, pairObj.element2);
+            forms[pairObj.stage] = {
+              name: pairObj.name,
+              type: pairObj.type || 'Livre',
+              element: pElems.element,
+              element2: pElems.element2,
+              photo: pairObj.photo || '',
+              slidePair: pairObj.slidePair || item.name,
+              attacks: (pairObj.attacks || []).map((a) => ({ ...a, id: 'atk-' + Date.now() + Math.random() }))
+            };
+          }
+        }
+        d[0] = {
+          ...cur,
+          mode: 'normal',
+          stage: cur.stage === 'forma_humana' ? targetStage : cur.stage,
+          forms
+        };
+        return { ...s, digimons: d };
+      });
+      showToast(
+        pairObj
+          ? `${item.name} carregado (+ par de Slide Evolution ${pairObj.name} vinculado)!`
+          : `Digiespírito ${item.name} carregado!`,
+        'success'
+      );
+    } else if (type === 'digimons') {
       const elems = splitDualElements(item.element, item.element2);
       updateSheet((s) => {
         const d = [...s.digimons];
@@ -4769,10 +5627,11 @@ export default function App() {
               </div>
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-base sm:text-lg font-extrabold tracking-tight bg-gradient-to-r from-cyan-400 via-sky-300 to-orange-400 bg-clip-text text-transparent">
                   DIGIMON RPG S
                 </h1>
+                <SystemBadge sistema={currentSistema} />
                 <span className="hidden md:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-slate-700 bg-slate-900 text-slate-300">
                   {syncStatus === 'saved' && <><Cloud className="w-3 h-3 text-emerald-400" /> Nuvem</>}
                   {syncStatus === 'saving' && <><RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" /> Salvando</>}
@@ -4941,6 +5800,7 @@ export default function App() {
                   {isGM ? <><Crown className="w-3.5 h-3.5" /> MESTRE</> : <><Users className="w-3.5 h-3.5" /> JOGADOR</>}
                 </span>
                 <span className="font-bold text-white">{activeCampaign.name}</span>
+                <SystemBadge sistema={getEntitySistema(activeCampaign)} />
                 {isReadOnly && (
                   <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-200 font-bold flex items-center gap-1">
                     <Eye className="w-3.5 h-3.5" /> Visualizando ficha de {activeCampaignSheet?.ownerName || 'Jogador'} (Somente Leitura)
@@ -5117,8 +5977,8 @@ export default function App() {
               {/* ABAS */}
               <nav className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
                 {[
-                  { id: 'tamer', label: 'Domador', icon: User },
-                  { id: 'digimon', label: 'Digimon Parceiro', icon: Flame },
+                  { id: 'tamer', label: isFrontier ? 'Guerreiro Escolhido' : 'Domador', icon: User },
+                  { id: 'digimon', label: isFrontier ? 'Corpo Digital' : 'Digimon Parceiro', icon: Flame },
                   { id: 'inventory', label: 'Inventário & Loja', icon: Backpack },
                   { id: 'lore', label: 'Personagem & Sessões', icon: BookOpen },
                   { id: 'community', label: 'Digi-Blog', icon: Dna, badge: communityPosts.length },
@@ -5226,7 +6086,7 @@ export default function App() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       <div>
-                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Nome do Domador</label>
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold">{isFrontier ? 'Nome do Guerreiro Escolhido' : 'Nome do Domador'}</label>
                         <input
                           type="text"
                           value={tamer.name}
@@ -5253,9 +6113,10 @@ export default function App() {
                                   ? newTc.pvinMax
                                   : Math.min(newTc.pvinMax, Number(s.tamer.pvinCurrent) || 0);
                                 const nextTamer = { ...nextTamerBase, hpCurrent: tHp, pvinCurrent: tPvin };
+                                const sys = getEntitySistema(s);
                                 const nextDigimons = s.digimons.map((d) => {
-                                  const oldDc = computeDigimonCalc(d, s.tamer);
-                                  const newDc = computeDigimonCalc(d, nextTamer);
+                                  const oldDc = computeDigimonCalc(d, s.tamer, null, null, sys);
+                                  const newDc = computeDigimonCalc(d, nextTamer, null, null, sys);
                                   const curHp = Number.isFinite(Number(d.hpCurrent)) ? Number(d.hpCurrent) : oldDc.hpMax;
                                   const dHp = curHp >= oldDc.hpMax ? newDc.hpMax : Math.min(newDc.hpMax, curHp);
                                   return { ...d, hpCurrent: dHp };
@@ -5278,7 +6139,7 @@ export default function App() {
                       </div>
                       <div className="sm:col-span-2">
                         <label className="text-[11px] uppercase text-slate-400 font-semibold flex items-center justify-between">
-                          <span>Arquétipo ({catalogs.arquetipos.live ? 'Ao Vivo' : 'Local'})</span>
+                          <span>Arquétipo ({isFrontier ? 'Livro 2: Frontier' : (catalogs.arquetipos.live ? 'Ao Vivo' : 'Local')})</span>
                           <button onClick={() => setExpandedArchetype(!expandedArchetype)} className="text-cyan-400 text-[10px]">
                             {expandedArchetype ? 'Ocultar regra' : 'Ver regra'}
                           </button>
@@ -5288,7 +6149,7 @@ export default function App() {
                           onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, archetype: e.target.value } }))}
                           className="mt-1 w-full bg-slate-950 border border-orange-500/40 rounded-xl px-3 py-2 text-sm font-medium text-orange-200 outline-none"
                         >
-                          {catalogs.arquetipos.items.map((a) => (
+                          {activeArchetypesList.map((a) => (
                             <option key={a.id} value={a.name}>{a.name}</option>
                           ))}
                         </select>
@@ -5301,7 +6162,7 @@ export default function App() {
                         <span>XP: <strong className="text-cyan-300">{tamer.xp}</strong> / {tamerStats.nextLvlXp}</span>
                         <div className="flex gap-2">
                           <span className="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-bold">Proficiência +{prof}</span>
-                          <span className="px-2 py-0.5 rounded bg-orange-500/10 border border-orange-500/30 text-orange-300 font-bold">{getUnlockedMilestone(tamer.level)}</span>
+                          <span className="px-2 py-0.5 rounded bg-orange-500/10 border border-orange-500/30 text-orange-300 font-bold">{getUnlockedMilestone(tamer.level, currentSistema)}</span>
                         </div>
                       </div>
                       <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
@@ -5427,7 +6288,7 @@ export default function App() {
                   {/* PV */}
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-rose-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> PV do Domador</span>
+                      <span className="text-sm font-bold text-rose-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> {isFrontier ? 'PV Humano (Núcleo)' : 'PV do Domador'}</span>
                       <div className="flex items-center gap-2 text-xs">
                         <input
                           type="number"
@@ -5472,7 +6333,7 @@ export default function App() {
                   {/* PVin */}
                   <div className="space-y-2 pt-2 border-t border-slate-800">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-cyan-400 flex items-center gap-1.5"><Sparkles className="w-4 h-4" /> Pontos de Vínculo (PVin)</span>
+                      <span className="text-sm font-bold text-cyan-400 flex items-center gap-1.5"><Sparkles className="w-4 h-4" /> {isFrontier ? 'PVin (Energia Espiritual)' : 'Pontos de Vínculo (PVin)'}</span>
                       <span className="text-xs"><strong className="text-base text-cyan-300">{tamer.pvinCurrent}</strong> / {tamerStats.pvinMax}</span>
                     </div>
                     <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
@@ -5494,7 +6355,7 @@ export default function App() {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <section className="lg:col-span-6 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold uppercase text-cyan-400">Perícias do Domador (17)</h2>
+                    <h2 className="text-sm font-bold uppercase text-cyan-400">{isFrontier ? 'Perícias — Núcleo Humano (17)' : 'Perícias do Domador (17)'}</h2>
                     <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
                       {tamer.trainedSkills.length} / {tamerStats.maxSkills}
                     </span>
@@ -5502,7 +6363,10 @@ export default function App() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {TAMER_SKILLS.map((sk) => {
                       const trained = tamer.trainedSkills.includes(sk.id);
-                      const bonus = (Number(tamer.attrs[sk.attr]) || 0) + (trained ? prof : 0);
+                      const humanBonus = (Number(tamer.attrs[sk.attr]) || 0) + (trained ? prof : 0);
+                      const resRule = isFrontier && frontierResistances?.[sk.id];
+                      const effectiveBonus = resRule ? resRule.effective : humanBonus;
+                      const boostedBySpirit = Boolean(resRule && resRule.transformed && resRule.source === 'espirito');
                       return (
                         <div key={sk.id} className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-xs ${trained ? 'bg-cyan-950/40 border-cyan-500/40 text-cyan-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}`}>
                           <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
@@ -5510,9 +6374,22 @@ export default function App() {
                               ...s, tamer: { ...s.tamer, trainedSkills: trained ? s.tamer.trainedSkills.filter((x) => x !== sk.id) : [...s.tamer.trainedSkills, sk.id] }
                             }))} className="accent-cyan-400" />
                             <span className="truncate font-medium">{sk.name}</span>
+                            {boostedBySpirit && (
+                              <span title={`Regra do Maior Valor (Frontier): Humano ${formatMod(resRule.human)} vs Espírito ${formatMod(resRule.spirit)}`} className="text-[9px] px-1 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold shrink-0">
+                                Esp
+                              </span>
+                            )}
                           </label>
-                          <button onClick={() => rollD20(`Perícia: ${sk.name}`, bonus)} className="ml-2 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-cyan-300 hover:text-white font-bold">
-                            +{bonus}
+                          <button
+                            onClick={() => rollD20(boostedBySpirit ? `Resistência (Maior Valor): ${sk.name}` : `Perícia: ${sk.name}`, effectiveBonus)}
+                            title={resRule?.transformed ? `Maior Valor: Humano ${formatMod(resRule.human)} / Espírito ${formatMod(resRule.spirit)}` : undefined}
+                            className={`ml-2 px-2 py-0.5 rounded-lg font-bold ${
+                              boostedBySpirit
+                                ? 'bg-orange-600/30 hover:bg-orange-600 border border-orange-400/40 text-orange-200 hover:text-white'
+                                : 'bg-slate-800 hover:bg-cyan-600 text-cyan-300 hover:text-white'
+                            }`}
+                          >
+                            {formatMod(effectiveBonus)}
                           </button>
                         </div>
                       );
@@ -5525,14 +6402,14 @@ export default function App() {
                   <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <h2 className="text-sm font-bold uppercase text-orange-400">Poderes de Domador</h2>
+                        <h2 className="text-sm font-bold uppercase text-orange-400">{isFrontier ? 'Poderes de Guerreiro' : 'Poderes de Domador'}</h2>
                         <span className="text-[11px] text-slate-400">{tamer.powers.length} / {tamerStats.maxPowers} permitidos</span>
                       </div>
                       <button
                         onClick={() => setCatalogPicker({ type: 'poderes', search: '' })}
                         className="px-3 py-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-orange-300 text-xs font-bold flex items-center gap-1"
                       >
-                        <Plus className="w-3.5 h-3.5" /> Catálogo Ao Vivo
+                        <Plus className="w-3.5 h-3.5" /> {isFrontier ? 'Poderes Frontier (41)' : 'Catálogo Ao Vivo'}
                       </button>
                     </div>
                     <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
@@ -5568,11 +6445,11 @@ export default function App() {
                     </div>
                   </section>
 
-                  {/* Condições Ao Vivo */}
+                  {/* Condições Ao Vivo (18 oficiais, incluindo Exausto) */}
                   <ConditionsSection
-                    title="Condições Ativas (Domador)"
+                    title={isFrontier ? 'Condições Ativas (Guerreiro Escolhido)' : 'Condições Ativas (Domador)'}
                     activeConditions={tamer.conditions}
-                    allConditions={catalogs.condicoes.items}
+                    allConditions={activeConditionsCatalog}
                     isLive={catalogs.condicoes.live}
                     onToggle={(condName) => {
                       const active = tamer.conditions.includes(condName);
@@ -5597,62 +6474,185 @@ export default function App() {
           {/* ============================================================== */}
           {activeTab === 'digimon' && (
             <div className="space-y-4">
-              {/* Seletor Parceiro 1 / 2 + Modo de Evolução */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800">
-                  {[0, 1].map((idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => setActiveDigimonIdx(idx)}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
-                        activeDigimonIdx === idx ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Parceiro {idx + 1}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800 flex-wrap gap-1">
-                  {[
-                    { id: 'normal', label: 'Linha Normal', color: 'bg-cyan-600' },
-                    { id: 'armor', label: 'Armor', color: 'bg-amber-600' },
-                    { id: 'jogress', label: 'Jogress (DNA)', color: 'bg-purple-600' },
-                    { id: 'burst', label: 'Burst Mode', color: 'bg-rose-600' }
-                  ].map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => updateSheet((s) => {
-                        const d = [...s.digimons];
-                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: m.id };
-                        return { ...s, digimons: d };
-                      })}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                        digimon.mode === m.id ? `${m.color} text-white shadow` : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* PAINEL DIGIVICE DE EVOLUÇÃO */}
-              <section className="bg-gradient-to-br from-slate-900 via-slate-900 to-cyan-950/30 border border-cyan-500/30 rounded-2xl p-4 space-y-3">
+              {/* Seletor Parceiro 1 / 2 + Modo de Evolução (OCULTO no Livro 2 Frontier) */}
+              {!isFrontier && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-black uppercase text-cyan-300 flex items-center gap-2">
+                  <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800">
+                    {[0, 1].map((idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setActiveDigimonIdx(idx)}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                          activeDigimonIdx === idx ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Parceiro {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800 flex-wrap gap-1">
+                    {[
+                      { id: 'normal', label: 'Linha Normal', color: 'bg-cyan-600' },
+                      { id: 'armor', label: 'Armor', color: 'bg-amber-600' },
+                      { id: 'jogress', label: 'Jogress (DNA)', color: 'bg-purple-600' },
+                      { id: 'burst', label: 'Burst Mode', color: 'bg-rose-600' }
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => updateSheet((s) => {
+                          const d = [...s.digimons];
+                          d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: m.id };
+                          return { ...s, digimons: d };
+                        })}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          digimon.mode === m.id ? `${m.color} text-white shadow` : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* PAINEL DIGIVICE / D-TECTOR DE EVOLUÇÃO */}
+              <section className={`bg-gradient-to-br from-slate-900 via-slate-900 ${isFrontier ? 'to-orange-950/35 border-orange-500/35' : 'to-cyan-950/30 border-cyan-500/30'} border rounded-2xl p-4 space-y-3`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className={`text-sm font-black uppercase ${isFrontier ? 'text-orange-300' : 'text-cyan-300'} flex items-center gap-2`}>
                     <Cpu className="w-4 h-4 text-orange-400" />
-                    {digimon.mode === 'normal' ? 'Digievolução Tática' :
-                     digimon.mode === 'armor' ? 'Evolução Armor (Digimental)' :
-                     digimon.mode === 'jogress' ? 'Evolução Jogress (DNA)' : 'Modo Explosivo (Burst Mode)'}
+                    {isFrontier
+                      ? 'D-Tector — Evolução Espiritual (Frontier)'
+                      : (digimon.mode === 'normal' ? 'Digievolução Tática' :
+                         digimon.mode === 'armor' ? 'Evolução Armor (Digimental)' :
+                         digimon.mode === 'jogress' ? 'Evolução Jogress (DNA)' : 'Modo Explosivo (Burst Mode)')}
                   </h2>
-                  <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-                    <input type="checkbox" checked={autoEvoCost} onChange={(e) => setAutoEvoCost(e.target.checked)} className="accent-cyan-400" />
-                    Descontar PVin e aplicar Cura/PVT automaticamente
-                  </label>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {isFrontier && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSheet((s) => {
+                            const d = [...s.digimons];
+                            d[0] = { ...d[0], combatHealedStages: [] };
+                            return { ...s, digimons: d };
+                          });
+                          showToast('Trava de cura por evolução (1x/combate) resetada para novo combate!', 'info');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-bold flex items-center gap-1"
+                        title="Reseta o controle de cura de +20/+40/+60 PV (1x por estágio por combate)"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Novo Combate
+                      </button>
+                    )}
+                    <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                      <input type="checkbox" checked={autoEvoCost} onChange={(e) => setAutoEvoCost(e.target.checked)} className="accent-cyan-400" />
+                      Descontar PVin e aplicar Cura automaticamente
+                    </label>
+                  </div>
                 </div>
 
-                {digimon.mode === 'normal' && (
+                {isFrontier ? (
+                  <div className="space-y-3">
+                    {isFrontierExausto && (
+                      <div className="bg-rose-950/60 border border-rose-500/50 rounded-xl px-3 py-2 text-xs text-rose-200 flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                          Espírito Quebrado (Exausto): novas Evoluções Espirituais e Slide Evolution estão bloqueadas até estabilizar.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateSheet((s) => ({
+                            ...s,
+                            tamer: { ...s.tamer, conditions: (s.tamer.conditions || []).filter((c) => !normalizeText(c).includes('EXAUSTO')) }
+                          }))}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+                        >
+                          Estabilizar Espírito
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                      {FRONTIER_STAGES.map((st) => {
+                        const isCur = (digimon.stage || 'forma_humana') === st.id;
+                        const locked = tamer.level < st.reqLevel;
+                        const dynamicCost = getFrontierEvolutionCost(digimon.stage || 'forma_humana', st.id, tamer.powers);
+                        const alreadyHealed = (digimon.combatHealedStages || []).includes(st.id);
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => handleFrontierEvolve(st.id)}
+                            className={`p-2.5 rounded-xl border text-left transition ${
+                              isCur
+                                ? 'bg-orange-500/20 border-orange-400 shadow shadow-orange-500/15'
+                                : (st.id !== 'forma_humana' && isFrontierExausto)
+                                  ? 'bg-slate-950/40 border-slate-800 opacity-50 cursor-not-allowed'
+                                  : 'bg-slate-950/75 border-slate-800 hover:border-orange-500/45'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-black text-white truncate">{st.short}</span>
+                              {locked && <Lock className="w-3 h-3 text-slate-500 shrink-0" />}
+                            </div>
+                            <div className="text-[10px] text-orange-300 mt-0.5 truncate">
+                              {st.id === 'forma_humana'
+                                ? '0 PVin • Base'
+                                : st.sharedGroupCost
+                                  ? '8 PVin (Grupo) • Nv 20'
+                                  : `${isCur ? 'Ativo' : `${dynamicCost} PVin`} • Nv ${st.reqLevel}+`}
+                            </div>
+                            {st.hpBonus > 0 && (
+                              <div className={`text-[9px] mt-0.5 ${alreadyHealed ? 'text-slate-500 line-through' : 'text-emerald-300'}`}>
+                                +{st.attrMod} Atrib • +{st.hpBonus} PV
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* AÇÕES EXCLUSIVAS DO LIVRO 2 FRONTIER: SLIDE EVOLUTION + PURIFICAÇÃO DE CÓDIGO (SCAN) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-orange-500/20">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isReadOnly || isFrontierExausto}
+                          onClick={handleSlideEvolution}
+                          className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 disabled:opacity-45 text-white text-xs font-black flex items-center gap-1.5 shadow"
+                          title="Alterna entre H-Spirit e B-Spirit (Nv 5+). Cura de +20 PV ocorre no máx. 1x por combate."
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>
+                            Slide Evolution ({(digimon.stage === 'b_spirit') ? '→ H-Spirit' : '→ B-Spirit'})
+                          </span>
+                          <span className="px-1.5 rounded bg-black/25 text-[10px]">
+                            {(tamer.powers || []).some((p) => normalizeText(p.name).includes('MAESTRIA EM SLIDE EVOLUTION')) ? '0 PVin' : '1 PVin'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isReadOnly}
+                          onClick={handlePurifyCodeScan}
+                          className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-teal-500 hover:from-cyan-500 hover:to-teal-400 disabled:opacity-45 text-white text-xs font-black flex items-center gap-1.5 shadow"
+                          title="Purifica um inimigo a 0 PV em Digitama pacífico e recupera PVin (e PV Espiritual se tiver Purificação Energizante)."
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Purificação de Código (Scan)</span>
+                          <span className="px-1.5 rounded bg-black/25 text-[10px]">
+                            {(tamer.powers || []).some((p) => normalizeText(p.name).includes('PURIFICACAO ENERGIZANTE')) ? '+2 PVin +1d8' : '+1 PVin'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="text-[11px] text-cyan-200 font-bold bg-slate-950/90 border border-cyan-500/30 rounded-xl px-3 py-1.5">
+                        PVin: <span className="text-cyan-300 font-black">{tamer.pvinCurrent}</span> / {tamerStats.pvinMax}
+                      </div>
+                    </div>
+                  </div>
+                ) : digimon.mode === 'normal' && (
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     {NORMAL_STAGES.map((st) => {
                       const isCur = digimon.stage === st.id;
@@ -5678,7 +6678,7 @@ export default function App() {
                   </div>
                 )}
 
-                {digimon.mode === 'armor' && (
+                {!isFrontier && digimon.mode === 'armor' && (
                   <div className="flex flex-wrap items-center justify-between gap-3 bg-amber-950/30 border border-amber-500/40 rounded-xl p-3">
                     <div className="text-xs">
                       <span className="font-bold text-amber-300">Digimental: {digimon.armor.digimental}</span>
@@ -5698,7 +6698,7 @@ export default function App() {
                   </div>
                 )}
 
-                {digimon.mode === 'jogress' && (
+                {!isFrontier && digimon.mode === 'jogress' && (
                   <div className="flex flex-wrap items-center justify-between gap-3 bg-purple-950/30 border border-purple-500/40 rounded-xl p-3">
                     <div className="text-xs">
                       <span className="font-bold text-purple-300 flex items-center gap-1"><Dna className="w-3.5 h-3.5" /> Fusão: {digimon.jogress.fusion || 'DNA'}</span>
@@ -5717,7 +6717,7 @@ export default function App() {
                   </div>
                 )}
 
-                {digimon.mode === 'burst' && (
+                {!isFrontier && digimon.mode === 'burst' && (
                   <div className="space-y-2 bg-rose-950/30 border border-rose-500/40 rounded-xl p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-xs">
@@ -5782,13 +6782,31 @@ export default function App() {
                       customPhoto={digiStats.activeForm.photo}
                       onUpload={(dataUrl) => updateSheet((s) => {
                         const d = [...s.digimons];
-                        const cur = d[activeDigimonIdx];
-                        if (cur.mode === 'normal') cur.forms[cur.stage].photo = dataUrl;
-                        else cur[cur.mode].photo = dataUrl;
+                        const cur = d[effectiveDigimonIdx];
+                        if (isFrontier) {
+                          if (cur.stage === 'forma_humana') return { ...s, tamer: { ...s.tamer, photo: dataUrl } };
+                          cur.forms[cur.stage] = { ...(cur.forms[cur.stage] || {}), photo: dataUrl };
+                        } else if (cur.mode === 'normal') {
+                          cur.forms[cur.stage].photo = dataUrl;
+                        } else {
+                          cur[cur.mode].photo = dataUrl;
+                        }
                         return { ...s, digimons: d };
                       })}
                     />
-                    {digimon.mode === 'normal' && (
+                    {isFrontier ? (
+                      <button
+                        type="button"
+                        onClick={() => setCatalogPicker({
+                          type: 'digiespiritos',
+                          search: '',
+                          stageFilter: (digimon.stage && digimon.stage !== 'forma_humana') ? digimon.stage : 'ALL'
+                        })}
+                        className="w-full px-2.5 py-1 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/50 text-orange-200 text-[11px] font-bold flex items-center justify-center gap-1"
+                      >
+                        <Search className="w-3 h-3" /> Digiespíritos ({frontierDigispirits.items.length})
+                      </button>
+                    ) : digimon.mode === 'normal' && (
                       <button
                         onClick={() => setCatalogPicker({ type: 'digimons', search: '' })}
                         className="w-full px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-[11px] font-bold flex items-center justify-center gap-1"
@@ -5801,15 +6819,25 @@ export default function App() {
                   <div className="flex-1 w-full space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                       <div>
-                        <label className="text-[11px] uppercase text-slate-400 font-semibold">Nome do Digimon</label>
+                        <label className="text-[11px] uppercase text-slate-400 font-semibold">
+                          {isFrontier ? (digiStats.isHumanForm ? 'Forma Atual (Humana)' : 'Nome do Digiespírito') : 'Nome do Digimon'}
+                        </label>
                         <input
                           type="text"
+                          disabled={isFrontier && digiStats.isHumanForm}
                           value={digiStats.activeForm.name}
                           onChange={(e) => updateSheet((s) => {
                             const d = [...s.digimons];
-                            const cur = d[activeDigimonIdx];
-                            if (cur.mode === 'normal') cur.forms[cur.stage].name = e.target.value;
-                            else cur[cur.mode].name = e.target.value;
+                            const cur = d[effectiveDigimonIdx];
+                            if (isFrontier) {
+                              if (cur.stage && cur.stage !== 'forma_humana') {
+                                cur.forms[cur.stage] = { ...(cur.forms[cur.stage] || {}), name: e.target.value };
+                              }
+                            } else if (cur.mode === 'normal') {
+                              cur.forms[cur.stage].name = e.target.value;
+                            } else {
+                              cur[cur.mode].name = e.target.value;
+                            }
                             return { ...s, digimons: d };
                           })}
                           className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none"
@@ -5888,7 +6916,7 @@ export default function App() {
                 <div className="space-y-2 pt-2 border-t border-slate-800">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> PV do Digimon</span>
+                      <span className="text-sm font-bold text-emerald-400 flex items-center gap-1.5"><Heart className="w-4 h-4" /> {isFrontier ? 'PV Espiritual (Corpo Digital)' : 'PV do Digimon'}</span>
                       {(Number(digimon.hpTemp) || 0) > 0 && (
                         <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200">
                           Efetivo: {(Number(digimon.hpCurrent) || 0) + (Number(digimon.hpTemp) || 0)}
@@ -5906,9 +6934,10 @@ export default function App() {
                           if (Number.isNaN(raw)) return;
                           updateSheet((s) => {
                             const d = [...s.digimons];
-                            const curCalc = computeDigimonCalc(d[activeDigimonIdx], s.tamer);
-                            d[activeDigimonIdx] = {
-                              ...d[activeDigimonIdx],
+                            const sys = getEntitySistema(s);
+                            const curCalc = computeDigimonCalc(d[effectiveDigimonIdx], s.tamer, null, null, sys);
+                            d[effectiveDigimonIdx] = {
+                              ...d[effectiveDigimonIdx],
                               hpCurrent: Math.max(0, Math.min(curCalc.hpMax, raw))
                             };
                             return { ...s, digimons: d };
@@ -5944,8 +6973,9 @@ export default function App() {
                       type="button"
                       onClick={() => updateSheet((s) => {
                         const d = [...s.digimons];
-                        const curCalc = computeDigimonCalc(d[activeDigimonIdx], s.tamer);
-                        d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpCurrent: curCalc.hpMax };
+                        const sys = getEntitySistema(s);
+                        const curCalc = computeDigimonCalc(d[effectiveDigimonIdx], s.tamer, null, null, sys);
+                        d[effectiveDigimonIdx] = { ...d[effectiveDigimonIdx], hpCurrent: curCalc.hpMax };
                         return { ...s, digimons: d };
                       })}
                       className="px-2.5 py-1 rounded-lg text-xs font-bold border bg-cyan-950/60 hover:bg-cyan-900/70 border-cyan-500/40 text-cyan-300"
@@ -6003,11 +7033,12 @@ export default function App() {
                           <button onClick={() => updateSheet((s) => {
                             const d = [...s.digimons];
                             const cur = d[activeDigimonIdx];
-                            const oldCalc = computeDigimonCalc(cur, s.tamer);
+                            const sys = getEntitySistema(s);
+                            const oldCalc = computeDigimonCalc(cur, s.tamer, null, null, sys);
                             const oldVal = Number(cur.attrs[a.key]) || 0;
                             const nextVal = Math.max(0, oldVal - 1);
                             const nextCur = { ...cur, attrs: { ...cur.attrs, [a.key]: nextVal } };
-                            const newCalc = computeDigimonCalc(nextCur, s.tamer);
+                            const newCalc = computeDigimonCalc(nextCur, s.tamer, null, null, sys);
                             const curHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
                             const nextHp = Math.min(newCalc.hpMax, curHp);
                             d[activeDigimonIdx] = { ...nextCur, hpCurrent: nextHp };
@@ -6017,11 +7048,12 @@ export default function App() {
                           <button onClick={() => updateSheet((s) => {
                             const d = [...s.digimons];
                             const cur = d[activeDigimonIdx];
-                            const oldCalc = computeDigimonCalc(cur, s.tamer);
+                            const sys = getEntitySistema(s);
+                            const oldCalc = computeDigimonCalc(cur, s.tamer, null, null, sys);
                             const oldVal = Number(cur.attrs[a.key]) || 0;
                             const nextVal = oldVal + 1;
                             const nextCur = { ...cur, attrs: { ...cur.attrs, [a.key]: nextVal } };
-                            const newCalc = computeDigimonCalc(nextCur, s.tamer);
+                            const newCalc = computeDigimonCalc(nextCur, s.tamer, null, null, sys);
                             const curHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
                             const nextHp = curHp >= oldCalc.hpMax ? newCalc.hpMax : curHp;
                             d[activeDigimonIdx] = { ...nextCur, hpCurrent: nextHp };
@@ -6035,29 +7067,55 @@ export default function App() {
 
                 <section className="lg:col-span-7 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold uppercase text-cyan-400">Perícias do Digimon (14)</h2>
+                    <h2 className="text-sm font-bold uppercase text-cyan-400">{isFrontier ? 'Perícias — Corpo Digital (14)' : 'Perícias do Digimon (14)'}</h2>
                     <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
                       {digimon.trainedSkills.length} / {digiStats.maxSkills}
                     </span>
                   </div>
+                  {isFrontier && frontierResistances && (
+                    <div className="bg-slate-950/80 border border-cyan-500/25 rounded-xl px-2.5 py-1.5 text-[10px] text-cyan-200 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold">Regra do Maior Valor (Resistências):</span>
+                      <div className="flex items-center gap-2 font-mono font-bold">
+                        <span>FORT {formatMod(frontierResistances.fortitude.effective)}</span>
+                        <span>REF {formatMod(frontierResistances.reflexos.effective)}</span>
+                        <span>VON {formatMod(frontierResistances.vontade.effective)}</span>
+                      </div>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {DIGIMON_SKILLS.map((sk) => {
                       const trained = digimon.trainedSkills.includes(sk.id);
-                      const bonus = digiStats.eff[sk.attr] + (trained ? prof : 0);
+                      const spiritBonus = digiStats.eff[sk.attr] + (trained ? prof : 0);
+                      const resRule = isFrontier && frontierResistances?.[sk.id];
+                      const effectiveBonus = resRule ? resRule.effective : spiritBonus;
+                      const boostedByHuman = Boolean(resRule && resRule.transformed && resRule.source === 'humano');
                       return (
                         <div key={sk.id} className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-xs ${trained ? 'bg-orange-950/30 border-orange-500/40 text-orange-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}`}>
                           <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
                             <input type="checkbox" checked={trained} onChange={() => updateSheet((s) => {
                               const d = [...s.digimons];
-                              d[activeDigimonIdx].trainedSkills = trained
-                                ? d[activeDigimonIdx].trainedSkills.filter((x) => x !== sk.id)
-                                : [...d[activeDigimonIdx].trainedSkills, sk.id];
+                              d[effectiveDigimonIdx].trainedSkills = trained
+                                ? d[effectiveDigimonIdx].trainedSkills.filter((x) => x !== sk.id)
+                                : [...d[effectiveDigimonIdx].trainedSkills, sk.id];
                               return { ...s, digimons: d };
                             })} className="accent-orange-400" />
                             <span className="truncate font-medium">{sk.name}</span>
+                            {boostedByHuman && (
+                              <span title={`Regra do Maior Valor (Frontier): Humano ${formatMod(resRule.human)} vs Espírito ${formatMod(resRule.spirit)}`} className="text-[9px] px-1 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-bold shrink-0">
+                                Hum
+                              </span>
+                            )}
                           </label>
-                          <button onClick={() => rollD20(`${digiStats.activeForm.name}: ${sk.name}`, bonus)} className="ml-2 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-orange-500 text-orange-300 hover:text-white font-bold">
-                            {formatMod(bonus)}
+                          <button
+                            onClick={() => rollD20(`${digiStats.activeForm.name}: ${sk.name}${resRule?.transformed ? ' (Maior Valor)' : ''}`, effectiveBonus)}
+                            title={resRule?.transformed ? `Maior Valor: Humano ${formatMod(resRule.human)} / Espírito ${formatMod(resRule.spirit)}` : undefined}
+                            className={`ml-2 px-2 py-0.5 rounded-lg font-bold ${
+                              boostedByHuman
+                                ? 'bg-cyan-600/30 hover:bg-cyan-600 border border-cyan-400/40 text-cyan-200 hover:text-white'
+                                : 'bg-slate-800 hover:bg-orange-500 text-orange-300 hover:text-white'
+                            }`}
+                          >
+                            {formatMod(effectiveBonus)}
                           </button>
                         </div>
                       );
@@ -6148,12 +7206,12 @@ export default function App() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold uppercase text-cyan-400">Passivas do Digimon</h2>
+                    <h2 className="text-sm font-bold uppercase text-cyan-400">{isFrontier ? 'Passivas do Corpo Digital' : 'Passivas do Digimon'}</h2>
                     <button
                       onClick={() => setCatalogPicker({ type: 'passivas', search: '' })}
                       className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-xs font-bold flex items-center gap-1"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Catálogo Ao Vivo
+                      <Plus className="w-3.5 h-3.5" /> {isFrontier ? 'Passivas Frontier (17)' : 'Catálogo Ao Vivo'}
                     </button>
                   </div>
                   <div className="space-y-2">
@@ -6174,9 +7232,9 @@ export default function App() {
                 </section>
 
                 <ConditionsSection
-                  title="Condições Ativas (Digimon)"
+                  title={isFrontier ? 'Condições Ativas (Corpo Digital)' : 'Condições Ativas (Digimon)'}
                   activeConditions={digimon.conditions}
-                  allConditions={catalogs.condicoes.items}
+                  allConditions={activeConditionsCatalog}
                   isLive={catalogs.condicoes.live}
                   onToggle={(condName) => {
                     const active = digimon.conditions.includes(condName);
@@ -6223,7 +7281,7 @@ export default function App() {
                 </section>
 
                 <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-4 space-y-2">
-                  <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2"><Sparkles className="w-4 h-4" /> Plug-in Ativo (Card Slash)</h2>
+                  <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2"><Sparkles className="w-4 h-4" /> {isFrontier ? 'Plug-in Ativo (Chip de Código)' : 'Plug-in Ativo (Card Slash)'}</h2>
                   <div className="flex gap-2">
                     <input type="text" placeholder="Nenhum Plug-in ativo..." value={currentSheet.inventory.activePlugin} onChange={(e) => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, activePlugin: e.target.value } }))} className="flex-1 bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-xs text-cyan-200 outline-none" />
                     {currentSheet.inventory.activePlugin && (
@@ -6460,7 +7518,7 @@ export default function App() {
 
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-black uppercase text-cyan-300">Token do Domador</span>
+                        <span className="text-xs font-black uppercase text-cyan-300">{isFrontier ? 'Token — Forma Humana' : 'Token do Domador'}</span>
                         {isValidImageUrl(tamer.tokenPhoto) ? (
                           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                             Ativo na Mesa
@@ -6575,19 +7633,20 @@ export default function App() {
                   )}
                 </div>
 
-                {/* BLOCO 2: TOKENS DE TODAS AS EVOLUÇÕES DO DIGIMON PARCEIRO */}
+                {/* BLOCO 2: TOKENS DE TODAS AS EVOLUÇÕES DO DIGIMON / DIGIESPÍRITO */}
                 {(() => {
-                  const activeSlotKey = getActiveDigimonTokenSlot(digimon);
-                  const configuredCount = DIGIMON_TOKEN_SLOTS.filter((slot) => Boolean(getDigimonEvolutionToken(digimon, slot.key))).length;
+                  const activeSlotsList = isFrontier ? FRONTIER_TOKEN_SLOTS : DIGIMON_TOKEN_SLOTS;
+                  const activeSlotKey = getActiveDigimonTokenSlot(digimon, currentSistema);
+                  const configuredCount = activeSlotsList.filter((slot) => Boolean(getDigimonEvolutionToken(digimon, slot.key, currentSistema))).length;
                   return (
                     <div className="bg-slate-950/85 border border-orange-500/25 rounded-xl p-3.5 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-black uppercase text-orange-300 flex items-center gap-1.5">
-                            <Flame className="w-3.5 h-3.5 text-orange-400" /> Tokens das Evoluções — Parceiro {activeDigimonIdx + 1}
+                            <Flame className="w-3.5 h-3.5 text-orange-400" /> {isFrontier ? 'Tokens das Evoluções Espirituais (D-Tector)' : `Tokens das Evoluções — Parceiro ${activeDigimonIdx + 1}`}
                           </span>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/35 text-orange-200">
-                            {configuredCount}/{DIGIMON_TOKEN_SLOTS.length} importados
+                            {configuredCount}/{activeSlotsList.length} importados
                           </span>
                         </div>
 
@@ -6599,31 +7658,32 @@ export default function App() {
                               checked={digimon.tokenPixelated !== false}
                               onChange={(e) => updateSheet((s) => {
                                 const d = [...s.digimons];
-                                d[activeDigimonIdx] = { ...d[activeDigimonIdx], tokenPixelated: e.target.checked };
+                                d[effectiveDigimonIdx] = { ...d[effectiveDigimonIdx], tokenPixelated: e.target.checked };
                                 return { ...s, digimons: d };
                               })}
                               className="accent-orange-400"
                             />
                             Estilo Pixel Art
                           </label>
-                          <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
-                            {[0, 1].map((idx) => (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={() => { setActiveDigimonIdx(idx); setOpenEvoUrlSlot(null); }}
-                                className={`px-2.5 py-0.5 rounded-md transition ${
-                                  activeDigimonIdx === idx ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'
-                                }`}
-                              >
-                                Parceiro {idx + 1}
-                              </button>
-                            ))}
-                          </div>
+                          {!isFrontier && (
+                            <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
+                              {[0, 1].map((idx) => (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => { setActiveDigimonIdx(idx); setOpenEvoUrlSlot(null); }}
+                                  className={`px-2.5 py-0.5 rounded-md transition ${
+                                    activeDigimonIdx === idx ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'
+                                  }`}
+                                >
+                                  Parceiro {idx + 1}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      {/* Input de arquivo compartilhado para todas as evoluções */}
                       <input
                         ref={digiTokenFileRef}
                         type="file"
@@ -6631,18 +7691,18 @@ export default function App() {
                         className="hidden"
                         onChange={async (e) => {
                           const f = e.target.files?.[0];
-                          const targetSlot = digiTokenUploadSlotRef.current || 'novato';
+                          const targetSlot = digiTokenUploadSlotRef.current || (isFrontier ? 'h_spirit' : 'novato');
                           if (!f) return;
                           try {
                             const dataUrl = await compressTokenImageFile(f, 256, 85000);
-                            const slotInfo = DIGIMON_TOKEN_SLOTS.find((x) => x.key === targetSlot);
+                            const slotInfo = activeSlotsList.find((x) => x.key === targetSlot);
                             updateSheet((s) => {
                               const d = [...s.digimons];
-                              const cur = d[activeDigimonIdx];
+                              const cur = d[effectiveDigimonIdx];
                               const nextMap = { ...(cur.evolutionTokens || {}), [targetSlot]: dataUrl };
-                              d[activeDigimonIdx] = {
+                              d[effectiveDigimonIdx] = {
                                 ...cur,
-                                tokenPhoto: targetSlot === 'novato' ? '' : (cur.tokenPhoto || ''),
+                                tokenPhoto: (targetSlot === 'novato' || targetSlot === 'h_spirit') ? '' : (cur.tokenPhoto || ''),
                                 evolutionTokens: nextMap,
                                 tokenPixelated: cur.tokenPixelated !== undefined ? cur.tokenPixelated : true
                               };
@@ -6656,12 +7716,11 @@ export default function App() {
                         }}
                       />
 
-                      {/* Grid com todas as 8 evoluções */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                        {DIGIMON_TOKEN_SLOTS.map((slot) => {
+                        {activeSlotsList.map((slot) => {
                           const formObj = getDigimonFormBySlot(digimon, slot.key);
                           const formName = formObj?.name || slot.label;
-                          const customToken = getDigimonEvolutionToken(digimon, slot.key);
+                          const customToken = getDigimonEvolutionToken(digimon, slot.key, currentSistema);
                           const hasCustom = isValidImageUrl(customToken);
                           const isActiveForm = activeSlotKey === slot.key;
                           const isUrlOpen = openEvoUrlSlot === slot.key;
@@ -7101,15 +8160,15 @@ export default function App() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 overflow-y-auto pr-1">
               {[
-                { key: 'digimons', label: 'Digimons' },
-                { key: 'poderes', label: 'Poderes' },
-                { key: 'itens', label: 'Itens' },
-                { key: 'arquetipos', label: 'Arquétipos' },
-                { key: 'passivas', label: 'Passivas' },
-                { key: 'condicoes', label: 'Condições' },
-                { key: 'armor', label: 'Armor' },
-                { key: 'jogress', label: 'Jogress' },
-                { key: 'burst', label: 'Burst Mode' }
+                { key: 'digimons', label: 'Digimons (L1)' },
+                { key: 'poderes', label: 'Poderes (L1)' },
+                { key: 'itens', label: 'Itens & Loja' },
+                { key: 'arquetipos', label: 'Arquétipos (L1)' },
+                { key: 'passivas', label: 'Passivas (L1)' },
+                { key: 'condicoes', label: 'Condições (18)' },
+                { key: 'armor', label: 'Armor (L1)' },
+                { key: 'jogress', label: 'Jogress (L1)' },
+                { key: 'burst', label: 'Burst Mode (L1)' }
               ].map((cat) => {
                 const info = catalogs[cat.key];
                 return (
@@ -7124,6 +8183,19 @@ export default function App() {
                   </div>
                 );
               })}
+              <div className={`sm:col-span-3 p-3 rounded-xl border ${frontierDigispirits.live ? 'bg-orange-950/30 border-orange-500/45' : 'bg-amber-950/20 border-amber-500/35'}`}>
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-black text-orange-200 flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5 text-orange-400" /> Livro 2 — Frontier (Digiespíritos, 41 Poderes, 18 Arquétipos, 17 Passivas)
+                  </span>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${frontierDigispirits.live ? 'bg-emerald-500/20 text-emerald-300' : 'bg-orange-500/20 text-orange-200'}`}>
+                    {frontierDigispirits.live ? 'Catálogo Ao Vivo (H/B/A/Z-Spirit)' : 'Base Oficial Integrada'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1">
+                  {frontierDigispirits.items.length} Digiespíritos carregados (H-SPIRIT, B-SPIRIT e futuras abas A/Z-SPIRIT do Catálogo Oficial) • Bestiário 100% compartilhado.
+                </div>
+              </div>
             </div>
 
             {/* Adicionar Link CSV Extra ou Importar Arquivo CSV */}
@@ -7194,16 +8266,35 @@ export default function App() {
       )}
 
       {/* ================================================================== */}
-      {/* MODAL: SELETOR PESQUISÁVEL DE CATÁLOGO AO VIVO                     */}
+      {/* MODAL: SELETOR PESQUISÁVEL DE CATÁLOGO (ISOLADO POR LIVRO)         */}
       {/* ================================================================== */}
-      {catalogPicker && (
+      {catalogPicker && (() => {
+        const pickerItems =
+          catalogPicker.type === 'digiespiritos'
+            ? frontierDigispirits.items
+            : (catalogPicker.type === 'poderes' && isFrontier)
+              ? activePowersCatalog
+              : (catalogPicker.type === 'passivas' && isFrontier)
+                ? activePassivesCatalog
+                : (catalogs[catalogPicker.type]?.items || []);
+        const pickerTitle =
+          catalogPicker.type === 'digiespiritos'
+            ? 'Digiespíritos (Livro 2: Frontier)'
+            : (catalogPicker.type === 'poderes' && isFrontier)
+              ? 'Poderes de Guerreiro (Frontier)'
+              : (catalogPicker.type === 'passivas' && isFrontier)
+                ? 'Passivas (Frontier)'
+                : `Catálogo: ${catalogPicker.type}`;
+        const stageFilter = catalogPicker.stageFilter || 'ALL';
+        return (
         <div className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-2xl w-full p-5 space-y-3 shadow-2xl max-h-[85vh] flex flex-col">
+          <div className={`bg-slate-900 border ${isFrontier ? 'border-orange-500/45' : 'border-cyan-500/40'} rounded-2xl max-w-2xl w-full p-5 space-y-3 shadow-2xl max-h-[85vh] flex flex-col`}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-bold text-cyan-300 uppercase">
-                  Catálogo: {catalogPicker.type} ({catalogs[catalogPicker.type]?.items.length || 0})
+                <h2 className={`text-base font-bold uppercase ${isFrontier ? 'text-orange-300' : 'text-cyan-300'}`}>
+                  {pickerTitle} ({pickerItems.length})
                 </h2>
+                <SystemBadge sistema={currentSistema} />
                 {catalogPicker.type === 'itens' && (
                   <span className="text-xs font-black px-2.5 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300">
                     Saldo: {(Number(currentSheet.inventory.bits) || 0).toLocaleString('pt-BR')} B$
@@ -7217,19 +8308,46 @@ export default function App() {
               <input
                 type="text"
                 autoFocus
-                placeholder="Pesquisar por nome, elemento ou tipo..."
+                placeholder="Pesquisar por nome, elemento ou descrição..."
                 value={catalogPicker.search}
                 onChange={(e) => setCatalogPicker({ ...catalogPicker, search: e.target.value })}
                 className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl pl-9 pr-3 py-2 text-xs outline-none"
               />
             </div>
 
+            {catalogPicker.type === 'digiespiritos' && (
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'ALL', label: 'Todos' },
+                  { id: 'h_spirit', label: 'H-Spirit' },
+                  { id: 'b_spirit', label: 'B-Spirit' },
+                  { id: 'a_spirit', label: 'A-Spirit' },
+                  { id: 'z_spirit', label: 'Z-Spirit' },
+                  { id: 'ancestral', label: 'Ancestral' }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setCatalogPicker({ ...catalogPicker, stageFilter: f.id })}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                      stageFilter === f.id
+                        ? 'bg-orange-600 border-orange-400 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-              {(catalogs[catalogPicker.type]?.items || [])
+              {pickerItems
                 .filter((it) => {
+                  if (catalogPicker.type === 'digiespiritos' && stageFilter !== 'ALL' && it.stage !== stageFilter) return false;
                   const q = normalizeText(catalogPicker.search);
                   if (!q) return true;
-                  return normalizeText(it.name).includes(q) || normalizeText(it.element).includes(q) || normalizeText(it.type).includes(q) || normalizeText(it.desc).includes(q);
+                  return normalizeText(it.name).includes(q) || normalizeText(it.element).includes(q) || normalizeText(it.type).includes(q) || normalizeText(it.desc).includes(q) || normalizeText(it.slidePair).includes(q);
                 })
                 .map((it) => {
                   const shopQty = Math.max(1, Number(catalogQtyMap[it.id]) || 1);
@@ -7250,6 +8368,9 @@ export default function App() {
                           {ownedQty > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/30 text-cyan-200 font-bold">Na mochila: {ownedQty}x</span>}
                           {it.rawCost && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{it.rawCost}</span>}
                           {it.pvt && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">+{it.pvt} PVT</span>}
+                          {it.stage && <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-orange-500/25 border border-orange-500/40 text-orange-200">{FRONTIER_STAGES.find((s) => s.id === it.stage)?.short || it.stage}</span>}
+                          {it.slidePair && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-500/35 text-purple-200">Slide ↔ {it.slidePair}</span>}
+                          {it.category === 'novo_exclusivo_frontier' && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/40 text-fuchsia-200">Exclusivo Frontier</span>}
                         </div>
                         {it.desc && <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{it.desc}</p>}
                       </div>
@@ -7306,41 +8427,156 @@ export default function App() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
-      {/* MODAL: MINHAS FICHAS */}
+      {/* MODAL: MINHAS FICHAS (COM ABA DEDICADA PARA CRIAR NOVA FICHA POR LIVRO) */}
       {sheetsModalOpen && (
-        <div className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-cyan-500/30 rounded-2xl max-w-lg w-full p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-cyan-300">Minhas Fichas ({sheets.length})</h2>
-              <button onClick={() => setSheetsModalOpen(false)}><X className="w-5 h-5 text-slate-400" /></button>
+        <div className="fixed inset-0 z-[55] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-cyan-500/35 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[88vh] flex flex-col">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-black text-cyan-300 flex items-center gap-2">
+                <FolderOpen className="w-5 h-5" /> Fichas de Personagem
+              </h2>
+              <button onClick={() => { setSheetsModalOpen(false); setSheetsModalTab('list'); }} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
             </div>
-            <div className="flex gap-2">
-              <button onClick={() => { addNewSheet(createBlankSheet(`Domador ${sheets.length + 1}`)); setSheetsModalOpen(false); }} className="flex-1 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">+ Nova Ficha Limpa</button>
-              <button onClick={() => { addNewSheet(createExampleSheet()); setSheetsModalOpen(false); }} className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-200 text-xs font-bold">Exemplo (Agumon)</button>
+
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setSheetsModalTab('list')}
+                className={`py-2 rounded-lg text-xs font-black transition ${
+                  sheetsModalTab === 'list' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Minhas Fichas ({sheets.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSheetsModalTab('create')}
+                className={`py-2 rounded-lg text-xs font-black transition flex items-center justify-center gap-1 ${
+                  sheetsModalTab === 'create' ? 'bg-gradient-to-r from-cyan-600 to-orange-500 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" /> Criar Nova Ficha (Escolher Livro)
+              </button>
             </div>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
-              {sheets.map((sh) => (
-                <div key={sh.id} className={`p-3 rounded-xl border flex items-center justify-between ${sh.id === currentSheet.id ? 'bg-cyan-950/50 border-cyan-400' : 'bg-slate-950 border-slate-800'}`}>
-                  <button onClick={() => { setActiveSheetId(sh.id); setSheetsModalOpen(false); }} className="text-left flex-1">
-                    <div className="text-sm font-bold text-white">{sh.tamer.name}</div>
-                    <div className="text-[11px] text-slate-400">Nv {sh.tamer.level}</div>
-                  </button>
-                  {sheets.length > 1 && (
-                    <button onClick={() => setConfirmModal({
-                      title: 'Excluir Ficha',
-                      message: `Excluir "${sh.tamer.name}" permanentemente?`,
-                      onConfirm: () => {
-                        setSheets((p) => { const n = p.filter((x) => x.id !== sh.id); if (activeSheetId === sh.id) setActiveSheetId(n[0]?.id); return n; });
-                        if (user && db) deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', sh.id));
-                        setConfirmModal(null);
-                      }
-                    })} className="p-1.5 text-rose-400 hover:bg-rose-950 rounded-lg"><Trash2 className="w-4 h-4" /></button>
-                  )}
+
+            {sheetsModalTab === 'list' ? (
+              <div className="space-y-3 flex-1 overflow-y-auto pr-1">
+                <button
+                  type="button"
+                  onClick={() => setSheetsModalTab('create')}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-600/25 to-orange-500/25 hover:from-cyan-600/40 hover:to-orange-500/40 border border-cyan-500/40 text-cyan-200 text-xs font-black flex items-center justify-center gap-1.5 transition"
+                >
+                  <Plus className="w-4 h-4" /> Criar Nova Ficha (Livro 1 Base ou Livro 2 Frontier)
+                </button>
+                <div className="space-y-2">
+                  {sheets.map((sh) => {
+                    const shSys = getEntitySistema(sh);
+                    return (
+                      <div key={sh.id} className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${sh.id === currentSheet.id ? 'bg-cyan-950/50 border-cyan-400' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`}>
+                        <button onClick={() => { setActiveSheetId(sh.id); setSheetsModalOpen(false); }} className="text-left flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-white truncate">{sh.tamer.name}</span>
+                            <SystemBadge sistema={shSys} />
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                            Nv {sh.tamer.level} • {sh.tamer.archetype || (shSys === SISTEMA_FRONTIER ? 'Guerreiro Escolhido' : 'Domador')}
+                          </div>
+                        </button>
+                        {sheets.length > 1 && (
+                          <button onClick={() => setConfirmModal({
+                            title: 'Excluir Ficha',
+                            message: `Excluir "${sh.tamer.name}" permanentemente?`,
+                            onConfirm: () => {
+                              setSheets((p) => { const n = p.filter((x) => x.id !== sh.id); if (activeSheetId === sh.id) setActiveSheetId(n[0]?.id); return n; });
+                              if (user && db) deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', sh.id));
+                              setConfirmModal(null);
+                            }
+                          })} className="p-1.5 text-rose-400 hover:bg-rose-950 rounded-lg shrink-0"><Trash2 className="w-4 h-4" /></button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
+              </div>
+            ) : (
+              <div className="space-y-4 flex-1 overflow-y-auto pr-1">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] uppercase font-bold text-slate-300">1. Escolha o Livro da Nova Ficha</label>
+                  <SystemPickerCards
+                    value={newSheetSistemaDraft}
+                    onChange={setNewSheetSistemaDraft}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] uppercase font-bold text-slate-300">
+                    2. Nome do {newSheetSistemaDraft === SISTEMA_FRONTIER ? 'Guerreiro Escolhido' : 'Domador'} (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={newSheetSistemaDraft === SISTEMA_FRONTIER ? 'Ex.: Takuya, Koji, Zoe...' : `Ex.: Domador ${sheets.length + 1}`}
+                    value={newSheetNameDraft}
+                    onChange={(e) => setNewSheetNameDraft(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = newSheetNameDraft.trim();
+                      const created = newSheetSistemaDraft === SISTEMA_FRONTIER
+                        ? createBlankFrontierSheet(clean || `Guerreiro ${sheets.length + 1}`)
+                        : createBlankSheet(clean || `Domador ${sheets.length + 1}`);
+                      addNewSheet(created);
+                      setActiveTab('tamer');
+                      setNewSheetNameDraft('');
+                      setSheetsModalTab('list');
+                      setSheetsModalOpen(false);
+                      showToast(
+                        newSheetSistemaDraft === SISTEMA_FRONTIER
+                          ? `Ficha Frontier "${created.tamer.name}" criada!`
+                          : `Ficha Livro 1 "${created.tamer.name}" criada!`,
+                        'success'
+                      );
+                    }}
+                    className={`py-2.5 px-3 rounded-xl text-white text-xs font-black shadow transition ${
+                      newSheetSistemaDraft === SISTEMA_FRONTIER
+                        ? 'bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400'
+                        : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500'
+                    }`}
+                  >
+                    + Criar Ficha Limpa ({newSheetSistemaDraft === SISTEMA_FRONTIER ? 'Frontier' : 'Livro 1'})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const created = newSheetSistemaDraft === SISTEMA_FRONTIER
+                        ? createFrontierExampleSheet()
+                        : createExampleSheet();
+                      addNewSheet(created);
+                      setActiveTab('tamer');
+                      setNewSheetNameDraft('');
+                      setSheetsModalTab('list');
+                      setSheetsModalOpen(false);
+                      showToast(
+                        newSheetSistemaDraft === SISTEMA_FRONTIER
+                          ? 'Ficha Exemplo Frontier (Agnimon + Vritramon) criada!'
+                          : 'Ficha Exemplo Livro 1 (Tai & Agumon) criada!',
+                        'success'
+                      );
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition"
+                  >
+                    {newSheetSistemaDraft === SISTEMA_FRONTIER ? 'Criar Exemplo (Agnimon)' : 'Criar Exemplo (Agumon)'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -10827,12 +12063,87 @@ function AuthScreen({ isModal = false, onContinueLocal, onAuthSuccess, onOpenSys
 }
 
 // ============================================================================
+// SUBCOMPONENTES: SELO & SELETOR DE LIVRO (LIVRO 1 BASE vs LIVRO 2 FRONTIER)
+// ============================================================================
+function SystemBadge({ sistema = SISTEMA_LIVRO1, size = 'xs' }) {
+  const isF = sistema === SISTEMA_FRONTIER;
+  const pad = size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-1.5 py-0.5 text-[9px]';
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-md font-black uppercase tracking-wider border shrink-0 ${pad} ${
+        isF
+          ? 'bg-gradient-to-r from-orange-500/25 to-amber-500/25 border-orange-400/60 text-orange-200'
+          : 'bg-cyan-500/15 border-cyan-400/45 text-cyan-200'
+      }`}
+      title={isF ? 'Livro 2: Expansão Frontier (Guerreiros Escolhidos)' : 'Livro 1: Base (Domadores & Parceiros)'}
+    >
+      {isF ? <Flame className="w-2.5 h-2.5 text-orange-400" /> : <Cpu className="w-2.5 h-2.5 text-cyan-400" />}
+      <span>{isF ? 'FRONTIER' : 'LIVRO 1'}</span>
+    </span>
+  );
+}
+
+function SystemPickerCards({ value = SISTEMA_LIVRO1, onChange, compact = false }) {
+  const options = [
+    {
+      id: SISTEMA_LIVRO1,
+      badge: 'LIVRO 1 — BASE',
+      title: 'Domadores & Parceiros',
+      desc: 'Sistema tradicional com parceiros Digimon, Bebê II, Parceiro 2, Armor, Jogress e Burst Mode.',
+      activeClass: 'bg-cyan-950/55 border-cyan-400 shadow-lg shadow-cyan-500/15',
+      badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40',
+      icon: Cpu,
+      iconColor: 'text-cyan-400'
+    },
+    {
+      id: SISTEMA_FRONTIER,
+      badge: 'LIVRO 2 — FRONTIER',
+      title: 'Guerreiros Escolhidos',
+      desc: 'Campanha 100% Frontier: D-Tector, Digiespíritos (H/B/A/Z-Spirit), Slide Evolution e Scan.',
+      activeClass: 'bg-orange-950/55 border-orange-400 shadow-lg shadow-orange-500/15',
+      badgeClass: 'bg-orange-500/20 text-orange-200 border-orange-400/40',
+      icon: Flame,
+      iconColor: 'text-orange-400'
+    }
+  ];
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      {options.map((opt) => {
+        const Icon = opt.icon;
+        const selected = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => onChange(opt.id)}
+            className={`text-left rounded-xl border transition ${compact ? 'p-2.5 space-y-1' : 'p-3.5 space-y-1.5'} ${
+              selected ? opt.activeClass : 'bg-slate-950/80 border-slate-800 hover:border-slate-600'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase border ${opt.badgeClass}`}>
+                <Icon className={`w-3 h-3 ${opt.iconColor}`} /> {opt.badge}
+              </span>
+              {selected && <CheckCircle2 className={`w-4 h-4 ${opt.iconColor} shrink-0`} />}
+            </div>
+            <div className={`${compact ? 'text-xs' : 'text-sm'} font-black text-white`}>{opt.title}</div>
+            <p className={`${compact ? 'text-[10px]' : 'text-[11px]'} text-slate-300 leading-snug`}>{opt.desc}</p>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ============================================================================
 // SUBCOMPONENTE: MODAL DE MESAS & AVENTURAS (CRIAR / ENTRAR / LISTAR)
 // ============================================================================
 function CampaignsModal({
   user, campaigns, activeCampaignId, onClose, onOpenLogin,
   onCreateCampaign, onJoinCampaign, onOpenCampaign, onCopyCode, onLeaveOrDelete, showToast
 }) {
+  const [newSistema, setNewSistema] = useState(SISTEMA_LIVRO1);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newBanner, setNewBanner] = useState('');
@@ -10900,11 +12211,12 @@ function CampaignsModal({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setBusy(true);
-                  const ok = await onCreateCampaign(newName, newDesc, newBanner);
+                  const ok = await onCreateCampaign(newName, newDesc, newBanner, newSistema);
                   if (ok) {
                     setNewName('');
                     setNewDesc('');
                     setNewBanner('');
+                    setNewSistema(SISTEMA_LIVRO1);
                     setBannerUrlInput('');
                     setShowBannerUrlBox(false);
                   }
@@ -10914,6 +12226,10 @@ function CampaignsModal({
               >
                 <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                   <Crown className="w-4 h-4" /> Criar Nova Mesa (Mestre)
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">1. Livro da Campanha (Bestiário compartilhado)</span>
+                  <SystemPickerCards value={newSistema} onChange={setNewSistema} compact />
                 </div>
                 <input
                   type="text"
@@ -11096,6 +12412,7 @@ function CampaignsModal({
                     <div className="relative z-10 min-w-0 flex-1">
                       <div className="text-sm font-black text-white flex items-center gap-2 flex-wrap drop-shadow">
                         <span className="truncate">{c.name}</span>
+                        <SystemBadge sistema={getEntitySistema(c)} />
                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900/90 border border-cyan-500/30 text-cyan-300">{c.inviteCode}</span>
                       </div>
                       {c.description && <p className="text-[11px] text-slate-200/90 truncate drop-shadow mt-0.5">{c.description}</p>}
@@ -11148,7 +12465,7 @@ function CampaignsModal({
                       </>
                     )}
                     <div className="relative z-10 min-w-0 flex-1">
-                      <div className="text-sm font-black text-white truncate drop-shadow">{c.name}</div>
+                      <div className="text-sm font-black text-white flex items-center gap-2 flex-wrap drop-shadow"><span className="truncate">{c.name}</span><SystemBadge sistema={getEntitySistema(c)} /></div>
                       <div className="text-[11px] text-slate-200/85 drop-shadow">Mestre: {c.gmName}</div>
                       {c.description && <p className="text-[11px] text-slate-300/85 truncate drop-shadow mt-0.5">{c.description}</p>}
                     </div>
@@ -11179,7 +12496,21 @@ function CampaignDashboard({
   onCopyCode, onOpenSheet, onCreateBlank, onImportPersonal, onDeleteSheet,
   onUpdateBanner, showToast
 }) {
-  const [selectedImportId, setSelectedImportId] = useState(personalSheets[0]?.id || '');
+  const campSistema = getEntitySistema(campaign);
+  const isCampFrontier = campSistema === SISTEMA_FRONTIER;
+  const compatiblePersonalSheets = useMemo(
+    () => (personalSheets || []).filter((ps) => getEntitySistema(ps) === campSistema),
+    [personalSheets, campSistema]
+  );
+  const incompatibleCount = (personalSheets || []).length - compatiblePersonalSheets.length;
+
+  const [selectedImportId, setSelectedImportId] = useState('');
+  useEffect(() => {
+    if (!compatiblePersonalSheets.some((ps) => ps.id === selectedImportId)) {
+      setSelectedImportId(compatiblePersonalSheets[0]?.id || '');
+    }
+  }, [compatiblePersonalSheets, selectedImportId]);
+
   const [editingBanner, setEditingBanner] = useState(false);
   const [bannerUrlDraft, setBannerUrlDraft] = useState('');
   const [savingBanner, setSavingBanner] = useState(false);
@@ -11204,13 +12535,16 @@ function CampaignDashboard({
   };
 
   const getQuickSheetSummary = (sh) => {
+    const sys = getEntitySistema(sh);
     const t = sh.tamer || {};
     const tc = computeTamerCalc(t);
     const d0 = sh.digimons?.[0];
-    const dc = d0 ? computeDigimonCalc(d0, t) : null;
-    const digiName = dc?.activeForm?.name || 'Sem Digimon';
+    const dc = d0 ? computeDigimonCalc(d0, t, null, null, sys) : null;
+    const digiName = sys === SISTEMA_FRONTIER
+      ? (dc?.isHumanForm ? 'Forma Humana' : (dc?.activeForm?.name || 'Digiespírito'))
+      : (dc?.activeForm?.name || 'Sem Digimon');
     const conds = [...(t.conditions || []), ...(d0?.conditions || [])];
-    return { hpMax: tc.hpMax, pvinMax: tc.pvinMax, digiName, digiHp: d0?.hpCurrent ?? 0, digiHpMax: dc?.hpMax ?? 0, conds };
+    return { sys, hpMax: tc.hpMax, pvinMax: tc.pvinMax, digiName, digiHp: d0?.hpCurrent ?? 0, digiHpMax: dc?.hpMax ?? 0, conds };
   };
 
   return (
@@ -11238,6 +12572,7 @@ function CampaignDashboard({
               }`}>
                 {isGM ? 'PAINEL DO MESTRE (SOMENTE LEITURA)' : 'ÁREA DO JOGADOR'}
               </span>
+              <SystemBadge sistema={campSistema} size="sm" />
               <span className="text-xs text-slate-300 drop-shadow">Mestre: <strong className="text-white">{campaign.gmName}</strong></span>
               {isGM && onUpdateBanner && (
                 <button
@@ -11379,22 +12714,22 @@ function CampaignDashboard({
               <Plus className="w-4 h-4" /> Criar Nova Ficha na Mesa
             </button>
 
-            {personalSheets.length > 0 && (
+            {compatiblePersonalSheets.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
                 <select
                   value={selectedImportId}
                   onChange={(e) => setSelectedImportId(e.target.value)}
                   className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none"
                 >
-                  {personalSheets.map((ps) => (
+                  {compatiblePersonalSheets.map((ps) => (
                     <option key={ps.id} value={ps.id}>
-                      {ps.tamer?.name || 'Domador'} (Nv {ps.tamer?.level || 1})
+                      {ps.tamer?.name || (isCampFrontier ? 'Guerreiro' : 'Domador')} (Nv {ps.tamer?.level || 1})
                     </option>
                   ))}
                 </select>
                 <button
                   onClick={() => {
-                    const found = personalSheets.find((ps) => ps.id === selectedImportId) || personalSheets[0];
+                    const found = compatiblePersonalSheets.find((ps) => ps.id === selectedImportId) || compatiblePersonalSheets[0];
                     if (found) onImportPersonal(found);
                   }}
                   className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/30 text-cyan-200 text-xs font-bold"
@@ -11402,7 +12737,11 @@ function CampaignDashboard({
                   Copiar Ficha Pessoal p/ Mesa
                 </button>
               </div>
-            )}
+            ) : incompatibleCount > 0 ? (
+              <span className="text-[11px] text-amber-300/90">
+                Suas {incompatibleCount} ficha(s) pessoal(is) são de outro livro. Crie uma nova ficha compatível acima ({isCampFrontier ? 'Livro 2: Frontier' : 'Livro 1: Base'}).
+              </span>
+            ) : null}
           </div>
         </section>
       )}
@@ -11452,7 +12791,7 @@ function CampaignDashboard({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="text-sm font-black text-white truncate">{sh.tamer?.name || 'Domador'}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap"><span className="text-sm font-black text-white truncate">{sh.tamer?.name || (sum.sys === SISTEMA_FRONTIER ? 'Guerreiro' : 'Domador')}</span><SystemBadge sistema={sum.sys} /></div>
                         <div className="text-[11px] text-cyan-300 truncate">
                           Nv {sh.tamer?.level || 1} • {sh.tamer?.archetype || 'Arquétipo'}
                         </div>
@@ -11476,7 +12815,7 @@ function CampaignDashboard({
                   {/* Barras rápidas de status */}
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
-                      <span className="text-[10px] uppercase text-rose-400 block">PV Domador</span>
+                      <span className="text-[10px] uppercase text-rose-400 block">{sum.sys === SISTEMA_FRONTIER ? 'PV Humano' : 'PV Domador'}</span>
                       <span className="text-xs font-black text-white">{sh.tamer?.hpCurrent ?? 0} / {sum.hpMax}</span>
                     </div>
                     <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
@@ -11484,7 +12823,7 @@ function CampaignDashboard({
                       <span className="text-xs font-black text-cyan-300">{sh.tamer?.pvinCurrent ?? 0} / {sum.pvinMax}</span>
                     </div>
                     <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
-                      <span className="text-[10px] uppercase text-emerald-400 block">PV Digimon</span>
+                      <span className="text-[10px] uppercase text-emerald-400 block">{sum.sys === SISTEMA_FRONTIER ? 'PV Espiritual' : 'PV Digimon'}</span>
                       <span className="text-xs font-black text-emerald-300">{sum.digiHp} / {sum.digiHpMax}</span>
                     </div>
                   </div>
@@ -12171,33 +13510,41 @@ function TokenMiniSheet({
   // MODO A: FICHA REDUZIDA DE JOGADOR (DOMADOR & DIGIMON)
   // =========================================================================
   if (linkedSheet) {
+    const shSistema = getEntitySistema(linkedSheet);
+    const shIsFrontier = shSistema === SISTEMA_FRONTIER;
     const t = linkedSheet.tamer || {};
-    const d = linkedSheet.digimons?.[digiIdx] || linkedSheet.digimons?.[0];
+    const d = linkedSheet.digimons?.[shIsFrontier ? 0 : digiIdx] || linkedSheet.digimons?.[0];
     const tc = computeTamerCalc(t);
-    const dc = d ? computeDigimonCalc(d, t) : null;
+    const dc = d ? computeDigimonCalc(d, t, null, null, shSistema) : null;
+    const miniFrontierRes = shIsFrontier ? computeFrontierResistances(t, d, dc) : null;
     const prof = tc.prof;
 
     const stageLabel = !d
       ? ''
-      : d.mode === 'armor'
-        ? `Armor (${d.armor?.digimental || 'Digimental'})`
-        : d.mode === 'jogress'
-          ? 'Jogress (DNA)'
-          : d.mode === 'burst'
-            ? `Burst Mode (${d.burst?.turnsLeft ?? 3}t)`
-            : (NORMAL_STAGES.find((s) => s.id === d.stage)?.short || 'Novato');
+      : shIsFrontier
+        ? (FRONTIER_STAGES.find((s) => s.id === (d.stage || 'forma_humana'))?.short || 'Forma Humana')
+        : d.mode === 'armor'
+          ? `Armor (${d.armor?.digimental || 'Digimental'})`
+          : d.mode === 'jogress'
+            ? 'Jogress (DNA)'
+            : d.mode === 'burst'
+              ? `Burst Mode (${d.burst?.turnsLeft ?? 3}t)`
+              : (NORMAL_STAGES.find((s) => s.id === d.stage)?.short || 'Novato');
 
     const handleMiniDigimonHpDelta = (delta) => {
       if (!canEditLinkedSheet || !d || !dc) return;
       onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const sys = getEntitySistema(s);
+        const targetIdx = sys === SISTEMA_FRONTIER ? 0 : digiIdx;
         const list = [...s.digimons];
-        const cur = list[digiIdx] || list[0];
-        const calc = computeDigimonCalc(cur, s.tamer);
+        const cur = list[targetIdx] || list[0];
+        const calc = computeDigimonCalc(cur, s.tamer, null, null, sys);
         const maxHp = Math.max(1, calc.hpMax);
         let nextHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : maxHp;
         let nextTemp = Math.max(0, Number(cur.hpTemp) || 0);
         let nextMode = cur.mode;
         let nextStage = cur.stage;
+        let nextTamerConds = Array.isArray(s.tamer.conditions) ? [...s.tamer.conditions] : [];
 
         if (delta < 0) {
           let dmg = Math.abs(delta);
@@ -12208,15 +13555,20 @@ function TokenMiniSheet({
             dmg -= absorbed;
           }
           if (dmg > 0) nextHp = Math.max(0, nextHp - dmg);
-          if (cur.mode === 'armor' && hadTemp && nextTemp === 0) {
+          if (sys === SISTEMA_FRONTIER && nextHp <= 0 && cur.stage !== 'forma_humana') {
+            nextHp = 0;
+            nextStage = 'forma_humana';
+            if (!nextTamerConds.some((c) => normalizeText(c).includes('CAIDO'))) nextTamerConds.push('Caído');
+            if (!nextTamerConds.some((c) => normalizeText(c).includes('EXAUSTO'))) nextTamerConds.push('Exausto');
+          } else if (sys !== SISTEMA_FRONTIER && cur.mode === 'armor' && hadTemp && nextTemp === 0) {
             nextMode = 'normal';
             nextStage = 'novato';
           }
         } else {
           nextHp = Math.min(maxHp, nextHp + delta);
         }
-        list[digiIdx] = { ...cur, mode: nextMode, stage: nextStage, hpCurrent: nextHp, hpTemp: nextTemp };
-        return { ...s, digimons: list };
+        list[targetIdx] = { ...cur, mode: nextMode, stage: nextStage, hpCurrent: nextHp, hpTemp: nextTemp };
+        return { ...s, tamer: { ...s.tamer, conditions: nextTamerConds }, digimons: list };
       });
     };
 
@@ -12255,11 +13607,11 @@ function TokenMiniSheet({
               <TokenAvatar
                 name={view === 'digimon' ? (dc?.activeForm?.name || 'Digimon') : (t.name || 'Domador')}
                 photo={view === 'digimon'
-                  ? (getDigimonEvolutionToken(d) || dc?.activeForm?.photo || '')
+                  ? (getDigimonEvolutionToken(d, null, shSistema) || dc?.activeForm?.photo || '')
                   : (isValidImageUrl(t.tokenPhoto) ? normalizeImageUrl(t.tokenPhoto) : (t.photo || ''))}
                 isDigimon={view === 'digimon'}
                 pixelated={view === 'digimon'
-                  ? Boolean(getDigimonEvolutionToken(d) && d?.tokenPixelated !== false)
+                  ? Boolean(getDigimonEvolutionToken(d, null, shSistema) && d?.tokenPixelated !== false)
                   : Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated !== false)}
               />
             </div>
@@ -12313,7 +13665,7 @@ function TokenMiniSheet({
                 view === 'digimon' ? 'bg-orange-600 text-white shadow' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Flame className="w-3 h-3" /> Digimon
+              <Flame className="w-3 h-3" /> {shIsFrontier ? 'Corpo Digital' : 'Digimon'}
             </button>
             <button
               type="button"
@@ -12322,7 +13674,7 @@ function TokenMiniSheet({
                 view === 'tamer' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <User className="w-3 h-3" /> Domador
+              <User className="w-3 h-3" /> {shIsFrontier ? 'Núcleo Humano' : 'Domador'}
             </button>
           </div>
           {!canEditLinkedSheet && (
@@ -12501,7 +13853,8 @@ function TokenMiniSheet({
                     return true;
                   }).map((sk) => {
                     const trained = (d.trainedSkills || []).includes(sk.id);
-                    const bonus = (Number(dc.eff[sk.attr]) || 0) + (trained ? prof : 0);
+                    const rawBonus = (Number(dc.eff[sk.attr]) || 0) + (trained ? prof : 0);
+                    const bonus = (shIsFrontier && miniFrontierRes?.[sk.id]) ? miniFrontierRes[sk.id].effective : rawBonus;
                     return (
                       <button
                         key={sk.id}
@@ -15997,12 +17350,13 @@ function TacticalBoard({
                   </p>
                 ) : (
                   availableSheetsForImport.map((sh) => {
+                    const shIsF = isFrontierEntity(sh);
                     const tamerPreview = computeSheetTokenStats(sh, 'tamer', 0);
                     const digi0Preview = computeSheetTokenStats(sh, 'digimon', 0);
-                    const digi1Raw = sh.digimons?.[1];
+                    const digi1Raw = !shIsF ? sh.digimons?.[1] : null;
                     const digi1Preview = digi1Raw ? computeSheetTokenStats(sh, 'digimon', 1) : null;
                     const hasCustomPartner2 = Boolean(
-                      digi1Preview && (
+                      !shIsF && digi1Preview && (
                         (digi1Preview.name && digi1Preview.name !== 'Parceiro 2') ||
                         DIGIMON_TOKEN_SLOTS.some((sl) => Boolean(getDigimonEvolutionToken(digi1Raw, sl.key)))
                       )
@@ -16011,49 +17365,66 @@ function TacticalBoard({
                       <div key={sh.id} className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="text-xs font-black text-white truncate">
-                              {tamerPreview.name} & {digi0Preview.name}
+                            <div className="text-xs font-black text-white flex items-center gap-1.5 flex-wrap">
+                              <span className="truncate">{shIsF ? `${sh.tamer?.name || 'Guerreiro'} (${tamerPreview.name})` : `${tamerPreview.name} & ${digi0Preview.name}`}</span>
+                              <SystemBadge sistema={getEntitySistema(sh)} />
                             </div>
                             <div className="text-[10px] text-slate-400">
-                              Domador: PV {tamerPreview.hp}/{tamerPreview.hpMax} • PVin {tamerPreview.pvin}/{tamerPreview.pvinMax} | Digimon: PV {digi0Preview.hp}/{digi0Preview.hpMax}
+                              {shIsF
+                                ? `PV Ativo ${tamerPreview.hp}/${tamerPreview.hpMax} • PVin ${tamerPreview.pvin}/${tamerPreview.pvinMax} (muda sozinho ao evoluir)`
+                                : `Domador: PV ${tamerPreview.hp}/${tamerPreview.hpMax} • PVin ${tamerPreview.pvin}/${tamerPreview.pvinMax} | Digimon: PV ${digi0Preview.hp}/${digi0Preview.hpMax}`}
                             </div>
                           </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleImportSheetToken(sh, 'tamer', 0)}
-                            className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/50 text-cyan-200 text-xs font-bold flex items-center justify-center gap-2"
-                          >
-                            <span className="w-6 h-6 rounded-lg overflow-hidden border border-cyan-400/60 bg-slate-900 flex items-end justify-center shrink-0">
-                              <TokenAvatar name={tamerPreview.name} photo={tamerPreview.photo} pixelated={tamerPreview.isPixelToken} />
-                            </span>
-                            <span className="truncate">+ Domador ({tamerPreview.name})</span>
-                          </button>
+                        {shIsF ? (
                           <button
                             type="button"
                             onClick={() => handleImportSheetToken(sh, 'digimon', 0)}
-                            className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-xs font-bold flex items-center justify-center gap-2"
-                            title="Ao digievoluir na ficha, o token no mapa muda automaticamente para o sprite da nova evolução!"
+                            className="w-full py-2 px-3 rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-xs font-black flex items-center justify-center gap-2"
+                            title="Token único do Guerreiro Escolhido: muda sprite e barra de PV automaticamente ao transformar!"
                           >
                             <span className="w-6 h-6 rounded-lg overflow-hidden border border-orange-400/60 bg-slate-900 flex items-end justify-center shrink-0">
-                              <TokenAvatar name={digi0Preview.name} photo={digi0Preview.photo} isDigimon pixelated={digi0Preview.isPixelToken} />
+                              <TokenAvatar name={tamerPreview.name} photo={tamerPreview.photo} isDigimon={tamerPreview.formKey !== 'forma_humana'} pixelated={tamerPreview.isPixelToken} />
                             </span>
-                            <span className="truncate">+ Digimon ({digi0Preview.name})</span>
+                            <span className="truncate">+ Guerreiro Escolhido ({tamerPreview.name})</span>
                           </button>
-                          {hasCustomPartner2 && (
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
-                              onClick={() => handleImportSheetToken(sh, 'digimon', 1)}
-                              className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200 text-xs font-bold flex items-center justify-center gap-2"
+                              onClick={() => handleImportSheetToken(sh, 'tamer', 0)}
+                              className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/50 text-cyan-200 text-xs font-bold flex items-center justify-center gap-2"
                             >
-                              <span className="w-6 h-6 rounded-lg overflow-hidden border border-amber-400/60 bg-slate-900 flex items-end justify-center shrink-0">
-                                <TokenAvatar name={digi1Preview.name} photo={digi1Preview.photo} isDigimon pixelated={digi1Preview.isPixelToken} />
+                              <span className="w-6 h-6 rounded-lg overflow-hidden border border-cyan-400/60 bg-slate-900 flex items-end justify-center shrink-0">
+                                <TokenAvatar name={tamerPreview.name} photo={tamerPreview.photo} pixelated={tamerPreview.isPixelToken} />
                               </span>
-                              <span className="truncate">+ Parc. 2 ({digi1Preview.name})</span>
+                              <span className="truncate">+ Domador ({tamerPreview.name})</span>
                             </button>
-                          )}
-                        </div>
+                            <button
+                              type="button"
+                              onClick={() => handleImportSheetToken(sh, 'digimon', 0)}
+                              className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-orange-600/25 hover:bg-orange-600/40 border border-orange-500/50 text-orange-200 text-xs font-bold flex items-center justify-center gap-2"
+                              title="Ao digievoluir na ficha, o token no mapa muda automaticamente para o sprite da nova evolução!"
+                            >
+                              <span className="w-6 h-6 rounded-lg overflow-hidden border border-orange-400/60 bg-slate-900 flex items-end justify-center shrink-0">
+                                <TokenAvatar name={digi0Preview.name} photo={digi0Preview.photo} isDigimon pixelated={digi0Preview.isPixelToken} />
+                              </span>
+                              <span className="truncate">+ Digimon ({digi0Preview.name})</span>
+                            </button>
+                            {hasCustomPartner2 && (
+                              <button
+                                type="button"
+                                onClick={() => handleImportSheetToken(sh, 'digimon', 1)}
+                                className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200 text-xs font-bold flex items-center justify-center gap-2"
+                              >
+                                <span className="w-6 h-6 rounded-lg overflow-hidden border border-amber-400/60 bg-slate-900 flex items-end justify-center shrink-0">
+                                  <TokenAvatar name={digi1Preview.name} photo={digi1Preview.photo} isDigimon pixelated={digi1Preview.isPixelToken} />
+                                </span>
+                                <span className="truncate">+ Parc. 2 ({digi1Preview.name})</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })
