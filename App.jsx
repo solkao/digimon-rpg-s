@@ -344,15 +344,19 @@ const isValidImageUrl = (url) => {
   return u.startsWith('http://') || u.startsWith('https://') || u.startsWith('data:image/');
 };
 
-// Converte links de compartilhamento do Google Drive em URLs diretas de imagem
+// Converte links do Google Drive e limpa URLs da Wikia/Fandom para evitar imagens quebradas
 const normalizeImageUrl = (rawUrl) => {
-  const u = String(rawUrl || '').trim();
+  let u = String(rawUrl || '').trim();
   if (!u) return '';
   if (u.startsWith('data:image/') || u.startsWith('/')) return u;
   const driveFileMatch = u.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
   if (driveFileMatch) return `https://lh3.googleusercontent.com/d/${driveFileMatch[1]}`;
   const driveIdMatch = u.match(/drive\.google\.com\/(?:open|uc|thumbnail)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
   if (driveIdMatch) return `https://lh3.googleusercontent.com/d/${driveIdMatch[1]}`;
+  // Limpa parâmetros quebrados de revisão da Fandom/Wikia (mantendo a imagem limpa)
+  if (/static\.wikia\.nocookie\.net/i.test(u) && u.includes('/revision/latest')) {
+    u = u.replace(/\/revision\/latest(?:\/[^?]*)?(?:\?.*)?$/i, '/revision/latest');
+  }
   return u;
 };
 
@@ -407,7 +411,7 @@ const classifyAndParseCSV = (csvText, sourceUrl = '') => {
     const items = rows.slice(1).filter((r) => r[0]).map((r, i) => ({
       id: `jogress-${i}-${normalizeText(r[0])}`,
       name: r[0],
-      photo: isValidImageUrl(r[1]) ? r[1] : '',
+      photo: isValidImageUrl(r[1]) ? normalizeImageUrl(r[1]) : '',
       fusion: r[2] || '',
       element: r[3] || 'Neutro',
       type: r[4] || 'Vacina',
@@ -431,7 +435,7 @@ const classifyAndParseCSV = (csvText, sourceUrl = '') => {
     const items = rows.slice(1).filter((r) => r[0]).map((r, i) => ({
       id: `burst-${i}-${normalizeText(r[0])}`,
       name: r[0],
-      photo: isValidImageUrl(r[1]) ? r[1] : '',
+      photo: isValidImageUrl(r[1]) ? normalizeImageUrl(r[1]) : '',
       baseForm: r[2] || '',
       element: r[3] || 'Neutro',
       type: r[4] || 'Vacina',
@@ -458,7 +462,7 @@ const classifyAndParseCSV = (csvText, sourceUrl = '') => {
     const items = rows.slice(1).filter((r) => r[0]).map((r, i) => ({
       id: `armor-${i}-${normalizeText(r[0])}`,
       name: r[0],
-      photo: isValidImageUrl(r[1]) ? r[1] : '',
+      photo: isValidImageUrl(r[1]) ? normalizeImageUrl(r[1]) : '',
       digimental: r[2] || 'Coragem',
       element: r[3] || 'Fogo',
       type: r[4] || 'Livre',
@@ -486,7 +490,7 @@ const classifyAndParseCSV = (csvText, sourceUrl = '') => {
     const items = rows.slice(1).filter((r) => r[0]).map((r, i) => ({
       id: `digi-${i}-${normalizeText(r[0])}`,
       name: r[0],
-      photo: isValidImageUrl(r[1]) ? r[1] : '',
+      photo: isValidImageUrl(r[1]) ? normalizeImageUrl(r[1]) : '',
       element: r[2] || 'Neutro',
       type: r[3] || 'Vacina',
       attacks: buildAttacksFromRow(r, 4, 3, r[2] || 'Neutro')
@@ -1944,6 +1948,194 @@ const compressTokenImageFile = (file, maxDim = 256, maxBytes = 130000) =>
   });
 
 const digiApiImageCache = {};
+const digiApiPendingRequests = {};
+
+// Aliases oficiais (Japonês <-> Inglês + Digiespíritos do Livro 2 Frontier) para maximizar acertos na Digi-API
+const DIGIMON_IMAGE_ALIASES = {
+  AGNIMON: ['Agunimon', 'Agnimon'],
+  VRITRAMON: ['BurningGreymon', 'Vritramon'],
+  LOWEMON: ['Loweemon', 'Lowemon'],
+  KAISERLEOMON: ['JagerLoweemon', 'KaiserLeomon'],
+  CHACKMON: ['Kumamon', 'Chackmon'],
+  BLIZZARMON: ['Korikakumon', 'Blizzarmon'],
+  FAIRIMON: ['Kazemon', 'Fairimon'],
+  SHUTUMON: ['Zephyrmon', 'Shutumon'],
+  BLITZMON: ['Beetlemon', 'Blitzmon'],
+  BOLGMON: ['MetalKabuterimon', 'Bolgmon'],
+  WOLFMON: ['Lobomon', 'Wolfmon'],
+  GARUMMON: ['KendoGarurumon', 'Garummon'],
+  BEOWOLFMON: ['BeoWolfmon', 'Beowolfmon'],
+  KAISERGREYMON: ['EmperorGreymon', 'KaiserGreymon'],
+  GROTTOMON: ['Grumblemon', 'Grottomon'],
+  MERCUREMON: ['Mercurymon', 'Mercuremon'],
+  SEPHIROTHMON: ['Sakkakumon', 'Sephirothmon'],
+  VELGMON: ['Velgemon', 'Velgmon'],
+  OMEGAMON: ['Omegamon', 'Omnimon'],
+  OMNIMON: ['Omegamon', 'Omnimon'],
+  DUKEMON: ['Dukemon', 'Gallantmon'],
+  GALLANTMON: ['Dukemon', 'Gallantmon'],
+  TAILMON: ['Tailmon', 'Gatomon'],
+  GATOMON: ['Tailmon', 'Gatomon'],
+  PLOTMON: ['Plotmon', 'Salamon'],
+  SALAMON: ['Plotmon', 'Salamon'],
+  PIYOMON: ['Piyomon', 'Biyomon'],
+  BIYOMON: ['Piyomon', 'Biyomon'],
+  VMON: ['V-mon', 'Veemon'],
+  VEEMON: ['V-mon', 'Veemon'],
+  VAMDEMON: ['Vamdemon', 'Myotismon'],
+  MYOTISMON: ['Vamdemon', 'Myotismon'],
+  HOLYANGEMON: ['HolyAngemon', 'MagnaAngemon'],
+  MAGNAANGEMON: ['HolyAngemon', 'MagnaAngemon'],
+  PINOCHIMON: ['Pinochimon', 'Puppetmon'],
+  PUPPETMON: ['Pinochimon', 'Puppetmon'],
+  PIEMON: ['Piemon', 'Piedmon'],
+  PIEDMON: ['Piemon', 'Piedmon'],
+  MUGENDRAMON: ['Mugendramon', 'Machinedramon'],
+  MACHINEDRAMON: ['Mugendramon', 'Machinedramon'],
+  ATLURKABUTERIMON: ['AtlurKabuterimon', 'MegaKabuterimon'],
+  HOLYDRAMON: ['Holydramon', 'Magnadramon'],
+  OFANIMON: ['Ofanimon', 'Ophanimon'],
+  BEELZEBUMON: ['Beelzebumon', 'Beelzemon'],
+  BEELZEMON: ['Beelzebumon', 'Beelzemon'],
+  DIABLOMON: ['Diablomon', 'Diaboromon'],
+  CHIMERAMON: ['Chimairamon', 'Kimeramon'],
+  KIMERAMON: ['Chimairamon', 'Kimeramon'],
+  FLAMEDRAMON: ['Fladramon', 'Flamedramon'],
+  FLADRAMON: ['Fladramon', 'Flamedramon'],
+  LIGHDRAMON: ['Lighdramon', 'Raidramon'],
+  RAIDRAMON: ['Lighdramon', 'Raidramon'],
+  BAKUMON: ['Bakumon', 'Tapirmon'],
+  PENMON: ['Penmon', 'Penguinmon'],
+  YUKIDARUMON: ['Yukidarumon', 'Frigimon'],
+  ORGEMON: ['Ogremon'],
+  GOBURIMON: ['Goblimon', 'Goburimon'],
+  PICODEVIMON: ['PicoDevimon', 'DemiDevimon'],
+  DEMIDEVIMON: ['PicoDevimon', 'DemiDevimon']
+};
+
+const buildDigimonApiCandidates = (rawName) => {
+  const original = String(rawName || '').trim();
+  if (!original) return [];
+  const deAccented = original.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const noParens = deAccented.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const compactKey = normalizeText(noParens).replace(/[^A-Z0-9]/g, '');
+
+  const list = [];
+  const add = (val) => {
+    const clean = String(val || '').trim();
+    if (clean && !list.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      list.push(clean);
+    }
+  };
+
+  add(original);
+  add(deAccented);
+  if (noParens !== deAccented) add(noParens);
+
+  // Variações com espaço removido (ex.: "Kaiser Leomon" -> "KaiserLeomon", "War Greymon" -> "WarGreymon")
+  const noSpaces = noParens.replace(/\s+/g, '');
+  if (noSpaces !== noParens) add(noSpaces);
+
+  // Formato oficial de modos na Digi-API: "Nome: Burst Mode", "Nome: Fighter Mode", etc.
+  const modeMatch = noParens.match(/^(.+?)\s+(Burst Mode|Fighter Mode|Dragon Mode|Paladin Mode|Crimson Mode|Blast Mode|Ruin Mode|Shadow Mode|Falldown Mode|Satan Mode|Chaos Mode|Awaken Mode|X-Antibody)$/i);
+  if (modeMatch) {
+    add(`${modeMatch[1].replace(/\s+/g, '')}: ${modeMatch[2]}`);
+    add(`${modeMatch[1]}: ${modeMatch[2]}`);
+  }
+  if (/\s+X$/i.test(noParens)) {
+    const base = noParens.replace(/\s+X$/i, '').trim();
+    add(`${base} (X-Antibody)`);
+    add(`${base.replace(/\s+/g, '')} (X-Antibody)`);
+  }
+
+  // Aliases conhecidos
+  const aliasMatches = DIGIMON_IMAGE_ALIASES[compactKey];
+  if (aliasMatches) {
+    aliasMatches.forEach(add);
+  }
+
+  return list;
+};
+
+// Busca centralizada, deduplicada e resiliente de arte de Digimon na Digi-API (com busca aproximada de fallback)
+const resolveDigimonImage = async (rawName) => {
+  const cleanName = String(rawName || '').trim();
+  if (!cleanName || cleanName.length < 2) return '';
+  const cacheKey = normalizeText(cleanName);
+
+  if (Object.prototype.hasOwnProperty.call(digiApiImageCache, cacheKey)) {
+    return digiApiImageCache[cacheKey] || '';
+  }
+  if (digiApiPendingRequests[cacheKey]) {
+    return digiApiPendingRequests[cacheKey];
+  }
+
+  const reqPromise = (async () => {
+    const candidates = buildDigimonApiCandidates(cleanName);
+    const targetCompact = cacheKey.replace(/[^A-Z0-9]/g, '');
+
+    // 1. Tentativa direta nos candidatos mais prováveis (máx. 5 tentativas rápidas)
+    for (const cand of candidates.slice(0, 5)) {
+      try {
+        const res = await fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(cand)}`);
+        if (res.ok) {
+          const data = await res.json();
+          const img = data?.images?.[0]?.href || '';
+          if (img) {
+            digiApiImageCache[cacheKey] = img;
+            return img;
+          }
+        }
+      } catch {
+        // continua para o próximo candidato
+      }
+    }
+
+    // 2. Fallback: endpoint de pesquisa da Digi-API (?name=...) para capturar nomes com pontuação/modos/variações
+    const searchTerms = [];
+    const baseWord = cleanName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s*\([^)]*\)\s*/g, ' ')
+      .trim();
+    if (baseWord) searchTerms.push(baseWord);
+    const firstWord = baseWord.split(/[\s:-]+/)[0];
+    if (firstWord && firstWord.length >= 4 && firstWord.toLowerCase() !== baseWord.toLowerCase()) {
+      searchTerms.push(firstWord);
+    }
+
+    for (const term of searchTerms) {
+      try {
+        const res = await fetch(`https://digi-api.com/api/v1/digimon?name=${encodeURIComponent(term)}&pageSize=10`);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const items = Array.isArray(data?.content) ? data.content : [];
+        if (items.length === 0) continue;
+
+        // Prioriza match exato sem acento/espaço, depois prefixo, depois primeiro item com imagem
+        const exact = items.find((it) => normalizeText(it.name).replace(/[^A-Z0-9]/g, '') === targetCompact);
+        const starts = items.find((it) => normalizeText(it.name).replace(/[^A-Z0-9]/g, '').startsWith(targetCompact));
+        const picked = exact || starts || items.find((it) => Boolean(it.image));
+        if (picked?.image) {
+          digiApiImageCache[cacheKey] = picked.image;
+          return picked.image;
+        }
+      } catch {
+        // ignora erro de rede
+      }
+    }
+
+    digiApiImageCache[cacheKey] = '';
+    return '';
+  })();
+
+  digiApiPendingRequests[cacheKey] = reqPromise;
+  try {
+    return await reqPromise;
+  } finally {
+    delete digiApiPendingRequests[cacheKey];
+  }
+};
 
 // Compressão garantida < 450KB para sincronizar instantaneamente no Firestore sem estourar o limite de 1MB
 const compressMapImageFile = (file) =>
@@ -2651,52 +2843,75 @@ const parseAndRollDice = (diceStr, extraDiceMod = 0, flatBonus = 0) => {
 function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange }) {
   const [apiPhoto, setApiPhoto] = useState('');
   const [loading, setLoading] = useState(false);
+  const [customFailed, setCustomFailed] = useState(false);
+  const [apiFailed, setApiFailed] = useState(false);
   const fileRef = useRef(null);
 
+  const normalizedCustom = useMemo(
+    () => (isValidImageUrl(customPhoto) ? normalizeImageUrl(customPhoto) : ''),
+    [customPhoto]
+  );
+
   useEffect(() => {
-    if (isValidImageUrl(customPhoto)) {
+    setCustomFailed(false);
+  }, [normalizedCustom]);
+
+  useEffect(() => {
+    setApiFailed(false);
+  }, [name]);
+
+  const useCustom = Boolean(normalizedCustom) && !customFailed;
+
+  useEffect(() => {
+    if (useCustom) {
       setApiPhoto('');
+      setLoading(false);
       return;
     }
     const cleanName = String(name || '').trim();
-    if (!cleanName || cleanName.length < 3) {
+    if (!cleanName || cleanName.length < 2) {
       setApiPhoto('');
+      setLoading(false);
       return;
     }
+
     const key = normalizeText(cleanName);
-    if (digiApiImageCache[key]) {
-      setApiPhoto(digiApiImageCache[key]);
+    if (Object.prototype.hasOwnProperty.call(digiApiImageCache, key)) {
+      setApiPhoto(digiApiImageCache[key] || '');
+      setLoading(false);
       return;
     }
 
     let cancelled = false;
     setLoading(true);
     const timer = setTimeout(() => {
-      fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(cleanName)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (cancelled) return;
-          const img = data?.images?.[0]?.href || '';
-          if (img) {
-            digiApiImageCache[key] = img;
-            setApiPhoto(img);
-          } else {
-            setApiPhoto('');
-          }
+      resolveDigimonImage(cleanName)
+        .then((img) => {
+          if (!cancelled) setApiPhoto(img || '');
         })
-        .catch(() => { if (!cancelled) setApiPhoto(''); })
-        .finally(() => { if (!cancelled) setLoading(false); });
-    }, 450);
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 220);
 
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [name, customPhoto]);
+  }, [name, useCustom]);
 
-  const finalSrc = isValidImageUrl(customPhoto) ? customPhoto : apiPhoto;
+  const finalSrc = useCustom ? normalizedCustom : (!apiFailed ? apiPhoto : '');
 
   return (
     <div className="relative group w-28 h-28 sm:w-32 sm:h-32 shrink-0 rounded-2xl bg-slate-950 border-2 border-cyan-500/40 overflow-hidden flex items-center justify-center shadow-lg shadow-cyan-500/10">
       {finalSrc ? (
-        <img src={finalSrc} alt={name} className="w-full h-full object-contain bg-slate-900/60 p-1" />
+        <img
+          src={finalSrc}
+          alt={name}
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (useCustom) setCustomFailed(true);
+            else setApiFailed(true);
+          }}
+          className="w-full h-full object-contain bg-slate-900/60 p-1"
+        />
       ) : (
         <div className="text-center p-2">
           <Cpu className={`w-8 h-8 mx-auto text-cyan-500/50 ${loading ? 'animate-spin' : ''}`} />
@@ -5361,12 +5576,13 @@ export default function App() {
         const d = [...s.digimons];
         const cur = d[0];
         const forms = { ...(cur.forms || {}) };
+        const resolvedPhoto = item.resolvedPhoto || (isValidImageUrl(item.photo) ? normalizeImageUrl(item.photo) : '');
         forms[targetStage] = {
           name: item.name,
           type: item.type || 'Livre',
           element: elems.element,
           element2: elems.element2,
-          photo: item.photo || '',
+          photo: resolvedPhoto,
           slidePair: item.slidePair || '',
           attacks: (item.attacks || []).map((a) => ({ ...a, id: 'atk-' + Date.now() + Math.random() }))
         };
@@ -5406,12 +5622,13 @@ export default function App() {
         const d = [...s.digimons];
         const cur = d[activeDigimonIdx];
         const forms = { ...cur.forms };
+        const resolvedPhoto = item.resolvedPhoto || (isValidImageUrl(item.photo) ? normalizeImageUrl(item.photo) : '');
         forms[cur.stage] = {
           name: item.name,
           type: item.type,
           element: elems.element,
           element2: elems.element2,
-          photo: item.photo || '',
+          photo: resolvedPhoto,
           attacks: item.attacks.map((a) => ({ ...a, id: 'atk-' + Date.now() + Math.random() }))
         };
         d[activeDigimonIdx] = { ...cur, mode: 'normal', forms };
@@ -5420,28 +5637,31 @@ export default function App() {
       showToast(`${item.name} preenchido automaticamente!`, 'success');
     } else if (type === 'armor') {
       const elems = splitDualElements(item.element, item.element2);
+      const resolvedPhoto = item.resolvedPhoto || (isValidImageUrl(item.photo) ? normalizeImageUrl(item.photo) : '');
       updateSheet((s) => {
         const d = [...s.digimons];
-        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'armor', armor: { ...item, element: elems.element, element2: elems.element2 } };
+        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'armor', armor: { ...item, photo: resolvedPhoto, element: elems.element, element2: elems.element2 } };
         return { ...s, digimons: d };
       });
       showToast(`Forma Armor ${item.name} carregada!`, 'success');
     } else if (type === 'jogress') {
       const elems = splitDualElements(item.element, item.element2);
+      const resolvedPhoto = item.resolvedPhoto || (isValidImageUrl(item.photo) ? normalizeImageUrl(item.photo) : '');
       updateSheet((s) => {
         const d = [...s.digimons];
-        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'jogress', jogress: { ...item, element: elems.element, element2: elems.element2 } };
+        d[activeDigimonIdx] = { ...d[activeDigimonIdx], mode: 'jogress', jogress: { ...item, photo: resolvedPhoto, element: elems.element, element2: elems.element2 } };
         return { ...s, digimons: d };
       });
       showToast(`Forma Jogress ${item.name} carregada!`, 'success');
     } else if (type === 'burst') {
       const elems = splitDualElements(item.element, item.element2);
+      const resolvedPhoto = item.resolvedPhoto || (isValidImageUrl(item.photo) ? normalizeImageUrl(item.photo) : '');
       updateSheet((s) => {
         const d = [...s.digimons];
         d[activeDigimonIdx] = {
           ...d[activeDigimonIdx],
           mode: 'burst',
-          burst: { ...item, element: elems.element, element2: elems.element2, turnsLeft: 3, ruinMode: false }
+          burst: { ...item, photo: resolvedPhoto, element: elems.element, element2: elems.element2, turnsLeft: 3, ruinMode: false }
         };
         return { ...s, digimons: d };
       });
@@ -6804,14 +7024,14 @@ export default function App() {
                         })}
                         className="w-full px-2.5 py-1 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/50 text-orange-200 text-[11px] font-bold flex items-center justify-center gap-1"
                       >
-                        <Search className="w-3 h-3" /> Digiespíritos ({frontierDigispirits.items.length})
+                        <Search className="w-3 h-3" /> Digi-Dex ({frontierDigispirits.items.length})
                       </button>
                     ) : digimon.mode === 'normal' && (
                       <button
                         onClick={() => setCatalogPicker({ type: 'digimons', search: '' })}
                         className="w-full px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-[11px] font-bold flex items-center justify-center gap-1"
                       >
-                        <Search className="w-3 h-3" /> Catálogo ({catalogs.digimons.items.length})
+                        <Search className="w-3 h-3" /> Catálogo Visual ({catalogs.digimons.items.length})
                       </button>
                     )}
                   </div>
@@ -8266,25 +8486,41 @@ export default function App() {
       )}
 
       {/* ================================================================== */}
-      {/* MODAL: SELETOR PESQUISÁVEL DE CATÁLOGO (ISOLADO POR LIVRO)         */}
+      {/* MODAL: CATÁLOGO VISUAL INTERATIVO (DIGI-DEX) & SELETOR DE CATÁLOGO */}
       {/* ================================================================== */}
-      {catalogPicker && (() => {
+      {catalogPicker && ['digimons', 'digiespiritos', 'armor', 'jogress', 'burst'].includes(catalogPicker.type) && (
+        <VisualDigimonCatalogModal
+          type={catalogPicker.type}
+          sistema={currentSistema}
+          items={
+            catalogPicker.type === 'digiespiritos'
+              ? frontierDigispirits.items
+              : (catalogs[catalogPicker.type]?.items || [])
+          }
+          initialSearch={catalogPicker.search || ''}
+          initialStageFilter={catalogPicker.stageFilter || 'ALL'}
+          tamer={tamer}
+          digimon={digimon}
+          digiStats={digiStats}
+          isReadOnly={isReadOnly}
+          onSelect={(chosenItem) => handleSelectFromCatalog(chosenItem)}
+          onClose={() => setCatalogPicker(null)}
+        />
+      )}
+
+      {catalogPicker && !['digimons', 'digiespiritos', 'armor', 'jogress', 'burst'].includes(catalogPicker.type) && (() => {
         const pickerItems =
-          catalogPicker.type === 'digiespiritos'
-            ? frontierDigispirits.items
-            : (catalogPicker.type === 'poderes' && isFrontier)
-              ? activePowersCatalog
-              : (catalogPicker.type === 'passivas' && isFrontier)
-                ? activePassivesCatalog
-                : (catalogs[catalogPicker.type]?.items || []);
+          (catalogPicker.type === 'poderes' && isFrontier)
+            ? activePowersCatalog
+            : (catalogPicker.type === 'passivas' && isFrontier)
+              ? activePassivesCatalog
+              : (catalogs[catalogPicker.type]?.items || []);
         const pickerTitle =
-          catalogPicker.type === 'digiespiritos'
-            ? 'Digiespíritos (Livro 2: Frontier)'
-            : (catalogPicker.type === 'poderes' && isFrontier)
-              ? 'Poderes de Guerreiro (Frontier)'
-              : (catalogPicker.type === 'passivas' && isFrontier)
-                ? 'Passivas (Frontier)'
-                : `Catálogo: ${catalogPicker.type}`;
+          (catalogPicker.type === 'poderes' && isFrontier)
+            ? 'Poderes de Guerreiro (Frontier)'
+            : (catalogPicker.type === 'passivas' && isFrontier)
+              ? 'Passivas (Frontier)'
+              : `Catálogo: ${catalogPicker.type}`;
         const stageFilter = catalogPicker.stageFilter || 'ALL';
         return (
         <div className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
@@ -9542,43 +9778,48 @@ function AdvantagesSection({ digimonName, type, element, element2 }) {
 // ============================================================================
 function CommunityArtImage({ name, photo, className = 'w-full h-full object-contain', fallbackIconSize = 'w-10 h-10' }) {
   const [apiPhoto, setApiPhoto] = useState('');
+  const [customFailed, setCustomFailed] = useState(false);
+  const [apiFailed, setApiFailed] = useState(false);
   const cleanPhoto = photo ? normalizeImageUrl(photo) : '';
 
+  useEffect(() => { setCustomFailed(false); }, [cleanPhoto]);
+  useEffect(() => { setApiFailed(false); }, [name]);
+
+  const useCustom = isValidImageUrl(cleanPhoto) && !customFailed;
+
   useEffect(() => {
-    if (isValidImageUrl(cleanPhoto)) {
+    if (useCustom) {
       setApiPhoto('');
       return;
     }
     const cleanName = String(name || '').trim();
-    if (!cleanName || cleanName.length < 3) {
+    if (!cleanName || cleanName.length < 2) {
       setApiPhoto('');
-      return;
-    }
-    const key = normalizeText(cleanName);
-    if (digiApiImageCache[key]) {
-      setApiPhoto(digiApiImageCache[key]);
       return;
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(cleanName)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (cancelled) return;
-          const img = data?.images?.[0]?.href || '';
-          if (img) {
-            digiApiImageCache[key] = img;
-            setApiPhoto(img);
-          }
-        })
-        .catch(() => {});
-    }, 250);
+      resolveDigimonImage(cleanName).then((img) => {
+        if (!cancelled) setApiPhoto(img || '');
+      });
+    }, 150);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [name, cleanPhoto]);
+  }, [name, useCustom]);
 
-  const src = isValidImageUrl(cleanPhoto) ? cleanPhoto : apiPhoto;
+  const src = useCustom ? cleanPhoto : (!apiFailed ? apiPhoto : '');
   if (src) {
-    return <img src={src} alt={name || 'Digimon'} className={className} />;
+    return (
+      <img
+        src={src}
+        alt={name || 'Digimon'}
+        referrerPolicy="no-referrer"
+        onError={() => {
+          if (useCustom) setCustomFailed(true);
+          else setApiFailed(true);
+        }}
+        className={className}
+      />
+    );
   }
   return (
     <div className="w-full h-full flex flex-col items-center justify-center text-slate-600">
@@ -12063,6 +12304,774 @@ function AuthScreen({ isModal = false, onContinueLocal, onAuthSuccess, onOpenSys
 }
 
 // ============================================================================
+// SUBCOMPONENTE: MINIATURA INTELIGENTE COM LAZY-LOAD + FALLBACK AUTOMÁTICO
+// ============================================================================
+const ELEMENT_ACCENT_MAP = {
+  Fogo: 'from-orange-500/25 via-rose-500/10 to-slate-950 border-orange-500/35',
+  Água: 'from-sky-500/25 via-blue-500/10 to-slate-950 border-sky-500/35',
+  Gelo: 'from-cyan-400/25 via-sky-500/10 to-slate-950 border-cyan-400/35',
+  Trovão: 'from-amber-400/25 via-yellow-500/10 to-slate-950 border-amber-400/35',
+  Vento: 'from-emerald-400/25 via-teal-500/10 to-slate-950 border-emerald-400/35',
+  Madeira: 'from-green-500/25 via-emerald-500/10 to-slate-950 border-green-500/35',
+  Terra: 'from-amber-700/30 via-stone-700/15 to-slate-950 border-amber-600/35',
+  Metal: 'from-slate-400/25 via-zinc-500/10 to-slate-950 border-slate-400/35',
+  Luz: 'from-yellow-300/25 via-amber-200/10 to-slate-950 border-yellow-300/40',
+  Trevas: 'from-purple-600/30 via-fuchsia-900/15 to-slate-950 border-purple-500/40',
+  Neutro: 'from-slate-600/20 via-slate-800/10 to-slate-950 border-slate-700/60'
+};
+
+function CatalogDigimonThumb({ name, photo, eager = false, onResolved, className = 'w-full h-full object-contain' }) {
+  const containerRef = useRef(null);
+  const [visible, setVisible] = useState(eager);
+  const [apiPhoto, setApiPhoto] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [customFailed, setCustomFailed] = useState(false);
+  const [apiFailed, setApiFailed] = useState(false);
+
+  const normalizedCustom = useMemo(
+    () => (isValidImageUrl(photo) ? normalizeImageUrl(photo) : ''),
+    [photo]
+  );
+
+  useEffect(() => { setCustomFailed(false); }, [normalizedCustom]);
+  useEffect(() => { setApiFailed(false); }, [name]);
+
+  // Lazy-load via IntersectionObserver para listas grandes (200+ Digimons sem travar a API!)
+  useEffect(() => {
+    if (eager || visible) return;
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '160px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [eager, visible]);
+
+  const useCustom = Boolean(normalizedCustom) && !customFailed;
+
+  useEffect(() => {
+    if (!visible) return;
+    if (useCustom) {
+      setApiPhoto('');
+      setLoading(false);
+      onResolved?.(normalizedCustom);
+      return;
+    }
+    const cleanName = String(name || '').trim();
+    if (!cleanName || cleanName.length < 2) {
+      setApiPhoto('');
+      setLoading(false);
+      return;
+    }
+    const cacheKey = normalizeText(cleanName);
+    if (Object.prototype.hasOwnProperty.call(digiApiImageCache, cacheKey)) {
+      const cached = digiApiImageCache[cacheKey] || '';
+      setApiPhoto(cached);
+      setLoading(false);
+      if (cached) onResolved?.(cached);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    resolveDigimonImage(cleanName)
+      .then((img) => {
+        if (!cancelled) {
+          setApiPhoto(img || '');
+          if (img) onResolved?.(img);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [visible, name, useCustom, normalizedCustom, onResolved]);
+
+  const finalSrc = useCustom ? normalizedCustom : (!apiFailed ? apiPhoto : '');
+
+  return (
+    <div ref={containerRef} className="w-full h-full flex items-center justify-center">
+      {finalSrc ? (
+        <img
+          src={finalSrc}
+          alt={name || 'Digimon'}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (useCustom) setCustomFailed(true);
+            else setApiFailed(true);
+          }}
+          className={className}
+        />
+      ) : (
+        <div className="flex flex-col items-center justify-center text-slate-600">
+          <Cpu className={`w-7 h-7 text-cyan-500/35 ${loading ? 'animate-spin' : ''}`} />
+          <span className="text-[9px] mt-1 font-semibold text-slate-500">
+            {loading ? 'Carregando...' : 'Sem Arte'}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: CATÁLOGO VISUAL INTERATIVO (DIGI-DEX COM ESTATÍSTICAS)
+// ============================================================================
+function VisualDigimonCatalogModal({
+  type = 'digimons',
+  sistema = SISTEMA_LIVRO1,
+  items = [],
+  initialSearch = '',
+  initialStageFilter = 'ALL',
+  tamer,
+  digimon,
+  digiStats,
+  isReadOnly = false,
+  onSelect,
+  onClose
+}) {
+  const isF = sistema === SISTEMA_FRONTIER || type === 'digiespiritos';
+  const [search, setSearch] = useState(initialSearch);
+  const [elementFilter, setElementFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [stageFilter, setStageFilter] = useState(initialStageFilter);
+  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
+  const [inspectedId, setInspectedId] = useState(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [resolvedMap, setResolvedMap] = useState({});
+
+  const registerResolvedPhoto = useCallback((itemId, url) => {
+    if (!itemId || !url) return;
+    setResolvedMap((prev) => (prev[itemId] === url ? prev : { ...prev, [itemId]: url }));
+  }, []);
+
+  const filteredItems = useMemo(() => {
+    const q = normalizeText(search);
+    return (items || []).filter((it) => {
+      if (type === 'digiespiritos' && stageFilter !== 'ALL' && it.stage !== stageFilter) return false;
+      if (typeFilter !== 'ALL' && normalizeText(it.type) !== normalizeText(typeFilter)) return false;
+      if (elementFilter !== 'ALL') {
+        const elems = splitDualElements(it.element, it.element2);
+        const targetEl = normalizeText(elementFilter);
+        if (normalizeText(elems.element) !== targetEl && normalizeText(elems.element2) !== targetEl) return false;
+      }
+      if (!q) return true;
+      const atkNames = (it.attacks || []).map((a) => a.name).join(' ');
+      return (
+        normalizeText(it.name).includes(q) ||
+        normalizeText(it.element).includes(q) ||
+        normalizeText(it.type).includes(q) ||
+        normalizeText(it.slidePair).includes(q) ||
+        normalizeText(it.digimental).includes(q) ||
+        normalizeText(it.fusion).includes(q) ||
+        normalizeText(it.baseForm).includes(q) ||
+        normalizeText(atkNames).includes(q)
+      );
+    });
+  }, [items, search, elementFilter, typeFilter, stageFilter, type]);
+
+  const inspectedItem = useMemo(() => {
+    if (filteredItems.length === 0) return null;
+    return filteredItems.find((x) => x.id === inspectedId) || filteredItems[0];
+  }, [filteredItems, inspectedId]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const modalTitle =
+    type === 'digiespiritos'
+      ? 'Digi-Dex — Digiespíritos (Frontier)'
+      : type === 'armor'
+        ? 'Catálogo Visual — Evoluções Armor'
+        : type === 'jogress'
+          ? 'Catálogo Visual — Fusões Jogress (DNA)'
+          : type === 'burst'
+            ? 'Catálogo Visual — Burst Mode'
+            : 'Catálogo Visual — Digimons (Digi-Dex)';
+
+  const handleConfirmSelect = (it) => {
+    if (!it || isReadOnly) return;
+    const resolvedPhoto = resolvedMap[it.id] || (isValidImageUrl(it.photo) ? normalizeImageUrl(it.photo) : '');
+    onSelect?.({ ...it, resolvedPhoto });
+  };
+
+  // Calcula prévia de combate + vantagens/fraquezas do Digimon selecionado
+  const renderInspectorPanel = (item) => {
+    if (!item) {
+      return (
+        <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
+          <Search className="w-10 h-10 mb-2 opacity-40" />
+          <p className="text-sm font-bold text-slate-300">Nenhum Digimon encontrado</p>
+          <p className="text-xs mt-1">Tente limpar os filtros ou buscar por outro nome ou elemento.</p>
+        </div>
+      );
+    }
+
+    const elems = splitDualElements(item.element, item.element2);
+    const accentCls = ELEMENT_ACCENT_MAP[elems.element] || ELEMENT_ACCENT_MAP.Neutro;
+    const typeInfo = TYPE_CHART[item.type] || TYPE_CHART.Livre;
+    const elemInfo = ELEMENT_CHART[elems.element] || ELEMENT_CHART.Neutro;
+
+    // Projeção das estatísticas na ficha atual (para Digimon Normal ou Digiespírito)
+    let previewCalc = null;
+    if (type === 'digimons' || type === 'digiespiritos') {
+      const previewStage = type === 'digiespiritos'
+        ? (item.stage || 'h_spirit')
+        : (digimon?.stage || 'novato');
+      previewCalc = computeDigimonCalc(
+        digimon,
+        tamer,
+        'normal',
+        previewStage,
+        type === 'digiespiritos' ? SISTEMA_FRONTIER : SISTEMA_LIVRO1
+      );
+    }
+
+    return (
+      <div className="flex flex-col h-full">
+        {/* Cabeçalho visual com retrato em destaque */}
+        <div className={`p-4 bg-gradient-to-br ${accentCls} border-b border-slate-800 space-y-3`}>
+          <div className="flex items-start gap-3.5">
+            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-950/90 border border-white/15 p-1.5 shrink-0 flex items-center justify-center shadow-xl">
+              <CatalogDigimonThumb
+                key={item.id}
+                name={item.name}
+                photo={item.photo}
+                eager
+                onResolved={(url) => registerResolvedPhoto(item.id, url)}
+              />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-lg font-black text-white leading-tight truncate">{item.name}</h3>
+                {mobileDetailOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileDetailOpen(false)}
+                    className="lg:hidden p-1 rounded-lg bg-slate-900/90 text-slate-300 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {item.type && (
+                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">
+                    {item.type}
+                  </span>
+                )}
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-orange-500/20 border border-orange-400/40 text-orange-200">
+                  {ELEMENT_DISPLAY_NAMES[elems.element] || elems.element}
+                </span>
+                {elems.element2 && (
+                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                    {ELEMENT_DISPLAY_NAMES[elems.element2] || elems.element2}
+                  </span>
+                )}
+                {item.stage && (
+                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-orange-600/35 border border-orange-400/60 text-white">
+                    {FRONTIER_STAGES.find((s) => s.id === item.stage)?.short || item.stage}
+                  </span>
+                )}
+              </div>
+
+              {item.slidePair && (
+                <div className="text-[11px] text-purple-200 flex items-center gap-1">
+                  <RefreshCw className="w-3 h-3 text-purple-400" />
+                  <span>Slide Evolution vinculada: <strong>{item.slidePair}</strong></span>
+                </div>
+              )}
+              {item.digimental && (
+                <div className="text-[11px] text-amber-200">
+                  Digimental: <strong>{item.digimental}</strong> • <strong>+{item.pvt} PVT</strong>
+                </div>
+              )}
+              {item.fusion && (
+                <div className="text-[11px] text-purple-200">
+                  Fusão DNA: <strong>{item.fusion}</strong>
+                </div>
+              )}
+              {item.baseForm && (
+                <div className="text-[11px] text-rose-200">
+                  Forma Base: <strong>{item.baseForm}</strong> • <strong>+{item.pvt} PVT</strong>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={() => handleConfirmSelect(item)}
+              className={`w-full py-2.5 px-4 rounded-xl text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg transition ${
+                isF
+                  ? 'bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 shadow-orange-950/50'
+                  : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 shadow-cyan-950/50'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Selecionar e Preencher na Ficha</span>
+            </button>
+          )}
+        </div>
+
+        {/* Corpo rolável com estatísticas, vantagens e ataques completos */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {/* Estatísticas específicas por tipo de catálogo */}
+          {type === 'armor' && (
+            <div className="space-y-2">
+              <div className="text-[10px] font-black uppercase text-amber-300 tracking-wider">Bônus da Armadura (Armor)</div>
+              <div className="grid grid-cols-5 gap-1.5 text-center">
+                <div className="bg-slate-950 border border-amber-500/30 rounded-xl p-2">
+                  <span className="text-[9px] text-amber-300 block">PVT</span>
+                  <span className="text-sm font-black text-white">+{item.pvt || 0}</span>
+                </div>
+                {[
+                  { k: 'forca', l: 'FOR' },
+                  { k: 'espirito', l: 'ESP' },
+                  { k: 'agilidade', l: 'AGI' },
+                  { k: 'resistencia', l: 'RES' }
+                ].map((a) => (
+                  <div key={a.k} className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                    <span className="text-[9px] text-slate-400 block">{a.l}</span>
+                    <span className="text-sm font-black text-cyan-300">{formatMod(item.bonus?.[a.k] || 0)}</span>
+                  </div>
+                ))}
+              </div>
+              {item.passiveName && (
+                <div className="bg-amber-950/25 border border-amber-500/30 rounded-xl p-2.5 text-xs text-amber-100">
+                  <strong className="text-amber-300">{item.passiveName}:</strong> {item.passiveDesc}
+                </div>
+              )}
+            </div>
+          )}
+
+          {type === 'jogress' && (
+            <div className="space-y-2">
+              <div className="text-[10px] font-black uppercase text-purple-300 tracking-wider">Estatísticas da Fusão Jogress</div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center">
+                <div className="bg-slate-950 border border-emerald-500/30 rounded-xl p-2">
+                  <span className="text-[9px] text-emerald-300 block">PV Máx</span>
+                  <span className="text-sm font-black text-white">{item.hpMax || 200}</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                  <span className="text-[9px] text-slate-400 block">Desloc.</span>
+                  <span className="text-sm font-black text-emerald-300">{item.speed || 12}m</span>
+                </div>
+                {[
+                  { k: 'forca', l: 'FOR' },
+                  { k: 'espirito', l: 'ESP' },
+                  { k: 'agilidade', l: 'AGI' },
+                  { k: 'resistencia', l: 'RES' }
+                ].map((a) => (
+                  <div key={a.k} className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                    <span className="text-[9px] text-slate-400 block">{a.l}</span>
+                    <span className="text-sm font-black text-purple-300">{item.attrs?.[a.k] ?? 6}</span>
+                  </div>
+                ))}
+              </div>
+              {item.passiveName && (
+                <div className="bg-purple-950/25 border border-purple-500/30 rounded-xl p-2.5 text-xs text-purple-100">
+                  <strong className="text-purple-300">{item.passiveName}:</strong> {item.passiveDesc}
+                </div>
+              )}
+            </div>
+          )}
+
+          {type === 'burst' && (
+            <div className="space-y-2">
+              <div className="text-[10px] font-black uppercase text-rose-300 tracking-wider">Bônus do Burst Mode</div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-center">
+                <div className="bg-slate-950 border border-rose-500/35 rounded-xl p-2">
+                  <span className="text-[9px] text-rose-300 block">PVT</span>
+                  <span className="text-sm font-black text-white">+{item.pvt || 100}</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                  <span className="text-[9px] text-slate-400 block">Desloc.</span>
+                  <span className="text-sm font-black text-emerald-300">{item.speed || 12}m</span>
+                </div>
+                {[
+                  { k: 'forca', l: 'FOR' },
+                  { k: 'espirito', l: 'ESP' },
+                  { k: 'agilidade', l: 'AGI' },
+                  { k: 'resistencia', l: 'RES' }
+                ].map((a) => (
+                  <div key={a.k} className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                    <span className="text-[9px] text-slate-400 block">{a.l}</span>
+                    <span className="text-sm font-black text-rose-300">+{item.bonus?.[a.k] ?? 9}</span>
+                  </div>
+                ))}
+              </div>
+              {item.passiveName && (
+                <div className="bg-rose-950/25 border border-rose-500/30 rounded-xl p-2.5 text-xs text-rose-100">
+                  <strong className="text-rose-300">{item.passiveName}:</strong> {item.passiveDesc}
+                </div>
+              )}
+            </div>
+          )}
+
+          {previewCalc && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-black uppercase text-cyan-300 tracking-wider">
+                  Prévia na Sua Ficha ({type === 'digiespiritos'
+                    ? (FRONTIER_STAGES.find((s) => s.id === (item.stage || 'h_spirit'))?.short || 'H-Spirit')
+                    : (NORMAL_STAGES.find((s) => s.id === (digimon?.stage || 'novato'))?.short || 'Novato')})
+                </span>
+                <span className="text-[10px] text-slate-400">Nv {tamer?.level || 1}</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5 text-center">
+                {[
+                  { l: 'PV Máx', v: previewCalc.hpMax, c: 'text-emerald-300' },
+                  { l: 'Armadura', v: previewCalc.def, c: 'text-cyan-300' },
+                  { l: 'CD Hab.', v: previewCalc.cd, c: 'text-purple-300' },
+                  { l: 'Acerto FOR', v: formatMod(previewCalc.atkBonus), c: 'text-orange-300' },
+                  { l: 'Bôn. ESP', v: formatMod(previewCalc.skillBonus), c: 'text-sky-300' }
+                ].map((stat) => (
+                  <div key={stat.l} className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                    <span className="text-[9px] uppercase text-slate-400 block truncate">{stat.l}</span>
+                    <span className={`text-sm font-black ${stat.c}`}>{stat.v}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Resumo Rápido de Vantagens & Fraquezas */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="bg-emerald-950/20 border border-emerald-500/25 rounded-xl p-2.5 space-y-1">
+              <span className="text-[10px] font-black uppercase text-emerald-300 block">Forte Contra (+1d)</span>
+              <div className="text-[11px] text-slate-200 space-y-0.5">
+                <div>Tipo: <strong className="text-emerald-200">{typeInfo.strong.length ? typeInfo.strong.join(', ') : 'Neutro'}</strong></div>
+                <div>Elem: <strong className="text-emerald-200">{elemInfo.strong.length ? elemInfo.strong.join(', ') : 'Neutro'}</strong></div>
+              </div>
+            </div>
+            <div className="bg-rose-950/20 border border-rose-500/25 rounded-xl p-2.5 space-y-1">
+              <span className="text-[10px] font-black uppercase text-rose-300 block">Fraco Contra (-1d)</span>
+              <div className="text-[11px] text-slate-200 space-y-0.5">
+                <div>Tipo: <strong className="text-rose-200">{typeInfo.weak.length ? typeInfo.weak.join(', ') : 'Nenhum'}</strong></div>
+                <div>Elem: <strong className="text-rose-200">{elemInfo.weak.length ? elemInfo.weak.join(', ') : 'Nenhum'}</strong></div>
+              </div>
+            </div>
+          </div>
+
+          {/* Lista completa de Ataques & Técnicas */}
+          <div className="space-y-2">
+            <div className="text-[10px] font-black uppercase text-orange-300 tracking-wider flex items-center gap-1.5">
+              <Swords className="w-3.5 h-3.5" /> Ataques & Técnicas ({(item.attacks || []).length})
+            </div>
+            {(item.attacks || []).length === 0 ? (
+              <p className="text-xs text-slate-500 bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-center">
+                Nenhum ataque cadastrado na planilha para este Digimon.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {(item.attacks || []).map((atk, idx) => (
+                  <div key={atk.id || idx} className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-xs font-black text-white">{atk.name}</span>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-200">
+                          {atk.dice} + {(atk.attr || 'forca').toUpperCase()}
+                        </span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          (Number(atk.pvin) || 0) > 0
+                            ? 'bg-sky-500/20 text-sky-200'
+                            : 'bg-slate-800 text-slate-300'
+                        }`}>
+                          {Number(atk.pvin) || 0} PVin
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                          {atk.action || 'Padrão'}
+                        </span>
+                      </div>
+                    </div>
+                    {atk.desc && (
+                      <p className="text-[11px] text-slate-300 leading-relaxed">{atk.desc}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+      <div className={`bg-[#090f1d] border ${isF ? 'border-orange-500/45' : 'border-cyan-500/40'} rounded-2xl max-w-6xl w-full h-[90vh] shadow-2xl flex flex-col overflow-hidden`}>
+        {/* TOPBAR DO CATÁLOGO VISUAL */}
+        <div className="shrink-0 px-4 py-3 bg-slate-950/90 border-b border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Sparkles className={`w-5 h-5 ${isF ? 'text-orange-400' : 'text-cyan-400'}`} />
+              <h2 className={`text-sm sm:text-base font-black uppercase tracking-wide ${isF ? 'text-orange-300' : 'text-cyan-300'}`}>
+                {modalTitle}
+              </h2>
+              <SystemBadge sistema={sistema} />
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">
+                {filteredItems.length} de {items.length}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition ${
+                    viewMode === 'grid' ? (isF ? 'bg-orange-600 text-white' : 'bg-cyan-600 text-white') : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> Grade
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition ${
+                    viewMode === 'list' ? (isF ? 'bg-orange-600 text-white' : 'bg-cyan-600 text-white') : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" /> Lista
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-600 text-slate-300 hover:text-white transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* BUSCA + FILTROS RÁPIDOS */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                autoFocus
+                placeholder="Pesquisar por nome, ataque, elemento, digimental ou fusão..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-xl pl-9 pr-3 py-2 text-xs text-white outline-none"
+              />
+            </div>
+
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-cyan-200 outline-none"
+            >
+              <option value="ALL">Tipo: Todos</option>
+              {DIGIMON_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+
+            <select
+              value={elementFilter}
+              onChange={(e) => setElementFilter(e.target.value)}
+              className="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-orange-200 outline-none"
+            >
+              <option value="ALL">Elemento: Todos</option>
+              {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+            </select>
+
+            {(search || typeFilter !== 'ALL' || elementFilter !== 'ALL' || stageFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => { setSearch(''); setTypeFilter('ALL'); setElementFilter('ALL'); setStageFilter('ALL'); }}
+                className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold"
+              >
+                Limpar
+              </button>
+            )}
+          </div>
+
+          {type === 'digiespiritos' && (
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'ALL', label: 'Todos' },
+                { id: 'h_spirit', label: 'H-Spirit' },
+                { id: 'b_spirit', label: 'B-Spirit' },
+                { id: 'a_spirit', label: 'A-Spirit' },
+                { id: 'z_spirit', label: 'Z-Spirit' },
+                { id: 'ancestral', label: 'Ancestral' }
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStageFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    stageFilter === f.id
+                      ? 'bg-orange-600 border-orange-400 text-white'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* CORPO SPLIT-SCREEN: GRADE VISUAL (ESQUERDA) + PAINEL DE ESTATÍSTICAS (DIREITA) */}
+        <div className="flex-1 min-h-0 flex overflow-hidden relative">
+          {/* COLUNA ESQUERDA: GRADE / LISTA */}
+          <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+            {filteredItems.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center py-12 text-slate-500">
+                <Search className="w-10 h-10 mb-2 opacity-40" />
+                <p className="text-sm font-bold text-slate-300">Nenhum resultado com esses filtros</p>
+              </div>
+            ) : viewMode === 'grid' ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                {filteredItems.map((it) => {
+                  const isActive = inspectedItem?.id === it.id;
+                  const elems = splitDualElements(it.element, it.element2);
+                  const cardAccent = ELEMENT_ACCENT_MAP[elems.element] || ELEMENT_ACCENT_MAP.Neutro;
+                  return (
+                    <div
+                      key={it.id}
+                      onClick={() => {
+                        setInspectedId(it.id);
+                        setMobileDetailOpen(true);
+                      }}
+                      className={`group cursor-pointer rounded-2xl border bg-gradient-to-b ${cardAccent} p-2.5 flex flex-col gap-2 transition hover:-translate-y-0.5 ${
+                        isActive
+                          ? (isF ? 'ring-2 ring-orange-400 border-orange-400 shadow-lg shadow-orange-500/20' : 'ring-2 ring-cyan-400 border-cyan-400 shadow-lg shadow-cyan-500/20')
+                          : 'hover:border-white/30'
+                      }`}
+                    >
+                      <div className="relative w-full aspect-square rounded-xl bg-slate-950/85 border border-white/10 p-1.5 overflow-hidden flex items-center justify-center">
+                        <CatalogDigimonThumb
+                          name={it.name}
+                          photo={it.photo}
+                          onResolved={(url) => registerResolvedPhoto(it.id, url)}
+                          className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+                        />
+                        {it.stage && (
+                          <span className="absolute top-1.5 left-1.5 text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-orange-600/90 text-white shadow">
+                            {FRONTIER_STAGES.find((s) => s.id === it.stage)?.short || it.stage}
+                          </span>
+                        )}
+                        {it.pvt && (
+                          <span className="absolute top-1.5 right-1.5 text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-600/90 text-white shadow">
+                            +{it.pvt} PVT
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1 min-w-0">
+                        <div className="text-xs font-black text-white truncate" title={it.name}>{it.name}</div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {it.type && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200">{it.type}</span>}
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200">{elems.element}</span>
+                          {elems.element2 && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200">{elems.element2}</span>}
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+                          <span>{(it.attacks || []).length} ataque{(it.attacks || []).length === 1 ? '' : 's'}</span>
+                          <span className={isF ? 'text-orange-300 font-bold' : 'text-cyan-300 font-bold'}>Ver stats →</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {filteredItems.map((it) => {
+                  const isActive = inspectedItem?.id === it.id;
+                  const elems = splitDualElements(it.element, it.element2);
+                  return (
+                    <div
+                      key={it.id}
+                      onClick={() => {
+                        setInspectedId(it.id);
+                        setMobileDetailOpen(true);
+                      }}
+                      className={`cursor-pointer rounded-xl border p-2.5 flex items-center justify-between gap-3 transition ${
+                        isActive
+                          ? (isF ? 'bg-orange-950/35 border-orange-400' : 'bg-cyan-950/35 border-cyan-400')
+                          : 'bg-slate-950/80 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-12 h-12 rounded-xl bg-slate-900 border border-slate-700 p-1 shrink-0 overflow-hidden">
+                          <CatalogDigimonThumb
+                            name={it.name}
+                            photo={it.photo}
+                            onResolved={(url) => registerResolvedPhoto(it.id, url)}
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-black text-white truncate">{it.name}</span>
+                            {it.type && <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200">{it.type}</span>}
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200">{elems.element}{elems.element2 ? ` / ${elems.element2}` : ''}</span>
+                            {it.stage && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-600/30 text-orange-200">{FRONTIER_STAGES.find((s) => s.id === it.stage)?.short || it.stage}</span>}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                            {(it.attacks || []).map((a) => a.name).join(' • ') || 'Clique para ver estatísticas'}
+                          </div>
+                        </div>
+                      </div>
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); handleConfirmSelect(it); }}
+                          className={`px-3 py-1.5 rounded-lg text-white text-[11px] font-bold shrink-0 ${
+                            isF ? 'bg-orange-600 hover:bg-orange-500' : 'bg-cyan-600 hover:bg-cyan-500'
+                          }`}
+                        >
+                          Selecionar
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* COLUNA DIREITA (DESKTOP): PAINEL DE ESTATÍSTICAS & ATAQUES */}
+          <aside className="hidden lg:flex w-[380px] xl:w-[420px] shrink-0 border-l border-slate-800 bg-slate-950/95 flex-col overflow-hidden">
+            {renderInspectorPanel(inspectedItem)}
+          </aside>
+
+          {/* OVERLAY DE DETALHES (MOBILE / TABLET) */}
+          {mobileDetailOpen && inspectedItem && (
+            <div className="lg:hidden absolute inset-0 z-20 bg-[#090f1d] flex flex-col overflow-hidden">
+              {renderInspectorPanel(inspectedItem)}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
 // SUBCOMPONENTES: SELO & SELETOR DE LIVRO (LIVRO 1 BASE vs LIVRO 2 FRONTIER)
 // ============================================================================
 function SystemBadge({ sistema = SISTEMA_LIVRO1, size = 'xs' }) {
@@ -13335,21 +14344,9 @@ function TokenAvatar({
 
     const loadDigiApiFallback = () => {
       if (cancelled) return;
-      if (digiApiImageCache[key]) {
-        setApiPhoto(digiApiImageCache[key]);
-        return;
-      }
-      fetch(`https://digi-api.com/api/v1/digimon/${encodeURIComponent(clean)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (cancelled) return;
-          const img = data?.images?.[0]?.href || '';
-          if (img) {
-            digiApiImageCache[key] = img;
-            setApiPhoto(img);
-          }
-        })
-        .catch(() => {});
+      resolveDigimonImage(clean).then((img) => {
+        if (!cancelled && img) setApiPhoto(img);
+      });
     };
 
     // 1. Tenta automaticamente /tokens/<slug>.png (pasta public/tokens/ do projeto!)
