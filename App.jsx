@@ -3430,6 +3430,8 @@ export default function App() {
   const tamerPhotoRef = useRef(null);
   const tamerTokenFileRef = useRef(null);
   const digiTokenFileRef = useRef(null);
+  const xPhotoFileRef = useRef(null);
+  const xTokenFileRef = useRef(null);
   const digiTokenUploadSlotRef = useRef('novato');
   const manualCsvRef = useRef(null);
   const saveTimeoutRef = useRef(null);
@@ -8086,28 +8088,143 @@ export default function App() {
                                 </div>
                               </div>
 
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                <div className="space-y-1">
-                                  <label className="text-[10px] font-bold uppercase text-fuchsia-300/90">Foto da Forma X (URL opcional)</label>
-                                  <input
-                                    type="text"
-                                    disabled={isReadOnly}
-                                    value={rawX.foto_url || ''}
-                                    onChange={(e) => patchStageX({ foto_url: e.target.value })}
-                                    placeholder="Cole link da arte X (Google Drive / PNG)..."
-                                    className="w-full bg-slate-950 border border-fuchsia-500/30 focus:border-fuchsia-400 rounded-lg px-2.5 py-1 text-xs text-white outline-none"
-                                  />
+                              <input
+                                ref={xPhotoFileRef}
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  if (!f) return;
+                                  try {
+                                    const compressed = await compressImageFile(f, 250);
+                                    patchStageX({ foto_url: compressed });
+                                    showToast(`Foto da Forma X (${curStageLabel}) importada!`, 'success');
+                                  } catch {
+                                    showToast('Erro ao importar a foto da Forma X.', 'error');
+                                  }
+                                  e.target.value = '';
+                                }}
+                              />
+                              <input
+                                ref={xTokenFileRef}
+                                type="file"
+                                accept="image/png,image/webp,image/gif,image/jpeg,image/*"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  if (!f) return;
+                                  try {
+                                    const dataUrl = await compressTokenImageFile(f, 256, 85000);
+                                    patchStageX({ token_url: dataUrl });
+                                    showToast(`Token Pixel-Art X (${curStageLabel}) importado!`, 'success');
+                                  } catch {
+                                    showToast('Erro ao importar o token da Forma X.', 'error');
+                                  }
+                                  e.target.value = '';
+                                }}
+                              />
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                {/* FOTO DA FORMA X */}
+                                <div className="bg-slate-950/80 border border-fuchsia-500/30 rounded-xl p-2 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-bold uppercase text-fuchsia-300/90">Foto da Forma X</span>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={isReadOnly}
+                                        onClick={() => xPhotoFileRef.current?.click()}
+                                        className="px-2 py-0.5 rounded-md bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 text-white text-[10px] font-bold flex items-center gap-1"
+                                      >
+                                        <Upload className="w-3 h-3" /> Importar
+                                      </button>
+                                      {isValidImageUrl(rawX.foto_url) && !isReadOnly && (
+                                        <button
+                                          type="button"
+                                          onClick={() => patchStageX({ foto_url: '' })}
+                                          title="Remover foto X"
+                                          className="p-0.5 rounded-md bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-300"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <div
+                                      onClick={() => !isReadOnly && xPhotoFileRef.current?.click()}
+                                      className="w-11 h-11 rounded-lg bg-slate-900 border border-fuchsia-500/35 overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-fuchsia-400"
+                                      title="Clique para importar foto da Forma X"
+                                    >
+                                      {isValidImageUrl(rawX.foto_url) ? (
+                                        <img src={normalizeImageUrl(rawX.foto_url)} alt="Foto X" className="w-full h-full object-contain" />
+                                      ) : (
+                                        <Camera className="w-4 h-4 text-fuchsia-400/60" />
+                                      )}
+                                    </div>
+                                    <input
+                                      type="text"
+                                      disabled={isReadOnly}
+                                      value={rawX.foto_url?.startsWith('data:image/') ? '' : (rawX.foto_url || '')}
+                                      onChange={(e) => patchStageX({ foto_url: e.target.value })}
+                                      placeholder={rawX.foto_url?.startsWith('data:image/') ? 'Imagem importada ✓ (ou cole URL)' : 'Ou cole o link da arte X...'}
+                                      className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-fuchsia-400 rounded-lg px-2 py-1 text-[11px] text-white outline-none"
+                                    />
+                                  </div>
                                 </div>
-                                <div className="space-y-1">
-                                  <label className="text-[10px] font-bold uppercase text-fuchsia-300/90">Token Pixel-Art X (URL opcional)</label>
-                                  <input
-                                    type="text"
-                                    disabled={isReadOnly}
-                                    value={rawX.token_url || ''}
-                                    onChange={(e) => patchStageX({ token_url: e.target.value })}
-                                    placeholder="Cole link do sprite X para o VTT..."
-                                    className="w-full bg-slate-950 border border-fuchsia-500/30 focus:border-fuchsia-400 rounded-lg px-2.5 py-1 text-xs text-white outline-none"
-                                  />
+
+                                {/* TOKEN PIXEL-ART X */}
+                                <div className="bg-slate-950/80 border border-fuchsia-500/30 rounded-xl p-2 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-bold uppercase text-fuchsia-300/90">Token Pixel-Art X (VTT)</span>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={isReadOnly}
+                                        onClick={() => xTokenFileRef.current?.click()}
+                                        className="px-2 py-0.5 rounded-md bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 text-white text-[10px] font-bold flex items-center gap-1"
+                                      >
+                                        <Upload className="w-3 h-3" /> Importar
+                                      </button>
+                                      {isValidImageUrl(rawX.token_url) && !isReadOnly && (
+                                        <button
+                                          type="button"
+                                          onClick={() => patchStageX({ token_url: '' })}
+                                          title="Remover token X"
+                                          className="p-0.5 rounded-md bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-300"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <div
+                                      onClick={() => !isReadOnly && xTokenFileRef.current?.click()}
+                                      className="w-11 h-11 rounded-lg bg-slate-900 border border-fuchsia-500/35 overflow-hidden flex items-end justify-center shrink-0 cursor-pointer hover:border-fuchsia-400"
+                                      title="Clique para importar sprite pixel-art X"
+                                    >
+                                      {isValidImageUrl(rawX.token_url) ? (
+                                        <img
+                                          src={normalizeImageUrl(rawX.token_url)}
+                                          alt="Token X"
+                                          className="w-full h-full object-contain object-bottom p-0.5"
+                                          style={{ imageRendering: 'pixelated' }}
+                                        />
+                                      ) : (
+                                        <ImageIcon className="w-4 h-4 text-fuchsia-400/60 my-auto" />
+                                      )}
+                                    </div>
+                                    <input
+                                      type="text"
+                                      disabled={isReadOnly}
+                                      value={rawX.token_url?.startsWith('data:image/') ? '' : (rawX.token_url || '')}
+                                      onChange={(e) => patchStageX({ token_url: e.target.value })}
+                                      placeholder={rawX.token_url?.startsWith('data:image/') ? 'Sprite importado ✓ (ou cole URL)' : 'Ou cole o link do sprite X...'}
+                                      className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-fuchsia-400 rounded-lg px-2 py-1 text-[11px] text-white outline-none"
+                                    />
+                                  </div>
                                 </div>
                               </div>
 
@@ -16716,6 +16833,45 @@ function TokenMiniSheet({
                       </button>
                     )}
                   </div>
+                  {d.mode === 'normal' && ANTICORPO_X_COMPATIBLE_STAGES.includes(d.stage) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const stKey = d.stage;
+                        const wasActive = Boolean(d.anticorpoX?.[stKey]?.ativo);
+                        const nextActive = !wasActive;
+                        onQuickUpdateSheet?.(linkedSheet, (s) => {
+                          const list = [...s.digimons];
+                          const cur = list[dIdx];
+                          const prevMap = cur.anticorpoX || {};
+                          const prevSt = prevMap[stKey] || { ativo: false, atributo_bonus: 'forca', foto_url: '', token_url: '' };
+                          list[dIdx] = {
+                            ...cur,
+                            anticorpoX: { ...prevMap, [stKey]: { ...prevSt, ativo: nextActive } }
+                          };
+                          return { ...s, digimons: list };
+                        });
+                        const stageLabel = NORMAL_STAGES.find((x) => x.id === stKey)?.short || stKey;
+                        showToast?.(
+                          nextActive
+                            ? `Anticorpo X ativado em ${stageLabel}!`
+                            : `Anticorpo X desativado — voltou para ${stageLabel} normal.`,
+                          'info'
+                        );
+                      }}
+                      className={`w-full py-1 px-2 rounded-lg border text-[10px] font-black flex items-center justify-center gap-1.5 transition ${
+                        dc.isAnticorpoX
+                          ? 'bg-fuchsia-600 hover:bg-fuchsia-500 border-fuchsia-300 text-white shadow'
+                          : 'bg-slate-950 hover:bg-fuchsia-950/60 border-fuchsia-500/45 text-fuchsia-200'
+                      }`}
+                      title="Alternar rapidamente entre a forma normal e a forma Anticorpo X deste estágio"
+                    >
+                      <Dna className="w-3 h-3" />
+                      <span>
+                        {dc.isAnticorpoX ? 'Anticorpo X: ATIVO (Clique p/ Voltar Normal)' : 'Ativar Anticorpo X nesta Fase'}
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
 
