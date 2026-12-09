@@ -2429,6 +2429,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
     if (!d || dc.isHumanForm) {
       const hasCustomToken = isValidImageUrl(t.tokenPhoto);
       return {
+        sistema: SISTEMA_FRONTIER,
+        isFrontier: true,
+        isDigimon: false,
         formKey: 'forma_humana',
         name: t.name || 'Guerreiro Escolhido',
         photo: hasCustomToken ? normalizeImageUrl(t.tokenPhoto) : normalizeImageUrl(t.photo || ''),
@@ -2447,6 +2450,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
     const evoToken = getDigimonEvolutionToken(d, activeSlot, SISTEMA_FRONTIER);
     const hasCustomDigiToken = isValidImageUrl(evoToken);
     return {
+      sistema: SISTEMA_FRONTIER,
+      isFrontier: true,
+      isDigimon: true,
       formKey: activeSlot,
       name: dc.activeForm.name || 'Digiespírito',
       photo: hasCustomDigiToken ? evoToken : normalizeImageUrl(dc.activeForm.photo || ''),
@@ -2465,6 +2471,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   if (kind === 'tamer') {
     const hasCustomToken = isValidImageUrl(t.tokenPhoto);
     return {
+      sistema: SISTEMA_LIVRO1,
+      isFrontier: false,
+      isDigimon: false,
       formKey: 'tamer',
       name: t.name || 'Domador',
       photo: hasCustomToken ? normalizeImageUrl(t.tokenPhoto) : normalizeImageUrl(t.photo || ''),
@@ -2483,6 +2492,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const d = sh?.digimons?.[digimonIdx] || sh?.digimons?.[0];
   if (!d) {
     return {
+      sistema: SISTEMA_LIVRO1,
+      isFrontier: false,
+      isDigimon: true,
       formKey: 'novato',
       name: 'Digimon',
       photo: '',
@@ -2503,6 +2515,9 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const evoToken = getDigimonEvolutionToken(d, activeSlot, SISTEMA_LIVRO1);
   const hasCustomDigiToken = isValidImageUrl(evoToken);
   return {
+    sistema: SISTEMA_LIVRO1,
+    isFrontier: false,
+    isDigimon: true,
     formKey: activeSlot,
     name: dc.activeForm.name || 'Digimon',
     photo: hasCustomDigiToken ? evoToken : normalizeImageUrl(dc.activeForm.photo || ''),
@@ -3259,6 +3274,8 @@ export default function App() {
   const animatedRollIdsRef = useRef(new Set());
   const rollsInitializedRef = useRef(false);
   const boardTokensRef = useRef([]);
+  const boardInitiativesRef = useRef({});
+  const activeCampaignIdRef = useRef(null);
   const latestVttStateDocIdRef = useRef(null);
   const latestSceneMetaDocIdsRef = useRef({});
   const latestSceneMapDocIdsRef = useRef({});
@@ -3268,6 +3285,12 @@ export default function App() {
   useEffect(() => {
     boardTokensRef.current = boardTokens;
   }, [boardTokens]);
+  useEffect(() => {
+    boardInitiativesRef.current = boardInitiatives;
+  }, [boardInitiatives]);
+  useEffect(() => {
+    activeCampaignIdRef.current = activeCampaignId;
+  }, [activeCampaignId]);
   useEffect(() => {
     activeSceneIdRef.current = activeSceneId;
   }, [activeSceneId]);
@@ -3963,6 +3986,228 @@ export default function App() {
     };
   }, [activeCampaign, user, isSpeakingAsGM, currentActorName]);
 
+  // Sincronização Automática Total: Ficha -> Tokens Vinculados + Rastreador de Iniciativa (sem precisar reimportar ao evoluir!)
+  const syncSheetToBoardAndInitiative = useCallback((sheet, targetCampaignId, userId) => {
+    if (!sheet?.id || !targetCampaignId || !userId || !db) return;
+    const allCurrentTokens = boardTokensRef.current || [];
+    const ownerUid = sheet.ownerId || userId;
+    const sheetSys = getEntitySistema(sheet);
+
+    const linked = allCurrentTokens.filter((tk) => {
+      if (tk.deleted || tk.isEnemy || tk.bestiaryData) return false;
+      if (tk.linkedSheetId === sheet.id) return true;
+      // Recuperação automática de vínculo para tokens antigos salvos sem linkedSheetId
+      if (!tk.linkedSheetId && tk.ownerId === ownerUid) {
+        const tName = normalizeText(sheet.tamer?.name);
+        const tkName = normalizeText(tk.name);
+        if (tkName && tName && tkName === tName) return true;
+        return (sheet.digimons || []).some((d) => {
+          const allFormNames = [
+            d?.forms?.bebe2?.name, d?.forms?.novato?.name, d?.forms?.campeao?.name,
+            d?.forms?.perfeito?.name, d?.forms?.mega?.name,
+            d?.forms?.h_spirit?.name, d?.forms?.b_spirit?.name, d?.forms?.a_spirit?.name,
+            d?.forms?.z_spirit?.name, d?.forms?.ancestral?.name,
+            d?.armor?.name, d?.jogress?.name, d?.burst?.name
+          ].map(normalizeText).filter(Boolean);
+          return allFormNames.includes(tkName);
+        });
+      }
+      return false;
+    });
+
+    if (linked.length === 0) return;
+
+    const updatedTokenMap = new Map();
+    const evBaseNow = Date.now();
+
+    linked.forEach((tk, idx) => {
+      const stats = computeSheetTokenStats(sheet, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
+      const formChanged = Boolean(tk.linkedFormKey && tk.linkedFormKey !== stats.formKey);
+      const nameChanged = tk.name !== stats.name;
+      const syncedPhotoChanged = tk.lastSyncedPhoto !== undefined
+        ? tk.lastSyncedPhoto !== stats.photo
+        : (Boolean(stats.photo) && tk.photo !== stats.photo);
+      const shouldUpdatePhoto = formChanged || nameChanged || syncedPhotoChanged;
+      const nextPhoto = shouldUpdatePhoto ? (stats.photo || '') : (tk.photo || '');
+      const nextConds = Array.isArray(stats.conditions) ? stats.conditions : [];
+      const condsChanged = JSON.stringify(Array.isArray(tk.conditions) ? tk.conditions : []) !== JSON.stringify(nextConds);
+      const needsLinkHeal = tk.linkedSheetId !== sheet.id;
+      const isDigimonChanged = Boolean(tk.isDigimon) !== Boolean(stats.isDigimon);
+      const sistemaChanged = (tk.sistema || SISTEMA_LIVRO1) !== sheetSys || Boolean(tk.isFrontier) !== Boolean(stats.isFrontier);
+
+      const logicalTokenId = tk.tokenId || tk.id;
+
+      if (
+        tk.hp !== stats.hp ||
+        tk.hpMax !== stats.hpMax ||
+        tk.hpTemp !== stats.hpTemp ||
+        tk.pvin !== stats.pvin ||
+        tk.pvinMax !== stats.pvinMax ||
+        Boolean(tk.showPvin) !== Boolean(stats.showPvin) ||
+        nameChanged ||
+        formChanged ||
+        condsChanged ||
+        needsLinkHeal ||
+        isDigimonChanged ||
+        sistemaChanged ||
+        nextPhoto !== (tk.photo || '') ||
+        Boolean(tk.isPixelToken) !== Boolean(stats.isPixelToken)
+      ) {
+        const evNow = evBaseNow + idx;
+        const evDocId = `__tkev_${evNow}-${Math.floor(Math.random() * 9999)}`;
+        const prevDocId = tk._docId;
+        const nextTokenDoc = {
+          ...tk,
+          id: logicalTokenId,
+          tokenId: logicalTokenId,
+          type: 'board_token',
+          linkedSheetId: sheet.id,
+          sistema: sheetSys,
+          isFrontier: Boolean(stats.isFrontier),
+          isDigimon: Boolean(stats.isDigimon),
+          linkedFormKey: stats.formKey,
+          lastSyncedPhoto: stats.photo || '',
+          name: stats.name,
+          photo: nextPhoto,
+          isPixelToken: Boolean(stats.isPixelToken),
+          hp: stats.hp,
+          hpMax: stats.hpMax,
+          hpTemp: stats.hpTemp,
+          pvin: stats.pvin,
+          pvinMax: stats.pvinMax,
+          showPvin: Boolean(stats.showPvin),
+          conditions: nextConds,
+          userId,
+          actorName: stats.name,
+          createdAt: tk.createdAt || evNow,
+          updatedAt: evNow
+        };
+        updatedTokenMap.set(logicalTokenId, { ...nextTokenDoc, _docId: evDocId, _ts: evNow });
+
+        setDoc(
+          doc(db, 'artifacts', appId, 'campaigns', targetCampaignId, 'rolls', evDocId),
+          sanitizeForFirestore({ ...nextTokenDoc, id: evDocId })
+        ).then(() => {
+          if (prevDocId && prevDocId !== evDocId) {
+            deleteDoc(doc(db, 'artifacts', appId, 'campaigns', targetCampaignId, 'rolls', prevDocId)).catch(() => {});
+          }
+        }).catch(() => {});
+      } else {
+        // Mesmo que o token já estivesse igual, guarda para checar se o bônus de Iniciativa mudou (ex: atributo AGI/perícia)
+        updatedTokenMap.set(logicalTokenId, tk);
+      }
+    });
+
+    // Atualiza estado local imediatamente (zero lag visual no tabuleiro!)
+    const actuallyUpdated = Array.from(updatedTokenMap.values()).filter((t) => (t._ts || 0) >= evBaseNow);
+    if (actuallyUpdated.length > 0) {
+      setBoardTokens((prev) =>
+        prev.map((tk) => {
+          const k = tk.tokenId || tk.id;
+          const upd = updatedTokenMap.get(k);
+          return upd && (upd._ts || 0) >= evBaseNow ? upd : tk;
+        })
+      );
+    }
+
+    // Sincroniza também o Rastreador de Iniciativa de qualquer cena que tenha este token (nome, sprite e bônus/ordem!)
+    const currentInits = boardInitiativesRef.current || {};
+    Object.entries(currentInits).forEach(([scId, initObj]) => {
+      const entries = Array.isArray(initObj?.entries) ? initObj.entries : [];
+      if (entries.length === 0) return;
+
+      let initChanged = false;
+      const curActiveTokenId = initObj.active && entries[initObj.currentIndex]
+        ? entries[initObj.currentIndex].tokenId
+        : null;
+
+      const nextEntries = entries.map((entry) => {
+        const matchedTk = updatedTokenMap.get(entry.tokenId);
+        if (!matchedTk) return entry;
+
+        const { bonus: nextBonus, detail: nextDetail } = computeTokenInitiativeBonus(matchedTk, sheet, null);
+        const prevBonus = Number(entry.bonus) || 0;
+        const hasRolledDie = entry.die !== null && entry.die !== undefined && Number.isFinite(Number(entry.die));
+        const nextValue = (hasRolledDie && nextBonus !== prevBonus)
+          ? Math.max(1, Number(entry.die) + nextBonus)
+          : entry.value;
+
+        if (
+          entry.name !== matchedTk.name ||
+          (entry.photo || '') !== (matchedTk.photo || '') ||
+          Boolean(entry.isDigimon) !== Boolean(matchedTk.isDigimon) ||
+          Boolean(entry.isPixelToken) !== Boolean(matchedTk.isPixelToken) ||
+          prevBonus !== nextBonus ||
+          (entry.bonusDetail || '') !== nextDetail ||
+          entry.value !== nextValue
+        ) {
+          initChanged = true;
+          return {
+            ...entry,
+            name: matchedTk.name || entry.name,
+            photo: matchedTk.photo || '',
+            isDigimon: Boolean(matchedTk.isDigimon),
+            isPixelToken: Boolean(matchedTk.isPixelToken),
+            bonus: nextBonus,
+            bonusDetail: nextDetail,
+            value: nextValue
+          };
+        }
+        return entry;
+      });
+
+      if (!initChanged) return;
+
+      const sortedEntries = [...nextEntries].sort((a, b) => {
+        const diff = (Number(b.value) || 0) - (Number(a.value) || 0);
+        if (diff !== 0) return diff;
+        const bDiff = (Number(b.bonus) || 0) - (Number(a.bonus) || 0);
+        if (bDiff !== 0) return bDiff;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      });
+
+      const preservedIdx = curActiveTokenId
+        ? Math.max(0, sortedEntries.findIndex((e) => e.tokenId === curActiveTokenId))
+        : Math.max(0, Math.min(sortedEntries.length - 1, Number(initObj.currentIndex) || 0));
+
+      const initNow = Date.now();
+      const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const prevInitDocId = latestSceneInitDocIdsRef.current[scId];
+      const initDocId = `__scinit_${initNow}-${Math.floor(Math.random() * 9999)}`;
+
+      const nextInitObj = createDefaultInitiative({
+        active: Boolean(initObj.active),
+        round: Math.max(1, Number(initObj.round) || 1),
+        currentIndex: preservedIdx,
+        entries: sortedEntries,
+        updatedAt: initNow
+      });
+
+      setBoardInitiatives((prev) => ({ ...prev, [scId]: nextInitObj }));
+      setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', targetCampaignId, 'rolls', initDocId),
+        sanitizeForFirestore({
+          id: initDocId,
+          type: 'board_scene_init',
+          sceneId: scId,
+          title: 'Iniciativa Atualizada',
+          detail: 'Sincronização automática após alteração na ficha/evolução',
+          time,
+          createdAt: initNow,
+          updatedAt: initNow,
+          userId,
+          actorName: sheet.tamer?.name || 'Domador',
+          ...nextInitObj
+        })
+      ).then(() => {
+        latestSceneInitDocIdsRef.current[scId] = initDocId;
+        if (prevInitDocId && prevInitDocId !== initDocId) {
+          deleteDoc(doc(db, 'artifacts', appId, 'campaigns', targetCampaignId, 'rolls', prevInitDocId)).catch(() => {});
+        }
+      }).catch(() => {});
+    });
+  }, []);
+
   const persistSheetNow = useCallback((payload) => {
     if (!payload || !db) return;
     const { isCampaign, campaignId, userId, sheet } = payload;
@@ -3975,68 +4220,7 @@ export default function App() {
       )
         .then(() => {
           setSyncStatus('saved');
-          const linked = (boardTokensRef.current || []).filter(
-            (tk) => !tk.deleted && tk.linkedSheetId === sheet.id && tk.ownerId === userId
-          );
-          linked.forEach((tk) => {
-            const stats = computeSheetTokenStats(sheet, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
-            const formChanged = Boolean(tk.linkedFormKey && tk.linkedFormKey !== stats.formKey);
-            const nameChanged = tk.name !== stats.name;
-            const syncedPhotoChanged = tk.lastSyncedPhoto !== undefined
-              ? tk.lastSyncedPhoto !== stats.photo
-              : (Boolean(stats.photo) && tk.photo !== stats.photo);
-            const shouldUpdatePhoto = formChanged || nameChanged || syncedPhotoChanged;
-            const nextPhoto = shouldUpdatePhoto ? (stats.photo || '') : (tk.photo || '');
-            const nextConds = Array.isArray(stats.conditions) ? stats.conditions : [];
-            const condsChanged = JSON.stringify(Array.isArray(tk.conditions) ? tk.conditions : []) !== JSON.stringify(nextConds);
-            if (
-              tk.hp !== stats.hp ||
-              tk.hpMax !== stats.hpMax ||
-              tk.hpTemp !== stats.hpTemp ||
-              tk.pvin !== stats.pvin ||
-              tk.pvinMax !== stats.pvinMax ||
-              Boolean(tk.showPvin) !== Boolean(stats.showPvin) ||
-              nameChanged ||
-              formChanged ||
-              condsChanged ||
-              nextPhoto !== (tk.photo || '') ||
-              Boolean(tk.isPixelToken) !== Boolean(stats.isPixelToken)
-            ) {
-              const evNow = Date.now();
-              const evDocId = `__tkev_${evNow}-${Math.floor(Math.random() * 9999)}`;
-              const logicalTokenId = tk.tokenId || tk.id;
-              const prevDocId = tk._docId;
-              setDoc(
-                doc(db, 'artifacts', appId, 'campaigns', campaignId, 'rolls', evDocId),
-                sanitizeForFirestore({
-                  ...tk,
-                  id: evDocId,
-                  tokenId: logicalTokenId,
-                  type: 'board_token',
-                  linkedFormKey: stats.formKey,
-                  lastSyncedPhoto: stats.photo || '',
-                  name: stats.name,
-                  photo: nextPhoto,
-                  isPixelToken: Boolean(stats.isPixelToken),
-                  hp: stats.hp,
-                  hpMax: stats.hpMax,
-                  hpTemp: stats.hpTemp,
-                  pvin: stats.pvin,
-                  pvinMax: stats.pvinMax,
-                  showPvin: Boolean(stats.showPvin),
-                  conditions: nextConds,
-                  userId,
-                  actorName: stats.name,
-                  createdAt: tk.createdAt || evNow,
-                  updatedAt: evNow
-                })
-              ).then(() => {
-                if (prevDocId && prevDocId !== evDocId) {
-                  deleteDoc(doc(db, 'artifacts', appId, 'campaigns', campaignId, 'rolls', prevDocId)).catch(() => {});
-                }
-              }).catch(() => {});
-            }
-          });
+          syncSheetToBoardAndInitiative(sheet, campaignId, userId);
         })
         .catch((err) => {
           console.error('Erro ao salvar ficha na mesa:', err);
@@ -4047,13 +4231,18 @@ export default function App() {
         doc(db, 'artifacts', appId, 'users', userId, 'sheets', sheet.id),
         sanitizeForFirestore(sheet)
       )
-        .then(() => setSyncStatus('saved'))
+        .then(() => {
+          setSyncStatus('saved');
+          if (activeCampaignIdRef.current) {
+            syncSheetToBoardAndInitiative(sheet, activeCampaignIdRef.current, userId);
+          }
+        })
         .catch((err) => {
           console.error('Erro ao salvar ficha:', err);
           setSyncStatus('error');
         });
     }
-  }, []);
+  }, [syncSheetToBoardAndInitiative]);
 
   const flushPendingSave = useCallback(() => {
     if (saveTimeoutRef.current) {
@@ -15288,7 +15477,7 @@ function TokenMiniSheet({
   corner = 'left', onToggleCorner, onClose,
   rollMode = 'normal', setRollMode,
   onRollD20, onRollSheetDamage, onUseSheetPower, onQuickUpdateSheet, onOpenFullSheet,
-  onRollBestiaryAction, onUpsertToken
+  onRollBestiaryAction, onUpsertToken, onAddLog, showToast
 }) {
   const initialView = token?.linkedKind === 'tamer' ? 'tamer' : 'digimon';
   const [view, setView] = useState(initialView);
@@ -15415,6 +15604,274 @@ function TokenMiniSheet({
       });
     };
 
+    const isMiniFrontierExausto = shIsFrontier && (
+      (t.conditions || []).some((c) => normalizeText(c).includes('EXAUSTO')) ||
+      (d?.conditions || []).some((c) => normalizeText(c).includes('EXAUSTO'))
+    );
+    const unifiedFrontierConditions = shIsFrontier
+      ? mergeUniqueConditions(t.conditions, d?.conditions)
+      : [];
+
+    const handleMiniFrontierEvolve = (targetStageId) => {
+      if (!canEditLinkedSheet || !d) return;
+      const st = FRONTIER_STAGES.find((x) => x.id === targetStageId);
+      if (!st) return;
+      if (targetStageId !== 'forma_humana' && isMiniFrontierExausto) {
+        showToast?.('Espírito Quebrado (Exausto)! Estabilize antes de evoluir novamente.', 'error');
+        return;
+      }
+      const curStageId = d.stage || 'forma_humana';
+      if (curStageId === targetStageId) return;
+      const cost = getFrontierEvolutionCost(curStageId, targetStageId, t.powers);
+      if (cost > 0 && (Number(t.pvinCurrent) || 0) < cost) {
+        showToast?.(`PVin insuficiente! Precisa de ${cost} PVin.`, 'error');
+        return;
+      }
+
+      let healApplied = 0;
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const list = [...s.digimons];
+        const cur = list[0];
+        const newCalc = computeDigimonCalc(cur, s.tamer, 'normal', targetStageId, SISTEMA_FRONTIER);
+        const newMax = Math.max(1, newCalc.hpMax);
+        const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : newMax;
+        const healedList = Array.isArray(cur.combatHealedStages) ? [...cur.combatHealedStages] : [];
+
+        let nextHp = safeCurHp;
+        if (targetStageId !== 'forma_humana') {
+          if (st.healOnEvo > 0 && !healedList.includes(targetStageId)) {
+            healApplied = st.healOnEvo;
+            healedList.push(targetStageId);
+            nextHp = Math.min(newMax, safeCurHp + healApplied);
+          } else {
+            nextHp = Math.min(newMax, safeCurHp);
+          }
+        }
+        list[0] = {
+          ...cur,
+          mode: 'normal',
+          stage: targetStageId,
+          hpCurrent: Math.max(0, nextHp),
+          combatHealedStages: healedList
+        };
+        return {
+          ...s,
+          tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) },
+          digimons: list
+        };
+      });
+
+      const formName = targetStageId === 'forma_humana'
+        ? `${t.name || 'Guerreiro'} (Forma Humana)`
+        : (d.forms?.[targetStageId]?.name || st.short);
+      onAddLog?.({
+        type: 'evo',
+        title: targetStageId === 'forma_humana' ? `REVERSÃO: ${formName}` : `EVOLUÇÃO ESPIRITUAL: ${formName}!`,
+        detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healApplied > 0 ? ` | Cura +${healApplied} PV (1x/combate)` : ''}`
+      });
+      showToast?.(`Forma alterada para ${formName}! Token e Iniciativa atualizados.`, 'success');
+    };
+
+    const handleMiniSlideEvolution = () => {
+      if (!canEditLinkedSheet || !d) return;
+      if (isMiniFrontierExausto) {
+        showToast?.('Você está Exausto e não pode usar Slide Evolution!', 'error');
+        return;
+      }
+      if ((Number(t.level) || 1) < 5) {
+        showToast?.('Slide Evolution é desbloqueada no Nível 5 (com B-Spirit).', 'info');
+        return;
+      }
+      const curStage = d.stage || 'forma_humana';
+      const targetStage = curStage === 'b_spirit' ? 'h_spirit' : 'b_spirit';
+      const hasMaestria = (t.powers || []).some((p) => normalizeText(p.name).includes('MAESTRIA EM SLIDE EVOLUTION'));
+      const cost = hasMaestria ? 0 : 1;
+      if (cost > 0 && (Number(t.pvinCurrent) || 0) < cost) {
+        showToast?.(`PVin insuficiente para Slide Evolution! Precisa de ${cost} PVin.`, 'error');
+        return;
+      }
+
+      let healApplied = 0;
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const list = [...s.digimons];
+        const cur = list[0];
+        const newCalc = computeDigimonCalc(cur, s.tamer, 'normal', targetStage, SISTEMA_FRONTIER);
+        const newMax = Math.max(1, newCalc.hpMax);
+        const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : newMax;
+        const healedList = Array.isArray(cur.combatHealedStages) ? [...cur.combatHealedStages] : [];
+
+        let nextHp = Math.min(newMax, safeCurHp);
+        if (targetStage === 'b_spirit' && !healedList.includes('b_spirit')) {
+          healApplied = 20;
+          healedList.push('b_spirit');
+          nextHp = Math.min(newMax, safeCurHp + 20);
+        }
+        list[0] = { ...cur, mode: 'normal', stage: targetStage, hpCurrent: Math.max(0, nextHp), combatHealedStages: healedList };
+        return {
+          ...s,
+          tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) },
+          digimons: list
+        };
+      });
+
+      const targetName = d.forms?.[targetStage]?.name || (targetStage === 'b_spirit' ? 'B-Spirit' : 'H-Spirit');
+      onAddLog?.({
+        type: 'evo',
+        title: `SLIDE EVOLUTION → ${targetName}!`,
+        detail: `${targetStage === 'b_spirit' ? 'H-Spirit → B-Spirit' : 'B-Spirit → H-Spirit'} | ${cost > 0 ? `-${cost} PVin` : '0 PVin (Maestria)'}${healApplied > 0 ? ' | +20 PV (1x/combate)' : ''}`
+      });
+      showToast?.(`Slide Evolution para ${targetName}!`, 'success');
+    };
+
+    const handleMiniPurifyScan = () => {
+      if (!canEditLinkedSheet) return;
+      const hasEnergizante = (t.powers || []).some((p) => normalizeText(p.name).includes('PURIFICACAO ENERGIZANTE'));
+      const pvinGain = hasEnergizante ? 2 : 1;
+      const coracao = Number(t.attrs?.coracao) || 0;
+      const healRoll = hasEnergizante ? rollDie(8) : 0;
+      const hpGain = hasEnergizante ? (healRoll + coracao) : 0;
+
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const calcT = computeTamerCalc(s.tamer);
+        const nextPvin = Math.min(calcT.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + pvinGain);
+        const list = [...s.digimons];
+        if (hasEnergizante && list[0]) {
+          const curCalc = computeDigimonCalc(list[0], s.tamer, null, null, SISTEMA_FRONTIER);
+          const curHp = Number.isFinite(Number(list[0].hpCurrent)) ? Number(list[0].hpCurrent) : curCalc.hpMax;
+          list[0] = { ...list[0], hpCurrent: Math.min(curCalc.hpMax, curHp + hpGain) };
+        }
+        return { ...s, tamer: { ...s.tamer, pvinCurrent: nextPvin }, digimons: list };
+      });
+
+      onAddLog?.({
+        type: 'power',
+        title: `Purificação de Código (Scan) — ${t.name || 'Guerreiro'}`,
+        total: hasEnergizante ? hpGain : undefined,
+        detail: hasEnergizante
+          ? `Purificação Energizante: +${pvinGain} PVin e +${hpGain} PV Espiritual (1d8 [${healRoll}] + ${coracao} Coração)!`
+          : `Código purificado: +${pvinGain} PVin recuperado.`,
+        dice3d: hasEnergizante ? { sides: 8, rolls: [healRoll], chosen: healRoll, bonus: coracao, mode: 'quick' } : undefined
+      });
+      showToast?.(hasEnergizante ? `Scan completo! +${pvinGain} PVin e +${hpGain} PV.` : `Scan completo! +${pvinGain} PVin.`, 'success');
+    };
+
+    const handleMiniStabilizeExausto = () => {
+      if (!canEditLinkedSheet) return;
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const cleanT = (s.tamer?.conditions || []).filter((c) => !normalizeText(c).includes('EXAUSTO'));
+        const list = (s.digimons || []).map((dg, idx) =>
+          idx === 0 ? { ...dg, conditions: (dg.conditions || []).filter((c) => !normalizeText(c).includes('EXAUSTO')) } : dg
+        );
+        return { ...s, tamer: { ...s.tamer, conditions: cleanT }, digimons: list };
+      });
+      showToast?.('Espírito estabilizado! Condição Exausto removida.', 'success');
+    };
+
+    const handleMiniLivro1Evolve = (stageId) => {
+      if (!canEditLinkedSheet || !d) return;
+      const st = NORMAL_STAGES.find((x) => x.id === stageId);
+      if (!st) return;
+      if (d.mode === 'normal' && d.stage === stageId) return;
+      const curOrder = { bebe2: 0, novato: 1, campeao: 2, perfeito: 3, mega: 4 };
+      const isUpgrading = d.mode !== 'normal' || (curOrder[stageId] ?? 1) > (curOrder[d.stage] ?? 1);
+      const cost = isUpgrading ? st.cost : 0;
+      if (cost > 0 && (Number(t.pvinCurrent) || 0) < cost) {
+        showToast?.(`PVin insuficiente! Precisa de ${cost} PVin.`, 'error');
+        return;
+      }
+      const healVal = isUpgrading ? st.healOnEvo : 0;
+
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const list = [...s.digimons];
+        const cur = list[digiIdx] || list[0];
+        const oldCalc = computeDigimonCalc(cur, s.tamer);
+        const newCalc = computeDigimonCalc(cur, s.tamer, 'normal', stageId);
+        const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
+        const wasFull = safeCurHp >= oldCalc.hpMax;
+        let nextHp = safeCurHp;
+        let nextHpBeforeBebe = cur.hpBeforeBebe;
+
+        if (stageId === 'bebe2') {
+          if (cur.stage !== 'bebe2' || cur.mode !== 'normal') nextHpBeforeBebe = safeCurHp;
+          nextHp = wasFull ? newCalc.hpMax : Math.min(newCalc.hpMax, safeCurHp);
+        } else if (cur.mode === 'normal' && cur.stage === 'bebe2') {
+          nextHp = wasFull
+            ? newCalc.hpMax
+            : Math.min(newCalc.hpMax, (Number.isFinite(Number(cur.hpBeforeBebe)) ? Number(cur.hpBeforeBebe) : safeCurHp) + healVal);
+          nextHpBeforeBebe = null;
+        } else {
+          nextHp = Math.min(newCalc.hpMax, safeCurHp + healVal);
+        }
+
+        list[digiIdx] = {
+          ...cur,
+          mode: 'normal',
+          stage: stageId,
+          hpCurrent: Math.max(0, nextHp),
+          hpBeforeBebe: nextHpBeforeBebe
+        };
+        return {
+          ...s,
+          tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) },
+          digimons: list
+        };
+      });
+
+      const formName = d.forms?.[stageId]?.name || st.short;
+      onAddLog?.({
+        type: 'evo',
+        title: `DIGIEVOLUÇÃO: ${formName}!`,
+        detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healVal > 0 ? ` | Cura +${healVal} PV` : ''}`
+      });
+      showToast?.(`Digievoluiu para ${formName}! Token e Iniciativa atualizados.`, 'success');
+    };
+
+    const handleMiniLivro1SpecialMode = (mode) => {
+      if (!canEditLinkedSheet || !d) return;
+      const costs = { armor: 3, jogress: 5, burst: 8 };
+      const cost = costs[mode] || 0;
+      if (d.mode === mode) return;
+      if (cost > 0 && (Number(t.pvinCurrent) || 0) < cost) {
+        showToast?.(`PVin insuficiente! Precisa de ${cost} PVin.`, 'error');
+        return;
+      }
+      onQuickUpdateSheet?.(linkedSheet, (s) => {
+        const list = [...s.digimons];
+        const cur = list[digiIdx] || list[0];
+        const oldCalc = computeDigimonCalc(cur, s.tamer);
+        const newCalc = computeDigimonCalc(cur, s.tamer, mode, cur.stage);
+        const safeCurHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
+        const wasFull = safeCurHp >= oldCalc.hpMax;
+        let nextTemp = Number(cur.hpTemp) || 0;
+        let nextCond = cur.conditions;
+        if (mode === 'armor') nextTemp = Math.max(nextTemp, Number(cur.armor?.pvt) || 40);
+        if (mode === 'burst') {
+          nextTemp = Math.max(nextTemp, Number(cur.burst?.pvt) || 100);
+          nextCond = [];
+        }
+        list[digiIdx] = {
+          ...cur,
+          mode,
+          hpCurrent: Math.max(0, wasFull ? newCalc.hpMax : Math.min(newCalc.hpMax, safeCurHp)),
+          hpTemp: nextTemp,
+          conditions: nextCond,
+          burst: mode === 'burst' ? { ...cur.burst, turnsLeft: 3 } : cur.burst
+        };
+        return {
+          ...s,
+          tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) },
+          digimons: list
+        };
+      });
+      const label = mode === 'armor' ? d.armor?.name : mode === 'jogress' ? d.jogress?.name : d.burst?.name;
+      onAddLog?.({
+        type: 'evo',
+        title: `TRANSFORMAÇÃO: ${label || mode.toUpperCase()}!`,
+        detail: `-${cost} PVin${mode === 'armor' ? ` | +${d.armor?.pvt || 40} PVT` : ''}${mode === 'burst' ? ` | +${d.burst?.pvt || 100} PVT & Condições Limpas` : ''}`
+      });
+      showToast?.(`${label || mode} ativado! Token e Iniciativa atualizados.`, 'success');
+    };
+
     const digiHpCur = Number(d?.hpCurrent ?? dc?.hpMax ?? 0);
     const digiHpMax = Math.max(1, dc?.hpMax || 1);
     const tamerHpCur = Number(t.hpCurrent ?? tc.hpMax);
@@ -15432,11 +15889,15 @@ function TokenMiniSheet({
               <TokenAvatar
                 name={view === 'digimon' ? (dc?.activeForm?.name || 'Digimon') : (t.name || 'Domador')}
                 photo={view === 'digimon'
-                  ? (getDigimonEvolutionToken(d, null, shSistema) || dc?.activeForm?.photo || '')
+                  ? ((shIsFrontier && dc?.isHumanForm)
+                      ? (isValidImageUrl(t.tokenPhoto) ? normalizeImageUrl(t.tokenPhoto) : (t.photo || ''))
+                      : (getDigimonEvolutionToken(d, null, shSistema) || dc?.activeForm?.photo || ''))
                   : (isValidImageUrl(t.tokenPhoto) ? normalizeImageUrl(t.tokenPhoto) : (t.photo || ''))}
-                isDigimon={view === 'digimon'}
+                isDigimon={view === 'digimon' && !(shIsFrontier && dc?.isHumanForm)}
                 pixelated={view === 'digimon'
-                  ? Boolean(getDigimonEvolutionToken(d, null, shSistema) && d?.tokenPixelated !== false)
+                  ? ((shIsFrontier && dc?.isHumanForm)
+                      ? Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated !== false)
+                      : Boolean(getDigimonEvolutionToken(d, null, shSistema) && d?.tokenPixelated !== false))
                   : Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated !== false)}
               />
             </div>
@@ -15513,12 +15974,152 @@ function TokenMiniSheet({
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
           {view === 'digimon' && d && dc ? (
             <>
+              {/* EVOLUÇÃO RÁPIDA DIRETO NO VTT (ATUALIZA FICHA + TOKEN + INICIATIVA!) */}
+              {canEditLinkedSheet && shIsFrontier && (
+                <div className="bg-orange-950/30 border border-orange-500/40 rounded-xl p-2 space-y-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-black uppercase text-orange-300 flex items-center gap-1">
+                      <Zap className="w-3 h-3" /> Evolução Espiritual (D-Tector)
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-cyan-300">
+                      PVin {pvinCur}/{tc.pvinMax}
+                    </span>
+                  </div>
+
+                  {isMiniFrontierExausto && (
+                    <div className="rounded-lg bg-rose-950/80 border border-rose-500/60 px-2 py-1.5 flex items-center justify-between gap-2 text-[10px] text-rose-200">
+                      <span className="font-bold">🪫 Exausto (Espírito Quebrado)</span>
+                      <button
+                        type="button"
+                        onClick={handleMiniStabilizeExausto}
+                        className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black shrink-0"
+                      >
+                        Estabilizar
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-1">
+                    {FRONTIER_STAGES.filter((st) => st.reqLevel <= (Number(t.level) || 1) || d.stage === st.id).map((st) => {
+                      const active = (d.stage || 'forma_humana') === st.id;
+                      const cost = getFrontierEvolutionCost(d.stage || 'forma_humana', st.id, t.powers);
+                      const blocked = st.id !== 'forma_humana' && isMiniFrontierExausto;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          disabled={blocked}
+                          onClick={() => handleMiniFrontierEvolve(st.id)}
+                          title={st.id === 'forma_humana' ? 'Reverter para Forma Humana' : `${st.full} (Custo: ${cost} PVin)`}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition ${
+                            active
+                              ? 'bg-orange-600 border-orange-300 text-white shadow'
+                              : blocked
+                                ? 'bg-slate-900/60 border-slate-800 text-slate-600 cursor-not-allowed'
+                                : 'bg-slate-950 hover:bg-orange-950/70 border-slate-700 hover:border-orange-400 text-slate-200'
+                          }`}
+                        >
+                          {st.id === 'forma_humana' ? 'Humano' : st.short}
+                          {!active && cost > 0 && <span className="ml-1 text-cyan-300 font-mono">-{cost}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                    {(Number(t.level) || 1) >= 5 && (
+                      <button
+                        type="button"
+                        disabled={isMiniFrontierExausto}
+                        onClick={handleMiniSlideEvolution}
+                        className="py-1 px-2 rounded-lg bg-gradient-to-r from-amber-600/80 to-orange-600/80 hover:from-amber-500 hover:to-orange-500 disabled:opacity-40 text-white text-[10px] font-black flex items-center justify-center gap-1 shadow"
+                        title="Alternar rapidamente entre H-Spirit e B-Spirit"
+                      >
+                        <RefreshCw className="w-3 h-3" /> Slide Evo
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleMiniPurifyScan}
+                      className={`py-1 px-2 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-400/50 text-cyan-100 text-[10px] font-black flex items-center justify-center gap-1 ${
+                        (Number(t.level) || 1) < 5 ? 'col-span-2' : ''
+                      }`}
+                      title="Purificação de Código (Scan): recupera PVin (+ PV se tiver Purificação Energizante)"
+                    >
+                      <Sparkles className="w-3 h-3" /> Scan (+PVin)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {canEditLinkedSheet && !shIsFrontier && (
+                <div className="bg-cyan-950/25 border border-cyan-500/35 rounded-xl p-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-black uppercase text-cyan-300 flex items-center gap-1">
+                      <Zap className="w-3 h-3" /> Digievolução Rápida
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-cyan-300">
+                      PVin {pvinCur}/{tc.pvinMax}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {NORMAL_STAGES.filter((st) => st.reqLevel <= (Number(t.level) || 1) || (d.mode === 'normal' && d.stage === st.id)).map((st) => {
+                      const active = d.mode === 'normal' && d.stage === st.id;
+                      const curOrder = { bebe2: 0, novato: 1, campeao: 2, perfeito: 3, mega: 4 };
+                      const isUp = d.mode !== 'normal' || (curOrder[st.id] ?? 1) > (curOrder[d.stage] ?? 1);
+                      const cost = isUp ? st.cost : 0;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => handleMiniLivro1Evolve(st.id)}
+                          className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition ${
+                            active
+                              ? 'bg-orange-600 border-orange-300 text-white shadow'
+                              : 'bg-slate-950 hover:bg-cyan-950/70 border-slate-700 hover:border-cyan-400 text-slate-200'
+                          }`}
+                        >
+                          {st.short}
+                          {!active && cost > 0 && <span className="ml-1 text-cyan-300 font-mono">-{cost}</span>}
+                        </button>
+                      );
+                    })}
+                    {d.armor?.name && (
+                      <button
+                        type="button"
+                        onClick={() => handleMiniLivro1SpecialMode('armor')}
+                        className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition ${
+                          d.mode === 'armor'
+                            ? 'bg-amber-600 border-amber-300 text-white'
+                            : 'bg-slate-950 hover:bg-amber-950/60 border-amber-500/40 text-amber-200'
+                        }`}
+                      >
+                        Armor{d.mode !== 'armor' ? ' -3' : ''}
+                      </button>
+                    )}
+                    {(Number(t.level) || 1) >= 20 && d.burst?.name && (
+                      <button
+                        type="button"
+                        onClick={() => handleMiniLivro1SpecialMode('burst')}
+                        className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition ${
+                          d.mode === 'burst'
+                            ? 'bg-fuchsia-600 border-fuchsia-300 text-white'
+                            : 'bg-slate-950 hover:bg-fuchsia-950/60 border-fuchsia-500/40 text-fuchsia-200'
+                        }`}
+                      >
+                        Burst{d.mode !== 'burst' ? ' -8' : ''}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* BARRAS DE PV & PVIN */}
               <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-bold text-emerald-400 flex items-center gap-1">
-                      <Heart className="w-3 h-3" /> PV Digimon
+                      <Heart className="w-3 h-3" /> {shIsFrontier ? 'PV Espiritual' : 'PV Digimon'}
                     </span>
                     <span className="font-black text-white">
                       {digiHpCur} / {digiHpMax}
@@ -15549,6 +16150,38 @@ function TokenMiniSheet({
                   )}
                 </div>
 
+                {shIsFrontier && (
+                  <div className="space-y-1 pt-1.5 border-t border-slate-800/80">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-cyan-400 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" /> Energia Espiritual (PVin)
+                      </span>
+                      <span className="font-black text-cyan-200">{pvinCur} / {tc.pvinMax}</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-600 to-sky-400 transition-all"
+                        style={{ width: `${Math.min(100, (pvinCur / Math.max(1, tc.pvinMax)) * 100)}%` }}
+                      />
+                    </div>
+                    {canEditLinkedSheet && (
+                      <div className="flex gap-1 pt-0.5">
+                        {[-2, -1, 1, 2].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => handleMiniPvinDelta(val)}
+                            className={`flex-1 py-0.5 rounded text-[10px] font-bold border ${
+                              val < 0 ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-cyan-950/60 border-cyan-500/30 text-cyan-300'
+                            }`}
+                          >
+                            {val > 0 ? `+${val}` : val}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* 4 BOXES COMPACTOS */}
@@ -15602,9 +16235,14 @@ function TokenMiniSheet({
                     <Swords className="w-3 h-3" /> Ataques & Técnicas ({dc.activeForm.attacks?.length || 0})
                   </div>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/30 text-cyan-300 font-bold">
-                    PVin Domador: {pvinCur}/{tc.pvinMax}
+                    {shIsFrontier ? `PVin: ${pvinCur}/${tc.pvinMax}` : `PVin Domador: ${pvinCur}/${tc.pvinMax}`}
                   </span>
                 </div>
+                {shIsFrontier && dc.isHumanForm && (
+                  <div className="rounded-lg bg-amber-950/50 border border-amber-500/45 px-2.5 py-1.5 text-[10px] text-amber-200 leading-snug">
+                    Você está na <strong>Forma Humana</strong>. Ative <strong>H-Spirit</strong> acima para usar ataques espirituais (ou abra <strong>Núcleo Humano</strong>).
+                  </div>
+                )}
                 {(dc.activeForm.attacks || []).length === 0 ? (
                   <p className="text-[11px] text-slate-500 text-center py-2">Nenhum ataque cadastrado nesta fase.</p>
                 ) : (dc.activeForm.attacks || []).map((atk, idx) => (
@@ -15679,20 +16317,24 @@ function TokenMiniSheet({
                   }).map((sk) => {
                     const trained = (d.trainedSkills || []).includes(sk.id);
                     const rawBonus = (Number(dc.eff[sk.attr]) || 0) + (trained ? prof : 0);
-                    const bonus = (shIsFrontier && miniFrontierRes?.[sk.id]) ? miniFrontierRes[sk.id].effective : rawBonus;
+                    const resInfo = shIsFrontier ? miniFrontierRes?.[sk.id] : null;
+                    const bonus = resInfo ? resInfo.effective : rawBonus;
+                    const usedMaiorValor = Boolean(resInfo && resInfo.transformed && resInfo.source === 'humano');
                     return (
                       <button
                         key={sk.id}
                         type="button"
                         onClick={() => onRollD20?.(`${dc.activeForm.name}: ${sk.name}`, bonus)}
-                        title={trained ? `Treinada (${sk.attr.slice(0, 3).toUpperCase()} + Prof)` : `Não treinada (${sk.attr.slice(0, 3).toUpperCase()})`}
+                        title={usedMaiorValor
+                          ? `Regra do Maior Valor (Frontier): usando Núcleo Humano (${formatMod(resInfo.human)}) em vez do Espírito (${formatMod(resInfo.spirit)})`
+                          : (trained ? `Treinada (${sk.attr.slice(0, 3).toUpperCase()} + Prof)` : `Não treinada (${sk.attr.slice(0, 3).toUpperCase()})`)}
                         className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-between gap-1 transition text-left ${
                           trained
                             ? 'bg-orange-950/60 hover:bg-orange-600 border-orange-500/50 text-orange-100 hover:text-white'
                             : 'bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
                         }`}
                       >
-                        <span className="truncate">{trained ? `★ ${sk.name}` : sk.name}</span>
+                        <span className="truncate">{trained ? `★ ${sk.name}` : sk.name}{usedMaiorValor ? ' ⚡' : ''}</span>
                         <span className={`font-mono shrink-0 ${trained ? 'text-orange-300' : 'text-slate-400'}`}>
                           {formatMod(bonus)}
                         </span>
@@ -15702,11 +16344,11 @@ function TokenMiniSheet({
                 </div>
               </div>
 
-              {(d.conditions || []).length > 0 && (
+              {(shIsFrontier ? unifiedFrontierConditions : (d.conditions || [])).length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800">
-                  {d.conditions.map((c) => (
+                  {(shIsFrontier ? unifiedFrontierConditions : (d.conditions || [])).map((c) => (
                     <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
-                      {c}
+                      {getConditionVisual(c).emoji} {c}
                     </span>
                   ))}
                 </div>
@@ -15714,12 +16356,12 @@ function TokenMiniSheet({
             </>
           ) : (
             <>
-              {/* BARRAS DE PV & PVIN DO DOMADOR */}
+              {/* BARRAS DE PV & PVIN DO DOMADOR / NÚCLEO HUMANO */}
               <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-bold text-rose-400 flex items-center gap-1">
-                      <Heart className="w-3 h-3" /> PV Domador
+                      <Heart className="w-3 h-3" /> {shIsFrontier ? 'PV Humano' : 'PV Domador'}
                     </span>
                     <span className="font-black text-white">
                       {tamerHpCur} / {tc.hpMax}
@@ -15855,20 +16497,25 @@ function TokenMiniSheet({
                     return true;
                   }).map((sk) => {
                     const trained = (t.trainedSkills || []).includes(sk.id);
-                    const bonus = (Number(t.attrs?.[sk.attr]) || 0) + (trained ? prof : 0);
+                    const rawBonus = (Number(t.attrs?.[sk.attr]) || 0) + (trained ? prof : 0);
+                    const resInfo = shIsFrontier ? miniFrontierRes?.[sk.id] : null;
+                    const bonus = resInfo ? resInfo.effective : rawBonus;
+                    const usedSpiritVal = Boolean(resInfo && resInfo.transformed && resInfo.source === 'espirito');
                     return (
                       <button
                         key={sk.id}
                         type="button"
-                        onClick={() => onRollD20?.(`${t.name || 'Domador'}: ${sk.name}`, bonus)}
-                        title={trained ? `Treinada (${sk.attr.slice(0, 3).toUpperCase()} + Prof)` : `Não treinada (${sk.attr.slice(0, 3).toUpperCase()})`}
+                        onClick={() => onRollD20?.(`${t.name || (shIsFrontier ? 'Guerreiro' : 'Domador')}: ${sk.name}`, bonus)}
+                        title={usedSpiritVal
+                          ? `Regra do Maior Valor (Frontier): usando Digiespírito (${formatMod(resInfo.spirit)}) em vez do Humano (${formatMod(resInfo.human)})`
+                          : (trained ? `Treinada (${sk.attr.slice(0, 3).toUpperCase()} + Prof)` : `Não treinada (${sk.attr.slice(0, 3).toUpperCase()})`)}
                         className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-between gap-1 transition text-left ${
                           trained
                             ? 'bg-cyan-950/60 hover:bg-cyan-600 border-cyan-500/50 text-cyan-100 hover:text-white'
                             : 'bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
                         }`}
                       >
-                        <span className="truncate">{trained ? `★ ${sk.name}` : sk.name}</span>
+                        <span className="truncate">{trained ? `★ ${sk.name}` : sk.name}{usedSpiritVal ? ' ⚡' : ''}</span>
                         <span className={`font-mono shrink-0 ${trained ? 'text-cyan-300' : 'text-slate-400'}`}>
                           {formatMod(bonus)}
                         </span>
@@ -15902,11 +16549,11 @@ function TokenMiniSheet({
                 </div>
               )}
 
-              {(t.conditions || []).length > 0 && (
+              {(shIsFrontier ? unifiedFrontierConditions : (t.conditions || [])).length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800">
-                  {t.conditions.map((c) => (
+                  {(shIsFrontier ? unifiedFrontierConditions : (t.conditions || [])).map((c) => (
                     <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
-                      {c}
+                      {getConditionVisual(c).emoji} {c}
                     </span>
                   ))}
                 </div>
@@ -17318,6 +17965,145 @@ function TacticalBoard({
     showToast(`Sprite "${item.name}" colocado no tabuleiro!`, 'success');
   };
 
+  // Overlay Ao Vivo: mantém nome, sprite, PV, PVin, condições e forma 100% em sincronia imediata com a ficha vinculada!
+  const getLiveTokenView = useCallback((tk) => {
+    if (!tk) return tk;
+    const linked = resolveTokenLinkedSheet(tk);
+    if (!linked) return tk;
+    const sheetSys = getEntitySistema(linked);
+    const stats = computeSheetTokenStats(linked, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
+    const isOwner = !linked.ownerId || linked.ownerId === user?.uid;
+    const sheetIsNewer = (Number(linked.updatedAt) || 0) >= (Number(tk.updatedAt) || 0);
+
+    const formChanged = Boolean(tk.linkedFormKey && tk.linkedFormKey !== stats.formKey);
+    const nameChanged = tk.name !== stats.name;
+    const syncedPhotoChanged = tk.lastSyncedPhoto !== undefined
+      ? tk.lastSyncedPhoto !== stats.photo
+      : (Boolean(stats.photo) && tk.photo !== stats.photo);
+    const livePhoto = (formChanged || nameChanged || syncedPhotoChanged) ? (stats.photo || '') : (tk.photo || '');
+
+    return {
+      ...tk,
+      linkedSheetId: tk.linkedSheetId || linked.id,
+      sistema: sheetSys,
+      isFrontier: Boolean(stats.isFrontier),
+      isDigimon: Boolean(stats.isDigimon),
+      name: stats.name,
+      photo: livePhoto,
+      isPixelToken: Boolean(stats.isPixelToken),
+      hp: (isOwner || sheetIsNewer) ? stats.hp : tk.hp,
+      hpMax: stats.hpMax,
+      hpTemp: (isOwner || sheetIsNewer) ? stats.hpTemp : tk.hpTemp,
+      pvin: (isOwner || sheetIsNewer) ? stats.pvin : tk.pvin,
+      pvinMax: stats.pvinMax,
+      showPvin: Boolean(stats.showPvin),
+      conditions: mergeUniqueConditions(stats.conditions, tk.conditions)
+    };
+  }, [resolveTokenLinkedSheet, user]);
+
+  // Atualização Bidirecional: editar PV, PVT ou PVin na barra do token também atualiza a Ficha vinculada!
+  const handleUpdateTokenVitals = useCallback((rawTk, patch) => {
+    if (!rawTk) return;
+    const liveTk = getLiveTokenView(rawTk);
+    const linked = resolveTokenLinkedSheet(rawTk);
+    const canEditSheet = Boolean(linked && (!linked.ownerId || linked.ownerId === user?.uid));
+
+    const nextTkPayload = { ...liveTk, ...patch };
+
+    if (canEditSheet) {
+      const sys = getEntitySistema(linked);
+      const hasHp = Object.prototype.hasOwnProperty.call(patch, 'hp');
+      const hasHpTemp = Object.prototype.hasOwnProperty.call(patch, 'hpTemp');
+      const hasPvin = Object.prototype.hasOwnProperty.call(patch, 'pvin');
+
+      onBoardQuickUpdateSheet?.(linked, (s) => {
+        const nextS = { ...s, tamer: { ...s.tamer }, digimons: [...(s.digimons || [])] };
+        const calcT = computeTamerCalc(nextS.tamer);
+
+        if (hasPvin) {
+          nextS.tamer.pvinCurrent = Math.max(0, Math.min(calcT.pvinMax, Number(patch.pvin) || 0));
+        }
+
+        if (sys === SISTEMA_FRONTIER) {
+          const curD = nextS.digimons[0];
+          const calcD = computeDigimonCalc(curD, nextS.tamer, null, null, SISTEMA_FRONTIER);
+          if (!curD || calcD.isHumanForm) {
+            if (hasHp) nextS.tamer.hpCurrent = Math.max(0, Math.min(calcT.hpMax, Number(patch.hp) || 0));
+            if (hasHpTemp) nextS.tamer.hpTemp = Math.max(0, Number(patch.hpTemp) || 0);
+          } else {
+            let nextHp = hasHp ? Math.max(0, Math.min(calcD.hpMax, Number(patch.hp) || 0)) : Number(curD.hpCurrent ?? calcD.hpMax);
+            let nextTemp = hasHpTemp ? Math.max(0, Number(patch.hpTemp) || 0) : Number(curD.hpTemp || 0);
+            let nextStage = curD.stage;
+            const nextConds = Array.isArray(nextS.tamer.conditions) ? [...nextS.tamer.conditions] : [];
+            if (hasHp && nextHp <= 0 && curD.stage !== 'forma_humana') {
+              nextHp = 0;
+              nextStage = 'forma_humana';
+              if (!nextConds.some((c) => normalizeText(c).includes('CAIDO'))) nextConds.push('Caído');
+              if (!nextConds.some((c) => normalizeText(c).includes('EXAUSTO'))) nextConds.push('Exausto');
+              nextS.tamer.conditions = nextConds;
+              showToast?.('QUEBRA DO ESPÍRITO! 0 PV Espiritual → Revertido para Forma Humana (Caído + Exausto).', 'error');
+            }
+            nextS.digimons[0] = { ...curD, stage: nextStage, hpCurrent: nextHp, hpTemp: nextTemp };
+          }
+        } else if (rawTk.linkedKind === 'tamer') {
+          if (hasHp) nextS.tamer.hpCurrent = Math.max(0, Math.min(calcT.hpMax, Number(patch.hp) || 0));
+          if (hasHpTemp) nextS.tamer.hpTemp = Math.max(0, Number(patch.hpTemp) || 0);
+        } else {
+          const dIdx = Number(rawTk.linkedDigimonIdx) || 0;
+          const curD = nextS.digimons[dIdx] || nextS.digimons[0];
+          if (curD) {
+            const calcD = computeDigimonCalc(curD, nextS.tamer, null, null, SISTEMA_LIVRO1);
+            const nextHp = hasHp ? Math.max(0, Math.min(calcD.hpMax, Number(patch.hp) || 0)) : Number(curD.hpCurrent ?? calcD.hpMax);
+            const hadTemp = (Number(curD.hpTemp) || 0) > 0;
+            const nextTemp = hasHpTemp ? Math.max(0, Number(patch.hpTemp) || 0) : Number(curD.hpTemp || 0);
+            let nextMode = curD.mode;
+            let nextStage = curD.stage;
+            if (curD.mode === 'armor' && hadTemp && nextTemp === 0) {
+              nextMode = 'normal';
+              nextStage = 'novato';
+            }
+            nextS.digimons[dIdx] = { ...curD, mode: nextMode, stage: nextStage, hpCurrent: nextHp, hpTemp: nextTemp };
+          }
+        }
+        return nextS;
+      });
+    }
+
+    onUpsertToken(nextTkPayload);
+  }, [getLiveTokenView, resolveTokenLinkedSheet, user, onBoardQuickUpdateSheet, onUpsertToken, showToast]);
+
+  const handleResyncInitiative = useCallback(async () => {
+    if (!isGM) return;
+    const entries = activeInitiative.entries || [];
+    if (entries.length === 0) return;
+    const curActiveId = activeTurnTokenId;
+    const synced = entries.map((entry) => {
+      const rawTk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
+      if (!rawTk) return entry;
+      const liveTk = getLiveTokenView(rawTk);
+      const linked = resolveTokenLinkedSheet(rawTk);
+      const best = resolveTokenBestiaryData(rawTk);
+      const { bonus, detail } = computeTokenInitiativeBonus(liveTk, linked, best);
+      const hasDie = entry.die !== null && entry.die !== undefined && Number.isFinite(Number(entry.die));
+      const nextVal = hasDie ? Math.max(1, Number(entry.die) + bonus) : entry.value;
+      return {
+        ...entry,
+        name: liveTk.name || entry.name,
+        photo: liveTk.photo || '',
+        color: liveTk.color || entry.color,
+        isDigimon: Boolean(liveTk.isDigimon),
+        isPixelToken: Boolean(liveTk.isPixelToken),
+        bonus,
+        bonusDetail: detail,
+        value: nextVal
+      };
+    });
+    const sorted = sortInitEntries(synced);
+    const nextIdx = curActiveId ? Math.max(0, sorted.findIndex((e) => e.tokenId === curActiveId)) : 0;
+    await onUpdateInitiative?.({ entries: sorted, currentIndex: nextIdx }, activeScene?.id);
+    showToast('Iniciativa sincronizada com as formas e atributos atuais!', 'success');
+  }, [isGM, activeInitiative.entries, activeTurnTokenId, tokens, getLiveTokenView, resolveTokenLinkedSheet, resolveTokenBestiaryData, sortInitEntries, onUpdateInitiative, activeScene, showToast]);
+
   const handleImportSheetToken = (sh, kind, digimonIdx = 0) => {
     if (!user) return;
     const stats = computeSheetTokenStats(sh, kind, digimonIdx);
@@ -17326,7 +18112,9 @@ function TacticalBoard({
       sceneId: activeScene?.id || DEFAULT_SCENE_ID,
       ownerId: sh.ownerId || user.uid,
       ownerName: sh.ownerName || user.displayName || 'Domador',
-      linkedSheetId: sh.campaignId === campaign.id ? sh.id : null,
+      linkedSheetId: sh.id,
+      sistema: stats.sistema,
+      isFrontier: Boolean(stats.isFrontier),
       linkedKind: kind,
       linkedDigimonIdx: digimonIdx,
       linkedFormKey: stats.formKey,
@@ -17348,7 +18136,7 @@ function TacticalBoard({
       pvinMax: stats.pvinMax,
       showPvin: Boolean(stats.showPvin),
       conditions: Array.isArray(stats.conditions) ? stats.conditions : [],
-      isDigimon: kind === 'digimon'
+      isDigimon: Boolean(stats.isDigimon)
     };
     onUpsertToken(newTk);
     revealAroundToken(newTk, spot.x, spot.y);
@@ -17844,6 +18632,17 @@ function TacticalBoard({
                   {activeInitiative.entries.length > 0 && (
                     <button
                       type="button"
+                      onClick={handleResyncInitiative}
+                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold flex items-center gap-1"
+                      title="Sincronizar nomes, sprites e bônus de iniciativa após evoluções"
+                    >
+                      <RefreshCw className="w-3 h-3" /> <span className="hidden lg:inline">Sinc.</span>
+                    </button>
+                  )}
+
+                  {activeInitiative.entries.length > 0 && (
+                    <button
+                      type="button"
                       onClick={handleEndCombat}
                       className="px-2 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1"
                       title="Encerrar combate e limpar ordem de iniciativa"
@@ -17891,10 +18690,11 @@ function TacticalBoard({
               ) : (
                 visibleEntries.map((entry) => {
                   const isCurrent = activeInitiative.active && entry.tokenId === activeTurnTokenId;
-                  const liveTk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
+                  const rawLiveTk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
+                  const liveTk = rawLiveTk ? getLiveTokenView(rawLiveTk) : null;
                   const liveHp = liveTk ? Math.max(0, Number(liveTk.hp ?? liveTk.hpMax ?? 0)) : null;
                   const liveHpMax = liveTk ? Math.max(1, Number(liveTk.hpMax) || 1) : null;
-                  const liveConds = liveTk ? getEffectiveTokenConditions(liveTk) : [];
+                  const liveConds = liveTk ? getEffectiveTokenConditions(rawLiveTk) : [];
 
                   return (
                     <div
@@ -18930,7 +19730,8 @@ function TacticalBoard({
             )}
 
             {/* TOKENS DA CENA ATIVA */}
-            {tokens.map((tk) => {
+            {tokens.map((rawTk) => {
+              const tk = getLiveTokenView(rawTk);
               const revealed = isTokenRevealedInFog(tk);
               // Para jogadores, inimigos dentro da névoa ficam completamente ocultos!
               if (!isGM && !revealed) return null;
@@ -18941,7 +19742,7 @@ function TacticalBoard({
               const isResizingThis = resizeState?.tokenId === tkKey;
               const isSelected = selectedTokenId === tkKey;
               const isActiveTurn = Boolean(activeTurnTokenId && activeTurnTokenId === tkKey);
-              const tokenConditions = getEffectiveTokenConditions(tk);
+              const tokenConditions = getEffectiveTokenConditions(rawTk);
               const draggable = tool === 'move' && !spacePressed && canDragToken(tk);
 
               const liveScale = isResizingThis
@@ -18952,8 +19753,11 @@ function TacticalBoard({
               const hpCur = Math.max(0, Number(tk.hp ?? hpMax));
               const hpPct = Math.max(0, Math.min(100, (hpCur / hpMax) * 100));
               const hpBarColor = hpPct > 50 ? 'bg-rose-500' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-600';
-              const isDigimonToken = Boolean(tk.isDigimon || tk.linkedKind === 'digimon');
-              const hasPvin = Boolean(!isDigimonToken && tk.showPvin && Number(tk.pvinMax) > 0);
+              const isFrontierToken = Boolean(tk.isFrontier || tk.sistema === SISTEMA_FRONTIER);
+              const isDigimonToken = isFrontierToken
+                ? Boolean(tk.isDigimon)
+                : Boolean(tk.isDigimon || tk.linkedKind === 'digimon');
+              const hasPvin = Boolean((isFrontierToken || !isDigimonToken) && tk.showPvin && Number(tk.pvinMax) > 0);
               const pvinMax = Math.max(1, Number(tk.pvinMax) || 1);
               const pvinCur = Math.max(0, Number(tk.pvin ?? 0));
               const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
@@ -19230,23 +20034,34 @@ function TacticalBoard({
             }}
             onRollBestiaryAction={onRollBestiaryAction}
             onUpsertToken={onUpsertToken}
+            onAddLog={onAddBoardLog}
+            showToast={showToast}
           />
         )}
 
         {/* BARRA FLUTUANTE DO TOKEN SELECIONADO (+ ATAQUES DO BESTIÁRIO COM ROLAGEM 1-CLIQUE!) */}
-        {selectedToken && (
+        {selectedToken && (() => {
+          const liveSelectedToken = getLiveTokenView(selectedToken);
+          const isSelectedFrontier = Boolean(liveSelectedToken.isFrontier || liveSelectedToken.sistema === SISTEMA_FRONTIER);
+          const isLivro1DigimonOnly = !isSelectedFrontier && Boolean(liveSelectedToken.isDigimon || liveSelectedToken.linkedKind === 'digimon') && !liveSelectedToken.showPvin;
+          return (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-cyan-500/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-h-[65%] overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div
                   className="w-9 h-9 rounded-full overflow-hidden bg-slate-950 flex items-center justify-center shrink-0"
-                  style={{ border: `2.5px solid ${selectedToken.color || '#22d3ee'}` }}
+                  style={{ border: `2.5px solid ${liveSelectedToken.color || '#22d3ee'}` }}
                 >
-                  <TokenAvatar name={selectedToken.name} photo={selectedToken.photo} isDigimon={Boolean(selectedToken.isDigimon)} pixelated={Boolean(selectedToken.isPixelToken)} />
+                  <TokenAvatar name={liveSelectedToken.name} photo={liveSelectedToken.photo} isDigimon={Boolean(liveSelectedToken.isDigimon)} pixelated={Boolean(liveSelectedToken.isPixelToken)} />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs sm:text-sm font-black text-white truncate">{selectedToken.name}</span>
+                    <span className="text-xs sm:text-sm font-black text-white truncate">{liveSelectedToken.name}</span>
+                    {isSelectedFrontier && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold">
+                        Frontier
+                      </span>
+                    )}
                     {selectedTokenBestiary && (
                       <>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 font-bold">
@@ -19634,26 +20449,26 @@ function TacticalBoard({
 
             {canControlToken(selectedToken) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-800">
-                {/* PV */}
+                {/* PV (Bidirecional: sincroniza Token ↔ Ficha!) */}
                 <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-1 text-xs">
                     <span className="font-bold text-emerald-400 flex items-center gap-1">
-                      <Heart className="w-3 h-3" /> PV
+                      <Heart className="w-3 h-3" /> {isSelectedFrontier ? (liveSelectedToken.isDigimon ? 'PV Espir.' : 'PV Hum.') : 'PV'}
                     </span>
                     <div className="flex items-center gap-1">
                       <input
                         type="number"
                         min={0}
-                        value={selectedToken.hp ?? 0}
-                        onChange={(e) => onUpsertToken({ ...selectedToken, hp: Math.max(0, Number(e.target.value) || 0) })}
+                        value={liveSelectedToken.hp ?? 0}
+                        onChange={(e) => handleUpdateTokenVitals(selectedToken, { hp: Math.max(0, Number(e.target.value) || 0) })}
                         className="w-12 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-black text-white outline-none"
                       />
                       <span className="text-slate-500">/</span>
                       <input
                         type="number"
                         min={1}
-                        value={selectedToken.hpMax ?? 1}
-                        onChange={(e) => onUpsertToken({ ...selectedToken, hpMax: Math.max(1, Number(e.target.value) || 1) })}
+                        value={liveSelectedToken.hpMax ?? 1}
+                        onChange={(e) => handleUpdateTokenVitals(selectedToken, { hpMax: Math.max(1, Number(e.target.value) || 1) })}
                         className="w-12 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-bold text-slate-300 outline-none"
                       />
                       <label className="ml-1 text-[10px] text-sky-300 flex items-center gap-0.5">
@@ -19661,8 +20476,8 @@ function TacticalBoard({
                         <input
                           type="number"
                           min={0}
-                          value={selectedToken.hpTemp ?? 0}
-                          onChange={(e) => onUpsertToken({ ...selectedToken, hpTemp: Math.max(0, Number(e.target.value) || 0) })}
+                          value={liveSelectedToken.hpTemp ?? 0}
+                          onChange={(e) => handleUpdateTokenVitals(selectedToken, { hpTemp: Math.max(0, Number(e.target.value) || 0) })}
                           className="w-10 bg-slate-900 border border-sky-500/40 rounded px-1 py-0.5 text-center font-bold outline-none"
                         />
                       </label>
@@ -19673,9 +20488,8 @@ function TacticalBoard({
                       <button
                         key={d}
                         type="button"
-                        onClick={() => onUpsertToken({
-                          ...selectedToken,
-                          hp: Math.max(0, Math.min(Number(selectedToken.hpMax) || 999, (Number(selectedToken.hp) || 0) + d))
+                        onClick={() => handleUpdateTokenVitals(selectedToken, {
+                          hp: Math.max(0, Math.min(Number(liveSelectedToken.hpMax) || 999, (Number(liveSelectedToken.hp) || 0) + d))
                         })}
                         className={`px-1.5 py-0.5 rounded text-[11px] font-bold border ${
                           d < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
@@ -19687,9 +20501,9 @@ function TacticalBoard({
                   </div>
                 </div>
 
-                {/* PVin (apenas Domador/Humano) + Cor de Destaque */}
+                {/* PVin (Domador Livro 1 & Guerreiro Frontier) + Cor de Destaque */}
                 <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5 flex flex-col justify-between">
-                  {selectedToken.isDigimon || selectedToken.linkedKind === 'digimon' ? (
+                  {isLivro1DigimonOnly ? (
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
                       <span className="font-bold text-orange-300 flex items-center gap-1">
                         <Flame className="w-3 h-3" /> Token de Digimon
@@ -19701,32 +20515,32 @@ function TacticalBoard({
                       <label className="font-bold text-cyan-400 flex items-center gap-1 cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={Boolean(selectedToken.showPvin)}
+                          checked={Boolean(liveSelectedToken.showPvin)}
                           onChange={(e) => onUpsertToken({
-                            ...selectedToken,
+                            ...liveSelectedToken,
                             showPvin: e.target.checked,
-                            pvinMax: e.target.checked && !(Number(selectedToken.pvinMax) > 0) ? 20 : selectedToken.pvinMax,
-                            pvin: e.target.checked && !(Number(selectedToken.pvinMax) > 0) ? 20 : selectedToken.pvin
+                            pvinMax: e.target.checked && !(Number(liveSelectedToken.pvinMax) > 0) ? 20 : liveSelectedToken.pvinMax,
+                            pvin: e.target.checked && !(Number(liveSelectedToken.pvinMax) > 0) ? 20 : liveSelectedToken.pvin
                           })}
                           className="accent-cyan-400"
                         />
-                        <Sparkles className="w-3 h-3" /> PVin
+                        <Sparkles className="w-3 h-3" /> {isSelectedFrontier ? 'PVin (Energia)' : 'PVin'}
                       </label>
-                      {selectedToken.showPvin && (
+                      {liveSelectedToken.showPvin && (
                         <div className="flex items-center gap-1">
                           <input
                             type="number"
                             min={0}
-                            value={selectedToken.pvin ?? 0}
-                            onChange={(e) => onUpsertToken({ ...selectedToken, pvin: Math.max(0, Number(e.target.value) || 0) })}
+                            value={liveSelectedToken.pvin ?? 0}
+                            onChange={(e) => handleUpdateTokenVitals(selectedToken, { pvin: Math.max(0, Number(e.target.value) || 0) })}
                             className="w-11 bg-slate-900 border border-cyan-500/40 rounded px-1 py-0.5 text-center font-black text-cyan-200 outline-none"
                           />
                           <span className="text-slate-500">/</span>
                           <input
                             type="number"
                             min={1}
-                            value={selectedToken.pvinMax ?? 20}
-                            onChange={(e) => onUpsertToken({ ...selectedToken, pvinMax: Math.max(1, Number(e.target.value) || 1) })}
+                            value={liveSelectedToken.pvinMax ?? 20}
+                            onChange={(e) => handleUpdateTokenVitals(selectedToken, { pvinMax: Math.max(1, Number(e.target.value) || 1) })}
                             className="w-11 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-bold text-slate-300 outline-none"
                           />
                         </div>
@@ -19734,15 +20548,14 @@ function TacticalBoard({
                     </div>
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    {!(selectedToken.isDigimon || selectedToken.linkedKind === 'digimon') && selectedToken.showPvin ? (
+                    {!isLivro1DigimonOnly && liveSelectedToken.showPvin ? (
                       <div className="flex gap-1">
                         {[-5, -1, 1, 5].map((d) => (
                           <button
                             key={d}
                             type="button"
-                            onClick={() => onUpsertToken({
-                              ...selectedToken,
-                              pvin: Math.max(0, Math.min(Number(selectedToken.pvinMax) || 99, (Number(selectedToken.pvin) || 0) + d))
+                            onClick={() => handleUpdateTokenVitals(selectedToken, {
+                              pvin: Math.max(0, Math.min(Number(liveSelectedToken.pvinMax) || 99, (Number(liveSelectedToken.pvin) || 0) + d))
                             })}
                             className={`px-1.5 py-0.5 rounded text-[11px] font-bold border ${
                               d < 0 ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300'
@@ -19754,7 +20567,7 @@ function TacticalBoard({
                       </div>
                     ) : (
                       <span className="text-[10px] text-slate-500">
-                        {selectedToken.isDigimon || selectedToken.linkedKind === 'digimon' ? 'Cor do destaque:' : 'Ative PVin'}
+                        {isLivro1DigimonOnly ? 'Cor do destaque:' : 'Ative PVin'}
                       </span>
                     )}
                     <div className="flex items-center gap-1">
@@ -19763,9 +20576,9 @@ function TacticalBoard({
                           key={c.value}
                           type="button"
                           title={c.label}
-                          onClick={() => onUpsertToken({ ...selectedToken, color: c.value })}
+                          onClick={() => onUpsertToken({ ...liveSelectedToken, color: c.value })}
                           className={`w-4 h-4 rounded-full border ${
-                            selectedToken.color === c.value ? 'border-white scale-125' : 'border-slate-700'
+                            liveSelectedToken.color === c.value ? 'border-white scale-125' : 'border-slate-700'
                           }`}
                           style={{ backgroundColor: c.value }}
                         />
@@ -19776,7 +20589,8 @@ function TacticalBoard({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* ================================================================== */}
