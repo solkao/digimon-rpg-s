@@ -11,7 +11,7 @@ import {
   Unlock, Maximize2, Minimize2, ZoomIn, ZoomOut, UserPlus,
   PanelRightClose, PanelRightOpen, FileText, Layers, Pencil,
   EyeOff, Crosshair, BookMarked, Paintbrush, Eraser, ExternalLink, Share2,
-  Home, Calendar, Clock, Radio
+  Home, Calendar, Clock, Radio, Tv
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -52,6 +52,7 @@ const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
 const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
 const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
 const OFFICIAL_DISCORD_URL = 'https://discord.gg/5Urv6Rgvwu';
+const OFFICIAL_TWITCH_URL = 'https://www.twitch.tv/solkaotv';
 const OFFICIAL_SITE_URL = 'https://www.digimonrpgs.com.br/';
 const OFFICIAL_GUILD_CODE = 'DIGI-5DECT5';
 
@@ -3061,7 +3062,16 @@ export default function App() {
 
   // Navegação e UI
   const [activeTab, setActiveTab] = useState('home');
+  const [lastSheetSubTab, setLastSheetSubTab] = useState('tamer');
   const [editingAttackIdx, setEditingAttackIdx] = useState(null);
+
+  const isSheetTab = activeTab === 'tamer' || activeTab === 'digimon' || activeTab === 'inventory' || activeTab === 'lore';
+
+  const openSheetTab = useCallback((subTab = null) => {
+    const target = subTab || lastSheetSubTab || 'tamer';
+    setLastSheetSubTab(target);
+    setActiveTab(target);
+  }, [lastSheetSubTab]);
   const [activeDigimonIdx, setActiveDigimonIdx] = useState(0);
   const [autoEvoCost, setAutoEvoCost] = useState(true);
   const [targetType, setTargetType] = useState('');
@@ -4781,6 +4791,7 @@ export default function App() {
     if (!activeCampaignSheetId && campaignSheets.length > 0) {
       setActiveCampaignSheetId(campaignSheets[0].id);
     }
+    setActiveTab((cur) => (['tamer', 'digimon', 'inventory', 'lore'].includes(cur) ? cur : 'tamer'));
     setBoardSheetDrawerOpen((prev) => !prev);
   }, [activeCampaignSheetId, campaignSheets]);
 
@@ -4791,7 +4802,8 @@ export default function App() {
       setAccountModalOpen(false);
       setActiveCampaignId(null);
       setCampaignView('dashboard');
-      setGuestMode(false);
+      setActiveTab('home');
+      setGuestMode(true);
       showToast('Você saiu da sua conta.', 'info');
     } catch {
       showToast('Erro ao sair da conta.', 'error');
@@ -5979,7 +5991,7 @@ export default function App() {
 
       {/* HEADER (oculto no Modo Tabuleiro Tela Cheia para 100% de visão do mapa) */}
       {!isVttMode && (
-      <header className="sticky top-0 z-30 bg-[#070b14]/90 backdrop-blur-xl border-b border-cyan-500/20 px-3 sm:px-6 py-2.5">
+      <header className="sticky top-0 z-30 bg-[#070b14]/92 backdrop-blur-xl border-b border-cyan-500/20 px-3 sm:px-6 py-2.5">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <button
@@ -6001,7 +6013,7 @@ export default function App() {
                 >
                   DIGIMON RPG S
                 </button>
-                <SystemBadge sistema={currentSistema} />
+                {(isSheetTab || activeCampaign) && <SystemBadge sistema={currentSistema} />}
                 <span className="hidden md:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-slate-700 bg-slate-900 text-slate-300">
                   {syncStatus === 'saved' && <><Cloud className="w-3 h-3 text-emerald-400" /> Nuvem</>}
                   {syncStatus === 'saving' && <><RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" /> Salvando</>}
@@ -6009,122 +6021,68 @@ export default function App() {
                   {syncStatus === 'error' && <><AlertTriangle className="w-3 h-3 text-rose-400" /> Erro Nuvem</>}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 truncate max-w-[180px] sm:max-w-xs">
-                {tamer.name} • Nv {tamer.level} • {digiStats.activeForm.name}
+              <p className="text-[11px] text-slate-400 truncate max-w-[200px] sm:max-w-xs">
+                {isSheetTab || activeCampaign
+                  ? `${tamer.name} • Nv ${tamer.level} • ${digiStats.activeForm.name}`
+                  : 'Portal Oficial • Formato Guilda & Mesas Online'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            {/* Botão Início (Portal / Guilda / Mesas 24h) */}
-            <button
-              onClick={() => {
-                setActiveCampaignId(null);
-                setCampaignView('dashboard');
-                setActiveTab('home');
-              }}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
-                activeTab === 'home' && !activeCampaign
-                  ? 'bg-gradient-to-r from-cyan-600/40 to-sky-500/40 border-cyan-400 text-white shadow shadow-cyan-500/20'
-                  : 'bg-slate-900 hover:bg-slate-800 border-cyan-500/35 text-cyan-200'
-              }`}
-              title="Página Inicial: Portal, Sistema de Guilda e Mesas Online 24h"
-            >
-              <Home className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="hidden sm:inline">Início</span>
-              {onlineTables.some((t) => t.status === 'live') && (
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" title="Mesa Ao Vivo Agora!" />
-              )}
-            </button>
+            {/* Atalhos rápidos no Painel da Mesa (quando a barra principal de 4 abas está oculta) */}
+            {activeCampaign && campaignView === 'dashboard' && (
+              <>
+                <button
+                  onClick={() => { setActiveCampaignId(null); setCampaignView('dashboard'); setActiveTab('home'); }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/35 text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <Home className="w-3.5 h-3.5 text-cyan-400" />
+                  <span className="hidden sm:inline">Início</span>
+                </button>
+                <button
+                  onClick={() => setCommunityShowcaseModalOpen(true)}
+                  className="px-2.5 py-1.5 rounded-lg bg-fuchsia-950/50 hover:bg-fuchsia-900/50 border border-fuchsia-500/40 text-fuchsia-200 text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <Dna className="w-3.5 h-3.5 text-fuchsia-400" />
+                  <span className="hidden sm:inline">Digi-Blog</span>
+                </button>
+                <button
+                  onClick={() => setSystemShowcaseModalOpen(true)}
+                  className="px-2.5 py-1.5 rounded-lg bg-orange-950/50 hover:bg-orange-900/50 border border-orange-500/40 text-orange-200 text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <BookMarked className="w-3.5 h-3.5 text-orange-400" />
+                  <span className="hidden sm:inline">O Sistema</span>
+                </button>
+              </>
+            )}
 
-            {/* Botão Digi-Blog da Comunidade */}
-            <button
-              onClick={() => {
-                if (activeCampaign && campaignView === 'dashboard') {
-                  setCommunityShowcaseModalOpen(true);
-                } else {
-                  setActiveTab('community');
-                }
-              }}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
-                activeTab === 'community' && (!activeCampaign || campaignView === 'sheet')
-                  ? 'bg-gradient-to-r from-fuchsia-600/40 to-cyan-500/40 border-fuchsia-400 text-white shadow shadow-fuchsia-500/20'
-                  : 'bg-fuchsia-950/50 hover:bg-fuchsia-900/50 border-fuchsia-500/40 text-fuchsia-200'
-              }`}
-              title="Digi-Blog da Comunidade: publique e importe ideias de Digimons completos"
-            >
-              <Dna className="w-3.5 h-3.5 text-fuchsia-400" />
-              <span className="hidden sm:inline">Digi-Blog</span>
-              {communityPosts.length > 0 && (
-                <span className="bg-fuchsia-500/25 px-1.5 rounded text-[10px]">{communityPosts.length}</span>
-              )}
-            </button>
-
-            {/* Botão Divulgação & Livros do Sistema */}
-            <button
-              onClick={() => {
-                if (activeCampaign && campaignView === 'dashboard') {
-                  setSystemShowcaseModalOpen(true);
-                } else {
-                  setActiveTab('system');
-                }
-              }}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
-                activeTab === 'system' && (!activeCampaign || campaignView === 'sheet')
-                  ? 'bg-gradient-to-r from-cyan-600/40 to-orange-500/40 border-orange-400 text-white shadow shadow-orange-500/20'
-                  : 'bg-gradient-to-r from-sky-950/80 to-orange-950/60 hover:from-sky-900/80 hover:to-orange-900/60 border-orange-500/40 text-orange-200'
-              }`}
-              title="Livros Oficiais, Catálogos e Divulgação do Digimon RPG S"
-            >
-              <BookMarked className="w-3.5 h-3.5 text-orange-400" />
-              <span className="hidden sm:inline">O Sistema</span>
-            </button>
-
-            {/* Botão Central de Sincronização */}
-            <button
-              onClick={() => setSyncModalOpen(true)}
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-950/50 hover:bg-emerald-900/50 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
-            >
-              <Database className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Planilhas</span>
-              <span className="bg-emerald-500/20 px-1.5 rounded text-[10px]">{liveCatalogCount}/9</span>
-            </button>
-
-            <button
-              onClick={() => setSheetsModalOpen(true)}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300 text-xs font-semibold flex items-center gap-1.5"
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Fichas</span>
-              <span className="bg-cyan-500/20 px-1.5 rounded text-[10px]">{sheets.length}</span>
-            </button>
-
+            {/* Central de Mesas / Aventuras */}
             <button
               onClick={() => setCampaignsModalOpen(true)}
               className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition ${
                 activeCampaign
                   ? 'bg-purple-600/30 border-purple-400 text-purple-200 shadow shadow-purple-500/20'
-                  : 'bg-slate-900 hover:bg-slate-800 border-purple-500/30 text-purple-300'
+                  : 'bg-slate-900 hover:bg-slate-800 border-purple-500/35 text-purple-300'
               }`}
+              title="Entrar ou criar Mesas / Guilda"
             >
               <Users className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{activeCampaign ? activeCampaign.name : 'Mesas'}</span>
               {!activeCampaign && <span className="bg-purple-500/20 px-1.5 rounded text-[10px]">{campaigns.length}</span>}
             </button>
 
-            <button onClick={handleShortRest} disabled={isReadOnly} title="Descanso Curto" className="p-1.5 sm:px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-1">
-              <Sun className="w-3.5 h-3.5" /><span className="hidden md:inline">Curto</span>
-            </button>
-            <button onClick={handleLongRest} disabled={isReadOnly} title="Descanso Longo" className="p-1.5 sm:px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-indigo-500/30 text-indigo-300 text-xs flex items-center gap-1">
-              <Moon className="w-3.5 h-3.5" /><span className="hidden md:inline">Longo</span>
+            {/* Sincronização das Planilhas */}
+            <button
+              onClick={() => setSyncModalOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-950/50 hover:bg-emerald-900/50 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
+              title="Sincronização ao vivo das planilhas do Google Sheets"
+            >
+              <Database className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Planilhas</span>
+              <span className="bg-emerald-500/20 px-1.5 rounded text-[10px]">{liveCatalogCount}/9</span>
             </button>
 
-            <button onClick={handleExportJSON} title="Exportar JSON" className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300">
-              <Download className="w-3.5 h-3.5" />
-            </button>
-            <button onClick={() => fileInputRef.current?.click()} title="Importar JSON" className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300">
-              <Upload className="w-3.5 h-3.5" />
-            </button>
             <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
 
             {user ? (
@@ -6143,19 +6101,21 @@ export default function App() {
             ) : (
               <button
                 onClick={() => setAuthModalOpen(true)}
-                className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-orange-500 hover:from-cyan-500 hover:to-orange-400 text-white text-xs font-bold flex items-center gap-1.5 shadow"
+                className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-orange-500 hover:from-cyan-500 hover:to-orange-400 text-white text-xs font-bold flex items-center gap-1.5 shadow"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Entrar</span>
               </button>
             )}
 
-            <button
-              onClick={() => setMobileRollerOpen(true)}
-              className="lg:hidden px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 text-white text-xs font-bold flex items-center gap-1"
-            >
-              <Dices className="w-4 h-4" /> Dados
-            </button>
+            {(isSheetTab || activeCampaign) && (
+              <button
+                onClick={() => setMobileRollerOpen(true)}
+                className="lg:hidden px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 text-white text-xs font-bold flex items-center gap-1"
+              >
+                <Dices className="w-4 h-4" /> Dados
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -6365,43 +6325,173 @@ export default function App() {
                 </div>
               )}
               <div className={isVttMode ? 'flex-1 overflow-y-auto p-3 sm:p-5 space-y-4' : 'space-y-4'}>
-              {/* ABAS */}
-              <nav className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
-                {[
-                  ...(!isVttMode ? [{ id: 'home', label: 'Início', icon: Home, liveDot: onlineTables.some((t) => t.status === 'live') }] : []),
-                  { id: 'tamer', label: isFrontier ? 'Guerreiro Escolhido' : 'Domador', icon: User },
-                  { id: 'digimon', label: isFrontier ? 'Corpo Digital' : 'Digimon Parceiro', icon: Flame },
-                  { id: 'inventory', label: 'Inventário & Loja', icon: Backpack },
-                  { id: 'lore', label: 'Personagem & Sessões', icon: BookOpen },
-                  { id: 'community', label: 'Digi-Blog', icon: Dna, badge: communityPosts.length },
-                  { id: 'system', label: 'O Sistema', icon: BookMarked }
-                ].map((tab) => {
-                  const Icon = tab.icon;
-                  const active = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                        active
-                          ? 'bg-gradient-to-r from-cyan-500/20 to-orange-500/20 text-cyan-300 border border-cyan-400/40'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                      }`}
-                    >
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-orange-400' : ''}`} />
-                      <span className="truncate">{tab.label}</span>
-                      {tab.liveDot && (
-                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" title="Mesa Ao Vivo!" />
+              {/* NAVEGAÇÃO PRINCIPAL LIMPA (4 ABAS DO PORTAL — OCULTA NA GAVETA RÁPIDA DO TABULEIRO) */}
+              {!isVttMode && (
+                <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-900/75 p-1.5 rounded-2xl border border-slate-800 shadow-lg">
+                  {[
+                    { id: 'home', label: 'Início', icon: Home, liveDot: onlineTables.some((t) => t.status === 'live') },
+                    { id: 'sheet', label: 'Ficha', icon: FileText, count: isViewingCampaignSheet ? null : sheets.length },
+                    { id: 'community', label: 'Digi-Blog', icon: Dna, badge: communityPosts.length },
+                    { id: 'system', label: 'O Sistema', icon: BookMarked }
+                  ].map((tab) => {
+                    const Icon = tab.icon;
+                    const active = tab.id === 'sheet' ? isSheetTab : activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          if (tab.id === 'sheet') {
+                            openSheetTab();
+                          } else {
+                            setActiveTab(tab.id);
+                          }
+                        }}
+                        className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition-all ${
+                          active
+                            ? 'bg-gradient-to-r from-cyan-500/25 to-orange-500/20 text-white border border-cyan-400/50 shadow shadow-cyan-950/50'
+                            : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 border border-transparent'
+                        }`}
+                      >
+                        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-orange-400' : ''}`} />
+                        <span>{tab.label}</span>
+                        {tab.liveDot && (
+                          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" title="Mesa Ao Vivo!" />
+                        )}
+                        {tab.count > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-cyan-500/20 text-cyan-200 border border-cyan-500/35 shrink-0">
+                            {tab.count}
+                          </span>
+                        )}
+                        {tab.badge > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-500/35 shrink-0">
+                            {tab.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+
+              {/* CENTRAL DA FICHA: SELETOR RÁPIDO + AÇÕES + 4 SUB-ABAS LARGAS (SEM CORTAR TEXTO) */}
+              {isSheetTab && (
+                <div className="rounded-2xl border border-cyan-500/25 bg-slate-900/70 p-3 space-y-3">
+                  {/* Barra Superior da Ficha: trocar ficha, criar nova, descansos e JSON */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/90">
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      {!isViewingCampaignSheet ? (
+                        <>
+                          <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-700/80 rounded-xl px-2.5 py-1.5">
+                            <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                            <select
+                              value={currentSheet.id}
+                              onChange={(e) => setActiveSheetId(e.target.value)}
+                              aria-label="Selecionar ficha"
+                              className="bg-transparent text-xs sm:text-sm font-bold text-white outline-none max-w-[180px] sm:max-w-[260px] cursor-pointer"
+                            >
+                              {sheets.map((sh) => (
+                                <option key={sh.id} value={sh.id} className="bg-slate-950 text-white">
+                                  {sh.tamer?.name || 'Sem nome'} (Nv {sh.tamer?.level || 1} • {getEntitySistema(sh) === SISTEMA_FRONTIER ? 'Frontier' : 'Livro 1'})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => { setSheetsModalTab('create'); setSheetsModalOpen(true); }}
+                            className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600/30 to-orange-500/30 hover:from-cyan-600/45 hover:to-orange-500/45 border border-cyan-400/45 text-cyan-100 text-xs font-extrabold flex items-center gap-1 transition"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Nova Ficha
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setSheetsModalTab('list'); setSheetsModalOpen(true); }}
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold flex items-center gap-1 transition"
+                            title="Abrir gerenciador de todas as suas fichas"
+                          >
+                            <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>Gerenciar ({sheets.length})</span>
+                          </button>
+                        </>
+                      ) : (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs sm:text-sm font-black text-white">{tamer.name}</span>
+                          <SystemBadge sistema={currentSistema} />
+                          <span className="text-[11px] text-slate-400">Nv {tamer.level} • {digiStats.activeForm.name}</span>
+                        </div>
                       )}
-                      {tab.badge > 0 && (
-                        <span className="px-1.5 rounded-full text-[10px] font-black bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-500/35 shrink-0">
-                          {tab.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </nav>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={handleShortRest}
+                        disabled={isReadOnly}
+                        title="Descanso Curto"
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 disabled:opacity-40 border border-amber-500/35 text-amber-300 text-xs font-bold flex items-center gap-1 transition"
+                      >
+                        <Sun className="w-3.5 h-3.5" />
+                        <span>Descanso Curto</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleLongRest}
+                        disabled={isReadOnly}
+                        title="Descanso Longo"
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 disabled:opacity-40 border border-indigo-500/35 text-indigo-300 text-xs font-bold flex items-center gap-1 transition"
+                      >
+                        <Moon className="w-3.5 h-3.5" />
+                        <span>Descanso Longo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportJSON}
+                        title="Exportar Ficha (JSON)"
+                        className="p-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        title="Importar Ficha (JSON)"
+                        className="p-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 4 Sub-abas da Ficha */}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                    {[
+                      { id: 'tamer', label: isFrontier ? 'Guerreiro Escolhido' : 'Domador', icon: User },
+                      { id: 'digimon', label: isFrontier ? 'Corpo Digital' : 'Digimon Parceiro', icon: Flame },
+                      { id: 'inventory', label: 'Inventário & Loja', icon: Backpack },
+                      { id: 'lore', label: 'Personagem & Sessões', icon: BookOpen }
+                    ].map((sub) => {
+                      const SubIcon = sub.icon;
+                      const active = activeTab === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => openSheetTab(sub.id)}
+                          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                            active
+                              ? 'bg-gradient-to-r from-cyan-500/20 to-orange-500/20 text-cyan-200 border border-cyan-400/45 shadow-sm'
+                              : 'bg-slate-950/60 text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 border border-slate-800'
+                          }`}
+                        >
+                          <SubIcon className={`w-4 h-4 shrink-0 ${active ? 'text-orange-400' : ''}`} />
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
           {/* ============================================================== */}
           {/* ABA 0: INÍCIO — PORTAL / BLOG, SISTEMA DE GUILDA & MESAS 24H   */}
@@ -6414,7 +6504,13 @@ export default function App() {
               communityPosts={communityPosts}
               communityDbStatus={communityDbStatus}
               sheetsCount={sheets.length}
-              onGoToTab={(tabId) => setActiveTab(tabId)}
+              onGoToTab={(tabId) => {
+                if (['tamer', 'digimon', 'inventory', 'lore'].includes(tabId)) {
+                  openSheetTab(tabId);
+                } else {
+                  setActiveTab(tabId);
+                }
+              }}
               onOpenSheets={() => setSheetsModalOpen(true)}
               onOpenCampaigns={() => setCampaignsModalOpen(true)}
               onJoinGuildCampaign={async (code) => {
@@ -8785,8 +8881,8 @@ export default function App() {
           )}
         </main>
 
-        {/* PAINEL LATERAL: ROLADOR & CHAT (OCULTO NA CAPA INICIAL ESTILO BLOG) */}
-        {(!isVttMode || boardChatOpen) && (activeCampaign || activeTab !== 'home') && (
+        {/* PAINEL LATERAL: ROLADOR & CHAT (VISÍVEL APENAS NA FICHA OU DENTRO DE UMA MESA) */}
+        {(!isVttMode || boardChatOpen) && (activeCampaign || isSheetTab) && (
         <aside className={
           isVttMode
             ? 'hidden lg:flex flex-col w-80 xl:w-[360px] shrink-0 bg-slate-900/95 border-l border-cyan-500/25 p-3 h-full'
@@ -9186,7 +9282,7 @@ export default function App() {
                     const shSys = getEntitySistema(sh);
                     return (
                       <div key={sh.id} className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${sh.id === currentSheet.id ? 'bg-cyan-950/50 border-cyan-400' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`}>
-                        <button onClick={() => { setActiveSheetId(sh.id); setSheetsModalOpen(false); }} className="text-left flex-1 min-w-0">
+                        <button onClick={() => { setActiveSheetId(sh.id); if (activeCampaign) { setActiveCampaignId(null); setCampaignView('dashboard'); } openSheetTab('tamer'); setSheetsModalOpen(false); }} className="text-left flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-sm font-bold text-white truncate">{sh.tamer.name}</span>
                             <SystemBadge sistema={shSys} />
@@ -19117,7 +19213,7 @@ function HomePortalSection({
     duration: '5 a 7 sessões',
     slotsUsed: 0,
     slotsTotal: 4,
-    inviteCode: OFFICIAL_GUILD_CODE,
+    streamUrl: OFFICIAL_TWITCH_URL,
     formUrl: '',
     bannerImage: '',
     description: ''
@@ -19168,7 +19264,7 @@ function HomePortalSection({
       duration: table.duration || '5 a 7 sessões',
       slotsUsed: Number(table.slotsUsed) || 0,
       slotsTotal: Number(table.slotsTotal) || 4,
-      inviteCode: table.inviteCode || '',
+      streamUrl: table.streamUrl !== undefined ? table.streamUrl : OFFICIAL_TWITCH_URL,
       formUrl: table.formUrl || '',
       bannerImage: table.bannerImage || '',
       description: table.description || ''
@@ -19184,7 +19280,6 @@ function HomePortalSection({
       title: camp.name || prev.title,
       gmName: camp.gmName || prev.gmName,
       sistema: getEntitySistema(camp),
-      inviteCode: camp.inviteCode || prev.inviteCode,
       bannerImage: camp.bannerImage || prev.bannerImage,
       description: camp.description || prev.description
     }));
@@ -19209,7 +19304,8 @@ function HomePortalSection({
           duration: draft.duration.trim(),
           slotsUsed: Math.max(0, Number(draft.slotsUsed) || 0),
           slotsTotal: Math.max(1, Number(draft.slotsTotal) || 4),
-          inviteCode: draft.inviteCode.trim().toUpperCase(),
+          inviteCode: '',
+          streamUrl: draft.streamUrl.trim(),
           formUrl: draft.formUrl.trim(),
           bannerImage: isValidImageUrl(draft.bannerImage) ? normalizeImageUrl(draft.bannerImage) : '',
           description: draft.description.trim()
@@ -19285,6 +19381,17 @@ function HomePortalSection({
               >
                 <MessageSquare className="w-4 h-4" />
                 <span>Entrar no Discord</span>
+                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+              </a>
+
+              <a
+                href={OFFICIAL_TWITCH_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 rounded-xl bg-[#9146FF] hover:bg-[#7B2FFF] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-purple-950/60 transition"
+              >
+                <Tv className="w-4 h-4" />
+                <span>Acompanhar na Twitch</span>
                 <ExternalLink className="w-3.5 h-3.5 opacity-80" />
               </a>
 
@@ -19381,7 +19488,7 @@ function HomePortalSection({
               Mesas Online — Mural de Missões
             </h3>
             <p className="text-xs sm:text-sm text-slate-400">
-              Acompanhe em tempo real quais mesas estão ao vivo, recrutando jogadores ou em andamento no servidor.
+              Acompanhe em tempo real quais mesas estão ao vivo na Twitch, recrutando jogadores ou em andamento no servidor.
             </p>
           </div>
 
@@ -19548,40 +19655,50 @@ function HomePortalSection({
                       </div>
                     </div>
 
-                    {/* Ações do card */}
+                    {/* Ações do card (sem expor código privado da mesa — direciona para a transmissão na Twitch!) */}
                     <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {tb.formUrl && (
-                          <a
-                            href={tb.formUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" /> Inscrever-se
-                          </a>
-                        )}
-                        {tb.inviteCode && (
-                          <button
-                            type="button"
-                            onClick={() => onJoinGuildCampaign?.(tb.inviteCode)}
-                            className="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/50 text-purple-100 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
-                            title={`Entrar na mesa com o código ${tb.inviteCode}`}
-                          >
-                            <Users className="w-3.5 h-3.5" /> Mesa ({tb.inviteCode})
-                          </button>
-                        )}
-                        {tb.inviteCode && (
-                          <button
-                            type="button"
-                            onClick={() => copyWithFeedback(tb.inviteCode, `tb-${tb.id}`, `Código ${tb.inviteCode} copiado!`)}
-                            className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300"
-                            title="Copiar código da mesa"
-                          >
-                            {copiedId === `tb-${tb.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                          </button>
-                        )}
-                      </div>
+                      {(() => {
+                        const rawStream = tb.streamUrl !== undefined ? String(tb.streamUrl || '').trim() : OFFICIAL_TWITCH_URL;
+                        const hasStream = rawStream.startsWith('http://') || rawStream.startsWith('https://');
+                        const isYoutube = /youtube\.com|youtu\.be/i.test(rawStream);
+                        const isTwitch = /twitch\.tv/i.test(rawStream);
+                        const streamLabel = isYoutube
+                          ? (tb.status === 'live' ? 'Assistir Ao Vivo no YouTube' : 'Acompanhar no YouTube')
+                          : isTwitch
+                            ? (tb.status === 'live' ? 'Assistir Ao Vivo na Twitch' : 'Acompanhar na Twitch')
+                            : (tb.status === 'live' ? 'Assistir Ao Vivo' : 'Acompanhar Transmissão');
+
+                        return (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {tb.formUrl && (
+                              <a
+                                href={tb.formUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" /> Inscrever-se
+                              </a>
+                            )}
+                            {hasStream && (
+                              <a
+                                href={rawStream}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`flex-1 min-w-[150px] py-2 px-3 rounded-xl text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition shadow ${
+                                  isYoutube
+                                    ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-950/50'
+                                    : 'bg-[#9146FF] hover:bg-[#7B2FFF] shadow-purple-950/60'
+                                }`}
+                              >
+                                <Tv className="w-3.5 h-3.5 shrink-0" />
+                                <span>{streamLabel}</span>
+                                <ExternalLink className="w-3 h-3 opacity-80 shrink-0" />
+                              </a>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {isOwner && (
                         <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-800/60">
@@ -20036,13 +20153,13 @@ function HomePortalSection({
                 </div>
 
                 <div>
-                  <label className="text-[11px] uppercase font-bold text-slate-400">Código da Mesa (Opcional)</label>
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Link da Transmissão (Twitch / YouTube)</label>
                   <input
-                    type="text"
-                    value={draft.inviteCode}
-                    onChange={(e) => setDraft({ ...draft, inviteCode: e.target.value.toUpperCase() })}
-                    placeholder="Ex.: DIGI-5DECT5"
-                    className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono text-cyan-300 outline-none"
+                    type="url"
+                    value={draft.streamUrl}
+                    onChange={(e) => setDraft({ ...draft, streamUrl: e.target.value })}
+                    placeholder="https://www.twitch.tv/solkaotv"
+                    className="mt-1 w-full bg-slate-950 border border-purple-500/40 focus:border-purple-400 rounded-xl px-3 py-2 text-sm text-purple-200 outline-none"
                   />
                 </div>
 
