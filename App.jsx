@@ -10,7 +10,8 @@ import {
   Send, MessageSquare, Map as MapIcon, LayoutGrid, Ruler, Move,
   Unlock, Maximize2, Minimize2, ZoomIn, ZoomOut, UserPlus,
   PanelRightClose, PanelRightOpen, FileText, Layers, Pencil,
-  EyeOff, Crosshair, BookMarked, Paintbrush, Eraser, ExternalLink, Share2
+  EyeOff, Crosshair, BookMarked, Paintbrush, Eraser, ExternalLink, Share2,
+  Home, Calendar, Clock, Radio
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -49,6 +50,17 @@ const appId = typeof __app_id !== 'undefined' ? __app_id : 'digimon-rpg-s';
 const LOCAL_SHEETS_KEY = 'digimon_rpg_s_local_sheets_v1';
 const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
 const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
+const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
+const OFFICIAL_DISCORD_URL = 'https://discord.gg/5Urv6Rgvwu';
+const OFFICIAL_SITE_URL = 'https://www.digimonrpgs.com.br/';
+const OFFICIAL_GUILD_CODE = 'DIGI-5DECT5';
+
+const ONLINE_TABLE_STATUSES = [
+  { id: 'live', label: 'Ao Vivo Agora', badgeClass: 'bg-rose-500/25 border-rose-400/60 text-rose-200', dotClass: 'bg-rose-400 animate-ping', solidDot: 'bg-rose-500' },
+  { id: 'recruiting', label: 'Vagas Abertas', badgeClass: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200', dotClass: 'bg-emerald-400', solidDot: 'bg-emerald-400' },
+  { id: 'ongoing', label: 'Em Andamento', badgeClass: 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200', dotClass: 'bg-cyan-400', solidDot: 'bg-cyan-400' },
+  { id: 'closed', label: 'Encerrada', badgeClass: 'bg-slate-700/50 border-slate-600 text-slate-300', dotClass: 'bg-slate-400', solidDot: 'bg-slate-400' }
+];
 
 const COMMUNITY_CATEGORIES = [
   'Linha Completa',
@@ -1718,11 +1730,11 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     const activeForm = isHumanForm
       ? {
           name: t.name || 'Forma Humana',
-          type: 'Livre',
+          type: d.forms?.h_spirit?.type || 'Livre',
           element: d.forms?.h_spirit?.element || 'Neutro',
           element2: d.forms?.h_spirit?.element2 || '',
           photo: t.photo || '',
-          attacks: []
+          attacks: Array.isArray(d.forms?.h_spirit?.attacks) ? d.forms.h_spirit.attacks : []
         }
       : (d.forms?.[stageObj.id] || d.forms?.h_spirit || { name: stageObj.short, type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] });
 
@@ -2840,7 +2852,7 @@ const parseAndRollDice = (diceStr, extraDiceMod = 0, flatBonus = 0) => {
 // ============================================================================
 // COMPONENTE DE RETRATO AUTOMÁTICO DO DIGIMON (PLANILHA -> DIGI-API -> FALLBACK)
 // ============================================================================
-function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange }) {
+function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange, disableApiLookup = false }) {
   const [apiPhoto, setApiPhoto] = useState('');
   const [loading, setLoading] = useState(false);
   const [customFailed, setCustomFailed] = useState(false);
@@ -2863,7 +2875,7 @@ function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange }) {
   const useCustom = Boolean(normalizedCustom) && !customFailed;
 
   useEffect(() => {
-    if (useCustom) {
+    if (useCustom || disableApiLookup) {
       setApiPhoto('');
       setLoading(false);
       return;
@@ -2895,7 +2907,7 @@ function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange }) {
     }, 220);
 
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [name, useCustom]);
+  }, [name, useCustom, disableApiLookup]);
 
   const finalSrc = useCustom ? normalizedCustom : (!apiFailed ? apiPhoto : '');
 
@@ -2954,7 +2966,7 @@ export default function App() {
   // Auth & Fichas
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(Boolean(auth));
-  const [guestMode, setGuestMode] = useState(!auth);
+  const [guestMode, setGuestMode] = useState(true);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState('local');
@@ -3033,8 +3045,23 @@ export default function App() {
   const [communityDbStatus, setCommunityDbStatus] = useState(db ? 'connecting' : 'local');
   const [communityShowcaseModalOpen, setCommunityShowcaseModalOpen] = useState(false);
 
+  // Vitrine de Mesas Online 24h (armazenada na coleção pública communityDigimons com recordKind: 'online_table')
+  const [onlineTables, setOnlineTables] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_ONLINE_TABLES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignora erro local
+    }
+    return [];
+  });
+
   // Navegação e UI
-  const [activeTab, setActiveTab] = useState('tamer');
+  const [activeTab, setActiveTab] = useState('home');
+  const [editingAttackIdx, setEditingAttackIdx] = useState(null);
   const [activeDigimonIdx, setActiveDigimonIdx] = useState(0);
   const [autoEvoCost, setAutoEvoCost] = useState(true);
   const [targetType, setTargetType] = useState('');
@@ -3436,13 +3463,30 @@ export default function App() {
     const unsub = onSnapshot(
       colRef,
       (snapshot) => {
-        const loaded = [];
-        snapshot.forEach((d) => loaded.push({ ...d.data(), id: d.id }));
-        loaded.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-        setCommunityPosts(loaded);
+        const loadedPosts = [];
+        const loadedTables = [];
+        snapshot.forEach((d) => {
+          const item = { ...d.data(), id: d.id };
+          if (item.recordKind === 'online_table') {
+            loadedTables.push(item);
+          } else {
+            loadedPosts.push(item);
+          }
+        });
+        loadedPosts.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        const statusOrder = { live: 0, recruiting: 1, ongoing: 2, closed: 3 };
+        loadedTables.sort((a, b) => {
+          const sa = statusOrder[a.status] ?? 2;
+          const sb = statusOrder[b.status] ?? 2;
+          if (sa !== sb) return sa - sb;
+          return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+        });
+        setCommunityPosts(loadedPosts);
+        setOnlineTables(loadedTables);
         setCommunityDbStatus('live');
         try {
-          localStorage.setItem(LOCAL_COMMUNITY_KEY, JSON.stringify(loaded.slice(0, 40)));
+          localStorage.setItem(LOCAL_COMMUNITY_KEY, JSON.stringify(loadedPosts.slice(0, 40)));
+          localStorage.setItem(LOCAL_ONLINE_TABLES_KEY, JSON.stringify(loadedTables.slice(0, 30)));
         } catch {
           // ignora limite localStorage
         }
@@ -4846,6 +4890,97 @@ export default function App() {
     });
   }, [user, communityDbStatus, communityPosts, persistLocalCommunityPosts, showToast]);
 
+
+  const persistLocalOnlineTables = useCallback((nextList) => {
+    setOnlineTables(nextList);
+    try {
+      localStorage.setItem(LOCAL_ONLINE_TABLES_KEY, JSON.stringify(nextList.slice(0, 30)));
+    } catch {
+      // ignora limite localStorage
+    }
+  }, []);
+
+  const handleSaveOnlineTable = useCallback(async (tablePayload, existingTable = null) => {
+    const now = Date.now();
+    const isEditing = Boolean(existingTable?.id);
+    const tableId = isEditing ? existingTable.id : `onlinetable-${now}-${Math.floor(Math.random() * 9999)}`;
+    const authorId = user?.uid || 'local-guest';
+    const authorName = user?.displayName || user?.email?.split('@')[0] || currentSheet?.tamer?.name || 'Mestre';
+
+    const fullDoc = sanitizeForFirestore({
+      ...tablePayload,
+      id: tableId,
+      recordKind: 'online_table',
+      authorId: isEditing ? (existingTable.authorId || authorId) : authorId,
+      authorName: isEditing ? (existingTable.authorName || authorName) : authorName,
+      gmName: String(tablePayload.gmName || '').trim() || authorName,
+      createdAt: isEditing ? (existingTable.createdAt || now) : now,
+      updatedAt: now
+    });
+
+    if (JSON.stringify(fullDoc).length > 450000) {
+      showToast('Banner muito grande. Use um link de imagem ou um arquivo menor.', 'error');
+      return false;
+    }
+
+    if (user && db && communityDbStatus !== 'permission_denied') {
+      try {
+        await setDoc(doc(db, 'artifacts', appId, 'communityDigimons', tableId), fullDoc);
+        showToast(isEditing ? `Mesa "${fullDoc.title}" atualizada no mural 24h!` : `Mesa "${fullDoc.title}" publicada no mural 24h!`, 'success');
+        return true;
+      } catch (err) {
+        console.error('Erro ao salvar mesa online:', err);
+        if (err?.code === 'permission-denied') {
+          setCommunityDbStatus('permission_denied');
+          showToast('Permissão pendente no Firestore para o mural público.', 'error');
+          return false;
+        }
+        showToast('Erro ao salvar no Firebase. Tente novamente.', 'error');
+        return false;
+      }
+    }
+
+    const nextList = isEditing
+      ? onlineTables.map((t) => (t.id === tableId ? fullDoc : t))
+      : [fullDoc, ...onlineTables];
+    persistLocalOnlineTables(nextList);
+    showToast(
+      user
+        ? 'Mesa salva localmente (ative a regra pública no Firestore para exibir 24h para todos).'
+        : 'Salvo localmente! Faça login para publicar a mesa 24h para todos.',
+      'info'
+    );
+    return true;
+  }, [user, currentSheet, communityDbStatus, onlineTables, persistLocalOnlineTables, showToast]);
+
+  const handleDeleteOnlineTable = useCallback((table) => {
+    if (!table?.id) return;
+    setConfirmModal({
+      title: 'Remover Mesa do Mural 24h',
+      message: `Deseja remover "${table.title}" da vitrine de mesas online na página inicial?`,
+      onConfirm: async () => {
+        try {
+          if (user && db && communityDbStatus === 'live') {
+            await deleteDoc(doc(db, 'artifacts', appId, 'communityDigimons', table.id));
+          } else {
+            persistLocalOnlineTables(onlineTables.filter((t) => t.id !== table.id));
+          }
+          showToast(`"${table.title}" removida do mural.`, 'info');
+        } catch (err) {
+          console.error('Erro ao remover mesa online:', err);
+          showToast('Não foi possível remover esta mesa.', 'error');
+        } finally {
+          setConfirmModal(null);
+        }
+      }
+    });
+  }, [user, communityDbStatus, onlineTables, persistLocalOnlineTables, showToast]);
+
+  const handleQuickToggleOnlineTableStatus = useCallback(async (table, nextStatus) => {
+    if (!table?.id) return;
+    await handleSaveOnlineTable({ ...table, status: nextStatus }, table);
+  }, [handleSaveOnlineTable]);
+
   const handleToggleLikeCommunityPost = useCallback(async (post) => {
     if (!post?.id) return;
     const uid = user?.uid || 'local-guest';
@@ -4999,6 +5134,10 @@ export default function App() {
   useEffect(() => {
     if (isFrontier && activeDigimonIdx !== 0) setActiveDigimonIdx(0);
   }, [isFrontier, activeDigimonIdx]);
+
+  useEffect(() => {
+    setEditingAttackIdx(null);
+  }, [currentSheet?.id, effectiveDigimonIdx, digimon?.stage, digimon?.mode]);
 
   const inventoryStats = useMemo(() => {
     const usedSpace = (currentSheet.inventory.items || []).reduce(
@@ -5674,9 +5813,11 @@ export default function App() {
     } else if (type === 'passivas') {
       updateSheet((s) => {
         const d = [...s.digimons];
-        d[activeDigimonIdx] = {
-          ...d[activeDigimonIdx],
-          passives: [...(d[activeDigimonIdx].passives || []), { id: 'ps-' + Date.now(), name: item.name, desc: item.desc }]
+        const dIdx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+        if (!d[dIdx]) return s;
+        d[dIdx] = {
+          ...d[dIdx],
+          passives: [...(d[dIdx].passives || []), { id: 'ps-' + Date.now(), name: item.name, desc: item.desc }]
         };
         return { ...s, digimons: d };
       });
@@ -5841,16 +5982,25 @@ export default function App() {
       <header className="sticky top-0 z-30 bg-[#070b14]/90 backdrop-blur-xl border-b border-cyan-500/20 px-3 sm:px-6 py-2.5">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-orange-500 p-[1px] shadow-lg shadow-cyan-500/20">
+            <button
+              type="button"
+              onClick={() => { setActiveCampaignId(null); setCampaignView('dashboard'); setActiveTab('home'); }}
+              title="Voltar para a Página Inicial (Portal & Guilda)"
+              className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-orange-500 p-[1px] shadow-lg shadow-cyan-500/20 hover:scale-105 transition cursor-pointer shrink-0"
+            >
               <div className="w-full h-full bg-[#070b14] rounded-[11px] flex items-center justify-center">
                 <Cpu className="w-5 h-5 text-cyan-400" />
               </div>
-            </div>
+            </button>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-base sm:text-lg font-extrabold tracking-tight bg-gradient-to-r from-cyan-400 via-sky-300 to-orange-400 bg-clip-text text-transparent">
+                <button
+                  type="button"
+                  onClick={() => { setActiveCampaignId(null); setCampaignView('dashboard'); setActiveTab('home'); }}
+                  className="text-left text-base sm:text-lg font-extrabold tracking-tight bg-gradient-to-r from-cyan-400 via-sky-300 to-orange-400 bg-clip-text text-transparent hover:opacity-90 transition cursor-pointer"
+                >
                   DIGIMON RPG S
-                </h1>
+                </button>
                 <SystemBadge sistema={currentSistema} />
                 <span className="hidden md:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-slate-700 bg-slate-900 text-slate-300">
                   {syncStatus === 'saved' && <><Cloud className="w-3 h-3 text-emerald-400" /> Nuvem</>}
@@ -5866,6 +6016,27 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+            {/* Botão Início (Portal / Guilda / Mesas 24h) */}
+            <button
+              onClick={() => {
+                setActiveCampaignId(null);
+                setCampaignView('dashboard');
+                setActiveTab('home');
+              }}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
+                activeTab === 'home' && !activeCampaign
+                  ? 'bg-gradient-to-r from-cyan-600/40 to-sky-500/40 border-cyan-400 text-white shadow shadow-cyan-500/20'
+                  : 'bg-slate-900 hover:bg-slate-800 border-cyan-500/35 text-cyan-200'
+              }`}
+              title="Página Inicial: Portal, Sistema de Guilda e Mesas Online 24h"
+            >
+              <Home className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="hidden sm:inline">Início</span>
+              {onlineTables.some((t) => t.status === 'live') && (
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" title="Mesa Ao Vivo Agora!" />
+              )}
+            </button>
+
             {/* Botão Digi-Blog da Comunidade */}
             <button
               onClick={() => {
@@ -6195,8 +6366,9 @@ export default function App() {
               )}
               <div className={isVttMode ? 'flex-1 overflow-y-auto p-3 sm:p-5 space-y-4' : 'space-y-4'}>
               {/* ABAS */}
-              <nav className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
+              <nav className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800">
                 {[
+                  ...(!isVttMode ? [{ id: 'home', label: 'Início', icon: Home, liveDot: onlineTables.some((t) => t.status === 'live') }] : []),
                   { id: 'tamer', label: isFrontier ? 'Guerreiro Escolhido' : 'Domador', icon: User },
                   { id: 'digimon', label: isFrontier ? 'Corpo Digital' : 'Digimon Parceiro', icon: Flame },
                   { id: 'inventory', label: 'Inventário & Loja', icon: Backpack },
@@ -6218,6 +6390,9 @@ export default function App() {
                     >
                       <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-orange-400' : ''}`} />
                       <span className="truncate">{tab.label}</span>
+                      {tab.liveDot && (
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" title="Mesa Ao Vivo!" />
+                      )}
                       {tab.badge > 0 && (
                         <span className="px-1.5 rounded-full text-[10px] font-black bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-500/35 shrink-0">
                           {tab.badge}
@@ -6227,6 +6402,44 @@ export default function App() {
                   );
                 })}
               </nav>
+
+          {/* ============================================================== */}
+          {/* ABA 0: INÍCIO — PORTAL / BLOG, SISTEMA DE GUILDA & MESAS 24H   */}
+          {/* ============================================================== */}
+          {activeTab === 'home' && (
+            <HomePortalSection
+              user={user}
+              campaigns={campaigns}
+              onlineTables={onlineTables}
+              communityPosts={communityPosts}
+              communityDbStatus={communityDbStatus}
+              sheetsCount={sheets.length}
+              onGoToTab={(tabId) => setActiveTab(tabId)}
+              onOpenSheets={() => setSheetsModalOpen(true)}
+              onOpenCampaigns={() => setCampaignsModalOpen(true)}
+              onJoinGuildCampaign={async (code) => {
+                if (!user) {
+                  setAuthModalOpen(true);
+                  showToast('Faça login com Google ou E-mail para entrar na Mesa Oficial da Guilda!', 'info');
+                  return;
+                }
+                const targetCode = String(code || OFFICIAL_GUILD_CODE).trim().toUpperCase();
+                const alreadyIn = campaigns.find((c) => c.id === targetCode || c.inviteCode === targetCode);
+                if (alreadyIn) {
+                  setActiveCampaignId(alreadyIn.id);
+                  setCampaignView('dashboard');
+                  showToast(`Abrindo a mesa "${alreadyIn.name}"!`, 'success');
+                  return;
+                }
+                await handleJoinCampaign(targetCode);
+              }}
+              onRequireLogin={() => setAuthModalOpen(true)}
+              onSaveOnlineTable={handleSaveOnlineTable}
+              onDeleteOnlineTable={handleDeleteOnlineTable}
+              onQuickToggleStatus={handleQuickToggleOnlineTableStatus}
+              showToast={showToast}
+            />
+          )}
 
           {/* ============================================================== */}
           {/* ABA 1: DOMADOR                                                 */}
@@ -7000,17 +7213,26 @@ export default function App() {
                     <DigimonPortrait
                       name={digiStats.activeForm.name}
                       customPhoto={digiStats.activeForm.photo}
+                      disableApiLookup={isFrontier && digiStats.isHumanForm}
                       onUpload={(dataUrl) => updateSheet((s) => {
                         const d = [...s.digimons];
-                        const cur = d[effectiveDigimonIdx];
-                        if (isFrontier) {
-                          if (cur.stage === 'forma_humana') return { ...s, tamer: { ...s.tamer, photo: dataUrl } };
+                        const idx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                        const cur = d[idx] || d[0];
+                        if (!cur) return s;
+                        if (getEntitySistema(s) === SISTEMA_FRONTIER) {
+                          if (!cur.stage || cur.stage === 'forma_humana') {
+                            return { ...s, tamer: { ...s.tamer, photo: dataUrl } };
+                          }
+                          cur.forms = { ...(cur.forms || {}) };
                           cur.forms[cur.stage] = { ...(cur.forms[cur.stage] || {}), photo: dataUrl };
-                        } else if (cur.mode === 'normal') {
-                          cur.forms[cur.stage].photo = dataUrl;
+                        } else if ((cur.mode || 'normal') === 'normal') {
+                          const st = cur.stage || 'novato';
+                          cur.forms = { ...(cur.forms || {}) };
+                          cur.forms[st] = { ...(cur.forms[st] || {}), photo: dataUrl };
                         } else {
-                          cur[cur.mode].photo = dataUrl;
+                          cur[cur.mode] = { ...(cur[cur.mode] || {}), photo: dataUrl };
                         }
+                        d[idx] = cur;
                         return { ...s, digimons: d };
                       })}
                     />
@@ -7037,6 +7259,25 @@ export default function App() {
                   </div>
 
                   <div className="flex-1 w-full space-y-3">
+                    {isFrontier && digiStats.isHumanForm && (
+                      <div className="bg-orange-950/45 border border-orange-500/40 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-orange-100">
+                        <span className="flex items-center gap-1.5">
+                          <Info className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                          Você está na <strong>Forma Humana</strong>. Alterações em Tipo, Elementos ou Ataques serão salvas no seu <strong>H-Spirit</strong> (ou ative a transformação ao lado).
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateSheet((s) => {
+                            const d = [...s.digimons];
+                            if (d[0]) d[0] = { ...d[0], stage: 'h_spirit' };
+                            return { ...s, digimons: d };
+                          })}
+                          className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold shrink-0"
+                        >
+                          Editar H-Spirit
+                        </button>
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                       <div>
                         <label className="text-[11px] uppercase text-slate-400 font-semibold">
@@ -7048,30 +7289,50 @@ export default function App() {
                           value={digiStats.activeForm.name}
                           onChange={(e) => updateSheet((s) => {
                             const d = [...s.digimons];
-                            const cur = d[effectiveDigimonIdx];
-                            if (isFrontier) {
+                            const sys = getEntitySistema(s);
+                            const idx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                            const cur = d[idx] || d[0];
+                            if (!cur) return s;
+                            if (sys === SISTEMA_FRONTIER) {
                               if (cur.stage && cur.stage !== 'forma_humana') {
-                                cur.forms[cur.stage] = { ...(cur.forms[cur.stage] || {}), name: e.target.value };
+                                cur.forms = { ...(cur.forms || {}) };
+                                cur.forms[cur.stage] = { ...(cur.forms[cur.stage] || { name: '', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] }), name: e.target.value };
                               }
-                            } else if (cur.mode === 'normal') {
-                              cur.forms[cur.stage].name = e.target.value;
+                            } else if ((cur.mode || 'normal') === 'normal') {
+                              const st = cur.stage || 'novato';
+                              cur.forms = { ...(cur.forms || {}) };
+                              cur.forms[st] = { ...(cur.forms[st] || { name: '', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] }), name: e.target.value };
                             } else {
-                              cur[cur.mode].name = e.target.value;
+                              cur[cur.mode] = { ...(cur[cur.mode] || {}), name: e.target.value };
                             }
+                            d[idx] = cur;
                             return { ...s, digimons: d };
                           })}
-                          className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none"
+                          className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 disabled:opacity-60 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none"
                         />
                       </div>
                       <div>
                         <label className="text-[11px] uppercase text-slate-400 font-semibold">Tipo</label>
                         <select
-                          value={digiStats.activeForm.type}
+                          value={digiStats.activeForm.type || 'Livre'}
                           onChange={(e) => updateSheet((s) => {
                             const d = [...s.digimons];
-                            const cur = d[activeDigimonIdx];
-                            if (cur.mode === 'normal') cur.forms[cur.stage].type = e.target.value;
-                            else cur[cur.mode].type = e.target.value;
+                            const sys = getEntitySistema(s);
+                            const idx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                            const cur = d[idx] || d[0];
+                            if (!cur) return s;
+                            if (sys === SISTEMA_FRONTIER) {
+                              const targetStage = (!cur.stage || cur.stage === 'forma_humana') ? 'h_spirit' : cur.stage;
+                              cur.forms = { ...(cur.forms || {}) };
+                              cur.forms[targetStage] = { ...(cur.forms[targetStage] || { name: 'Espírito Humano', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] }), type: e.target.value };
+                            } else if ((cur.mode || 'normal') === 'normal') {
+                              const st = cur.stage || 'novato';
+                              cur.forms = { ...(cur.forms || {}) };
+                              cur.forms[st] = { ...(cur.forms[st] || { name: 'Digimon', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] }), type: e.target.value };
+                            } else {
+                              cur[cur.mode] = { ...(cur[cur.mode] || {}), type: e.target.value };
+                            }
+                            d[idx] = cur;
                             return { ...s, digimons: d };
                           })}
                           className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-cyan-200 outline-none"
@@ -7085,9 +7346,22 @@ export default function App() {
                           value={digiStats.activeForm.element || 'Neutro'}
                           onChange={(e) => updateSheet((s) => {
                             const d = [...s.digimons];
-                            const cur = d[activeDigimonIdx];
-                            if (cur.mode === 'normal') cur.forms[cur.stage].element = e.target.value;
-                            else cur[cur.mode].element = e.target.value;
+                            const sys = getEntitySistema(s);
+                            const idx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                            const cur = d[idx] || d[0];
+                            if (!cur) return s;
+                            if (sys === SISTEMA_FRONTIER) {
+                              const targetStage = (!cur.stage || cur.stage === 'forma_humana') ? 'h_spirit' : cur.stage;
+                              cur.forms = { ...(cur.forms || {}) };
+                              cur.forms[targetStage] = { ...(cur.forms[targetStage] || { name: 'Espírito Humano', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] }), element: e.target.value };
+                            } else if ((cur.mode || 'normal') === 'normal') {
+                              const st = cur.stage || 'novato';
+                              cur.forms = { ...(cur.forms || {}) };
+                              cur.forms[st] = { ...(cur.forms[st] || { name: 'Digimon', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] }), element: e.target.value };
+                            } else {
+                              cur[cur.mode] = { ...(cur[cur.mode] || {}), element: e.target.value };
+                            }
+                            d[idx] = cur;
                             return { ...s, digimons: d };
                           })}
                           className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-orange-200 outline-none"
@@ -7101,9 +7375,22 @@ export default function App() {
                           value={digiStats.activeForm.element2 || ''}
                           onChange={(e) => updateSheet((s) => {
                             const d = [...s.digimons];
-                            const cur = d[activeDigimonIdx];
-                            if (cur.mode === 'normal') cur.forms[cur.stage].element2 = e.target.value;
-                            else cur[cur.mode].element2 = e.target.value;
+                            const sys = getEntitySistema(s);
+                            const idx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                            const cur = d[idx] || d[0];
+                            if (!cur) return s;
+                            if (sys === SISTEMA_FRONTIER) {
+                              const targetStage = (!cur.stage || cur.stage === 'forma_humana') ? 'h_spirit' : cur.stage;
+                              cur.forms = { ...(cur.forms || {}) };
+                              cur.forms[targetStage] = { ...(cur.forms[targetStage] || { name: 'Espírito Humano', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] }), element2: e.target.value };
+                            } else if ((cur.mode || 'normal') === 'normal') {
+                              const st = cur.stage || 'novato';
+                              cur.forms = { ...(cur.forms || {}) };
+                              cur.forms[st] = { ...(cur.forms[st] || { name: 'Digimon', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] }), element2: e.target.value };
+                            } else {
+                              cur[cur.mode] = { ...(cur[cur.mode] || {}), element2: e.target.value };
+                            }
+                            d[idx] = cur;
                             return { ...s, digimons: d };
                           })}
                           className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-orange-400 rounded-xl px-3 py-2 text-sm text-amber-200 outline-none"
@@ -7169,7 +7456,9 @@ export default function App() {
                       <label className="bg-slate-950 border border-amber-500/40 rounded-lg px-2 py-0.5 text-[11px] text-amber-300">
                         PVT: <input type="number" min={0} value={digimon.hpTemp ?? 0} onChange={(e) => updateSheet((s) => {
                           const d = [...s.digimons];
-                          d[activeDigimonIdx] = { ...d[activeDigimonIdx], hpTemp: Math.max(0, Number(e.target.value) || 0) };
+                          const idx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                          if (!d[idx]) return s;
+                          d[idx] = { ...d[idx], hpTemp: Math.max(0, Number(e.target.value) || 0) };
                           return { ...s, digimons: d };
                         })} className="w-12 bg-transparent outline-none font-bold text-center" />
                       </label>
@@ -7252,31 +7541,35 @@ export default function App() {
                           <span>Base (Novato):</span>
                           <button onClick={() => updateSheet((s) => {
                             const d = [...s.digimons];
-                            const cur = d[activeDigimonIdx];
                             const sys = getEntitySistema(s);
+                            const idx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                            const cur = d[idx];
+                            if (!cur) return s;
                             const oldCalc = computeDigimonCalc(cur, s.tamer, null, null, sys);
-                            const oldVal = Number(cur.attrs[a.key]) || 0;
+                            const oldVal = Number(cur.attrs?.[a.key]) || 0;
                             const nextVal = Math.max(0, oldVal - 1);
-                            const nextCur = { ...cur, attrs: { ...cur.attrs, [a.key]: nextVal } };
+                            const nextCur = { ...cur, attrs: { ...(cur.attrs || {}), [a.key]: nextVal } };
                             const newCalc = computeDigimonCalc(nextCur, s.tamer, null, null, sys);
                             const curHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
                             const nextHp = Math.min(newCalc.hpMax, curHp);
-                            d[activeDigimonIdx] = { ...nextCur, hpCurrent: nextHp };
+                            d[idx] = { ...nextCur, hpCurrent: nextHp };
                             return { ...s, digimons: d };
                           })} className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 flex items-center justify-center">-</button>
                           <span className="font-bold text-white w-4 text-center">{digimon.attrs[a.key]}</span>
                           <button onClick={() => updateSheet((s) => {
                             const d = [...s.digimons];
-                            const cur = d[activeDigimonIdx];
                             const sys = getEntitySistema(s);
+                            const idx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                            const cur = d[idx];
+                            if (!cur) return s;
                             const oldCalc = computeDigimonCalc(cur, s.tamer, null, null, sys);
-                            const oldVal = Number(cur.attrs[a.key]) || 0;
+                            const oldVal = Number(cur.attrs?.[a.key]) || 0;
                             const nextVal = oldVal + 1;
-                            const nextCur = { ...cur, attrs: { ...cur.attrs, [a.key]: nextVal } };
+                            const nextCur = { ...cur, attrs: { ...(cur.attrs || {}), [a.key]: nextVal } };
                             const newCalc = computeDigimonCalc(nextCur, s.tamer, null, null, sys);
                             const curHp = Number.isFinite(Number(cur.hpCurrent)) ? Number(cur.hpCurrent) : oldCalc.hpMax;
                             const nextHp = curHp >= oldCalc.hpMax ? newCalc.hpMax : curHp;
-                            d[activeDigimonIdx] = { ...nextCur, hpCurrent: nextHp };
+                            d[idx] = { ...nextCur, hpCurrent: nextHp };
                             return { ...s, digimons: d };
                           })} className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 flex items-center justify-center">+</button>
                         </div>
@@ -7374,49 +7667,221 @@ export default function App() {
                 </div>
 
                 <div className="space-y-2">
-                  {(digiStats.activeForm.attacks || []).map((atk, idx) => (
-                    <div key={atk.id || idx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-bold text-white">{atk.name}</span>
-                          <span className="text-xs font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">{atk.dice} + {atk.attr.toUpperCase()}</span>
-                          <span className="text-[11px] px-2 py-0.5 rounded bg-orange-500/15 text-orange-300">{atk.element || digiStats.activeForm.element}</span>
-                          <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">{atk.pvin} PVin • {atk.action}</span>
+                  {(digiStats.activeForm.attacks || []).map((atk, idx) => {
+                    const isEditingThisAtk = editingAttackIdx === idx;
+                    const patchAttack = (field, value) => updateSheet((s) => {
+                      const d = [...s.digimons];
+                      const sys = getEntitySistema(s);
+                      const dIdx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                      const cur = d[dIdx] || d[0];
+                      if (!cur) return s;
+                      const updateList = (list) => (Array.isArray(list) ? list : []).map((a, i) => (i === idx ? { ...a, [field]: value } : a));
+                      if (sys === SISTEMA_FRONTIER) {
+                        const targetStage = (!cur.stage || cur.stage === 'forma_humana') ? 'h_spirit' : cur.stage;
+                        cur.forms = { ...(cur.forms || {}) };
+                        const prevForm = cur.forms[targetStage] || { name: 'Espírito Humano', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] };
+                        cur.forms[targetStage] = { ...prevForm, attacks: updateList(prevForm.attacks) };
+                      } else if ((cur.mode || 'normal') === 'normal') {
+                        const st = cur.stage || 'novato';
+                        cur.forms = { ...(cur.forms || {}) };
+                        const prevForm = cur.forms[st] || { name: 'Digimon', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] };
+                        cur.forms[st] = { ...prevForm, attacks: updateList(prevForm.attacks) };
+                      } else {
+                        const prevMode = cur[cur.mode] || {};
+                        cur[cur.mode] = { ...prevMode, attacks: updateList(prevMode.attacks) };
+                      }
+                      d[dIdx] = cur;
+                      return { ...s, digimons: d };
+                    });
+
+                    return (
+                      <div key={atk.id || idx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-white">{atk.name || 'Ataque sem nome'}</span>
+                            <span className="text-xs font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">{atk.dice || '1d6'} + {String(atk.attr || 'forca').toUpperCase()}</span>
+                            <span className="text-[11px] px-2 py-0.5 rounded bg-orange-500/15 text-orange-300">{atk.element || digiStats.activeForm.element}</span>
+                            <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">{atk.pvin ?? 0} PVin • {atk.action || 'Padrão'}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button onClick={() => handleRollAttackHit(atk)} className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
+                              Rolar Acerto
+                            </button>
+                            <button onClick={() => handleRollAttackDamage(atk)} className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold">
+                              Rolar Dano
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isReadOnly}
+                              onClick={() => setEditingAttackIdx(isEditingThisAtk ? null : idx)}
+                              title={isEditingThisAtk ? 'Concluir edição' : 'Editar ataque'}
+                              className={`p-1.5 rounded-lg border transition disabled:opacity-40 ${
+                                isEditingThisAtk
+                                  ? 'bg-emerald-600/25 border-emerald-400/50 text-emerald-200'
+                                  : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-cyan-300'
+                              }`}
+                            >
+                              {isEditingThisAtk ? <Check className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isReadOnly}
+                              onClick={() => {
+                                if (editingAttackIdx === idx) setEditingAttackIdx(null);
+                                updateSheet((s) => {
+                                  const d = [...s.digimons];
+                                  const sys = getEntitySistema(s);
+                                  const dIdx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                                  const cur = d[dIdx] || d[0];
+                                  if (!cur) return s;
+                                  const filterOut = (list) => (Array.isArray(list) ? list : []).filter((_, i) => i !== idx);
+                                  if (sys === SISTEMA_FRONTIER) {
+                                    const targetStage = (!cur.stage || cur.stage === 'forma_humana') ? 'h_spirit' : cur.stage;
+                                    cur.forms = { ...(cur.forms || {}) };
+                                    if (cur.forms[targetStage]) {
+                                      cur.forms[targetStage] = { ...cur.forms[targetStage], attacks: filterOut(cur.forms[targetStage].attacks) };
+                                    }
+                                  } else if ((cur.mode || 'normal') === 'normal') {
+                                    const st = cur.stage || 'novato';
+                                    cur.forms = { ...(cur.forms || {}) };
+                                    if (cur.forms[st]) {
+                                      cur.forms[st] = { ...cur.forms[st], attacks: filterOut(cur.forms[st].attacks) };
+                                    }
+                                  } else if (cur[cur.mode]) {
+                                    cur[cur.mode] = { ...cur[cur.mode], attacks: filterOut(cur[cur.mode].attacks) };
+                                  }
+                                  d[dIdx] = cur;
+                                  return { ...s, digimons: d };
+                                });
+                              }}
+                              className="p-1 text-slate-500 hover:text-rose-400 disabled:opacity-40"
+                            ><Trash2 className="w-3.5 h-3.5" /></button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <button onClick={() => handleRollAttackHit(atk)} className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
-                            Rolar Acerto
-                          </button>
-                          <button onClick={() => handleRollAttackDamage(atk)} className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold">
-                            Rolar Dano
-                          </button>
-                          <button
-                            onClick={() => updateSheet((s) => {
-                              const d = [...s.digimons];
-                              const cur = d[activeDigimonIdx];
-                              if (cur.mode === 'normal') cur.forms[cur.stage].attacks = cur.forms[cur.stage].attacks.filter((_, i) => i !== idx);
-                              else cur[cur.mode].attacks = cur[cur.mode].attacks.filter((_, i) => i !== idx);
-                              return { ...s, digimons: d };
-                            })}
-                            className="p-1 text-slate-500 hover:text-rose-400"
-                          ><Trash2 className="w-3.5 h-3.5" /></button>
-                        </div>
+                        {isEditingThisAtk ? (
+                          <div className="pt-2 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+                            <div className="sm:col-span-2">
+                              <label className="text-[10px] uppercase text-slate-400 font-bold">Nome do Ataque</label>
+                              <input
+                                type="text"
+                                value={atk.name || ''}
+                                onChange={(e) => patchAttack('name', e.target.value)}
+                                className="mt-0.5 w-full bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase text-slate-400 font-bold">Dados (ex: 2d6)</label>
+                              <input
+                                type="text"
+                                value={atk.dice || ''}
+                                onChange={(e) => patchAttack('dice', e.target.value)}
+                                className="mt-0.5 w-full bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs font-mono text-cyan-200 outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase text-slate-400 font-bold">Atributo</label>
+                              <select
+                                value={atk.attr || 'forca'}
+                                onChange={(e) => patchAttack('attr', e.target.value)}
+                                className="mt-0.5 w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
+                              >
+                                <option value="forca">Força</option>
+                                <option value="espirito">Espírito</option>
+                                <option value="agilidade">Agilidade</option>
+                                <option value="resistencia">Resistência</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] uppercase text-slate-400 font-bold">Elemento</label>
+                              <select
+                                value={atk.element || digiStats.activeForm.element || 'Neutro'}
+                                onChange={(e) => patchAttack('element', e.target.value)}
+                                className="mt-0.5 w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-orange-200 outline-none"
+                              >
+                                {DIGIMON_ELEMENTS.map((el) => <option key={el} value={el}>{el}</option>)}
+                              </select>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <div>
+                                <label className="text-[10px] uppercase text-slate-400 font-bold">PVin</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={atk.pvin ?? 0}
+                                  onChange={(e) => patchAttack('pvin', Math.max(0, Number(e.target.value) || 0))}
+                                  className="mt-0.5 w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] uppercase text-slate-400 font-bold">Ação</label>
+                                <input
+                                  type="text"
+                                  value={atk.action || 'Padrão'}
+                                  onChange={(e) => patchAttack('action', e.target.value)}
+                                  className="mt-0.5 w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
+                                />
+                              </div>
+                            </div>
+                            <div className="sm:col-span-2 lg:col-span-6">
+                              <label className="text-[10px] uppercase text-slate-400 font-bold">Descrição / Efeitos</label>
+                              <textarea
+                                rows={2}
+                                value={atk.desc || ''}
+                                onChange={(e) => patchAttack('desc', e.target.value)}
+                                placeholder="Descreva alcance, condições ou efeitos especiais..."
+                                className="mt-0.5 w-full bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none"
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          atk.desc && <p className="text-xs text-slate-400">{atk.desc}</p>
+                        )}
                       </div>
-                      {atk.desc && <p className="text-xs text-slate-400">{atk.desc}</p>}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <button
-                  onClick={() => updateSheet((s) => {
-                    const d = [...s.digimons];
-                    const cur = d[activeDigimonIdx];
-                    const newAtk = { id: 'atk-' + Date.now(), name: 'Novo Ataque', dice: '2d6', attr: 'forca', pvin: 0, element: digiStats.activeForm.element, action: 'Padrão', desc: '' };
-                    if (cur.mode === 'normal') cur.forms[cur.stage].attacks = [...(cur.forms[cur.stage].attacks || []), newAtk];
-                    else cur[cur.mode].attacks = [...(cur[cur.mode].attacks || []), newAtk];
-                    return { ...s, digimons: d };
-                  })}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1"
+                  type="button"
+                  disabled={isReadOnly}
+                  onClick={() => {
+                    const nextIdx = (digiStats.activeForm.attacks || []).length;
+                    updateSheet((s) => {
+                      const d = [...s.digimons];
+                      const sys = getEntitySistema(s);
+                      const dIdx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                      const cur = d[dIdx] || d[0];
+                      if (!cur) return s;
+                      const newAtk = {
+                        id: 'atk-' + Date.now(),
+                        name: 'Novo Ataque',
+                        dice: '2d6',
+                        attr: 'forca',
+                        pvin: 0,
+                        element: digiStats.activeForm.element || 'Neutro',
+                        action: 'Padrão',
+                        desc: ''
+                      };
+                      if (sys === SISTEMA_FRONTIER) {
+                        const targetStage = (!cur.stage || cur.stage === 'forma_humana') ? 'h_spirit' : cur.stage;
+                        cur.forms = { ...(cur.forms || {}) };
+                        const prevForm = cur.forms[targetStage] || { name: 'Espírito Humano', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] };
+                        cur.forms[targetStage] = { ...prevForm, attacks: [...(prevForm.attacks || []), newAtk] };
+                      } else if ((cur.mode || 'normal') === 'normal') {
+                        const st = cur.stage || 'novato';
+                        cur.forms = { ...(cur.forms || {}) };
+                        const prevForm = cur.forms[st] || { name: 'Digimon', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] };
+                        cur.forms[st] = { ...prevForm, attacks: [...(prevForm.attacks || []), newAtk] };
+                      } else {
+                        const prevMode = cur[cur.mode] || {};
+                        cur[cur.mode] = { ...prevMode, attacks: [...(prevMode.attacks || []), newAtk] };
+                      }
+                      d[dIdx] = cur;
+                      return { ...s, digimons: d };
+                    });
+                    setEditingAttackIdx(nextIdx);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-bold text-slate-200 flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" /> Adicionar Ataque
                 </button>
@@ -7443,7 +7908,9 @@ export default function App() {
                         </div>
                         <button onClick={() => updateSheet((s) => {
                           const d = [...s.digimons];
-                          d[activeDigimonIdx].passives = d[activeDigimonIdx].passives.filter((_, i) => i !== idx);
+                          const dIdx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                          if (!d[dIdx]) return s;
+                          d[dIdx] = { ...d[dIdx], passives: (d[dIdx].passives || []).filter((_, i) => i !== idx) };
                           return { ...s, digimons: d };
                         })} className="text-slate-500 hover:text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
                       </div>
@@ -7460,11 +7927,14 @@ export default function App() {
                     const active = digimon.conditions.includes(condName);
                     updateSheet((s) => {
                       const d = [...s.digimons];
-                      d[activeDigimonIdx] = {
-                        ...d[activeDigimonIdx],
+                      const dIdx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                      if (!d[dIdx]) return s;
+                      const prevConds = Array.isArray(d[dIdx].conditions) ? d[dIdx].conditions : [];
+                      d[dIdx] = {
+                        ...d[dIdx],
                         conditions: active
-                          ? d[activeDigimonIdx].conditions.filter((x) => x !== condName)
-                          : [...d[activeDigimonIdx].conditions, condName]
+                          ? prevConds.filter((x) => x !== condName)
+                          : [...prevConds, condName]
                       };
                       return { ...s, digimons: d };
                     });
@@ -8039,9 +8509,11 @@ export default function App() {
                                         onClick={() => {
                                           updateSheet((s) => {
                                             const d = [...s.digimons];
-                                            const cur = d[activeDigimonIdx];
+                                            const dIdx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                                            const cur = d[dIdx];
+                                            if (!cur) return s;
                                             const nextMap = { ...(cur.evolutionTokens || {}), [slot.key]: '' };
-                                            d[activeDigimonIdx] = {
+                                            d[dIdx] = {
                                               ...cur,
                                               tokenPhoto: slot.key === 'novato' ? '' : (cur.tokenPhoto || ''),
                                               evolutionTokens: nextMap
@@ -8079,9 +8551,11 @@ export default function App() {
                                       }
                                       updateSheet((s) => {
                                         const d = [...s.digimons];
-                                        const cur = d[activeDigimonIdx];
+                                        const dIdx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                                        const cur = d[dIdx];
+                                        if (!cur) return s;
                                         const nextMap = { ...(cur.evolutionTokens || {}), [slot.key]: clean };
-                                        d[activeDigimonIdx] = {
+                                        d[dIdx] = {
                                           ...cur,
                                           tokenPhoto: slot.key === 'novato' ? '' : (cur.tokenPhoto || ''),
                                           evolutionTokens: nextMap,
@@ -8311,8 +8785,8 @@ export default function App() {
           )}
         </main>
 
-        {/* PAINEL LATERAL: ROLADOR & CHAT (100% ALTURA E RETRÁTIL NO MODO TABULEIRO) */}
-        {(!isVttMode || boardChatOpen) && (
+        {/* PAINEL LATERAL: ROLADOR & CHAT (OCULTO NA CAPA INICIAL ESTILO BLOG) */}
+        {(!isVttMode || boardChatOpen) && (activeCampaign || activeTab !== 'home') && (
         <aside className={
           isVttMode
             ? 'hidden lg:flex flex-col w-80 xl:w-[360px] shrink-0 bg-slate-900/95 border-l border-cyan-500/25 p-3 h-full'
@@ -18605,3 +19079,1054 @@ function TacticalBoard({
   );
 }
 
+
+// ============================================================================
+// PÁGINA INICIAL ESTILO PORTAL / BLOG — DIGIMON RPG S (GUILDA & MESAS 24H)
+// ============================================================================
+function HomePortalSection({
+  user,
+  campaigns = [],
+  onlineTables = [],
+  communityPosts = [],
+  communityDbStatus = 'local',
+  sheetsCount = 0,
+  onGoToTab,
+  onOpenSheets,
+  onOpenCampaigns,
+  onJoinGuildCampaign,
+  onRequireLogin,
+  onSaveOnlineTable,
+  onDeleteOnlineTable,
+  onQuickToggleStatus,
+  showToast
+}) {
+  const [coverSrc, setCoverSrc] = useState(SYSTEM_COVER_PUBLIC_PATH);
+  const [copiedId, setCopiedId] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingTable, setEditingTable] = useState(null);
+  const [savingTable, setSavingTable] = useState(false);
+  const bannerFileRef = useRef(null);
+
+  const emptyDraft = {
+    title: '',
+    gmName: user?.displayName || user?.email?.split('@')[0] || '',
+    sistema: SISTEMA_LIVRO1,
+    status: 'recruiting',
+    schedule: '',
+    duration: '5 a 7 sessões',
+    slotsUsed: 0,
+    slotsTotal: 4,
+    inviteCode: OFFICIAL_GUILD_CODE,
+    formUrl: '',
+    bannerImage: '',
+    description: ''
+  };
+
+  const [draft, setDraft] = useState(emptyDraft);
+
+  const handleCoverError = () => {
+    if (coverSrc !== SYSTEM_COVER_FALLBACK_DATA_URI) {
+      setCoverSrc(SYSTEM_COVER_FALLBACK_DATA_URI);
+    }
+  };
+
+  const copyWithFeedback = (text, id, msg) => {
+    navigator.clipboard?.writeText(text)
+      .then(() => {
+        setCopiedId(id);
+        showToast?.(msg, 'success');
+        setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2200);
+      })
+      .catch(() => {
+        showToast?.(`Copie manualmente: ${text}`, 'info');
+      });
+  };
+
+  const openCreateTableModal = () => {
+    if (!user) {
+      onRequireLogin?.();
+      showToast?.('Faça login com Google ou E-mail para anunciar uma mesa no mural 24h!', 'info');
+      return;
+    }
+    setEditingTable(null);
+    setDraft({
+      ...emptyDraft,
+      gmName: user?.displayName || user?.email?.split('@')[0] || 'Mestre'
+    });
+    setEditorOpen(true);
+  };
+
+  const openEditTableModal = (table) => {
+    setEditingTable(table);
+    setDraft({
+      title: table.title || '',
+      gmName: table.gmName || table.authorName || '',
+      sistema: table.sistema === SISTEMA_FRONTIER ? SISTEMA_FRONTIER : SISTEMA_LIVRO1,
+      status: table.status || 'recruiting',
+      schedule: table.schedule || '',
+      duration: table.duration || '5 a 7 sessões',
+      slotsUsed: Number(table.slotsUsed) || 0,
+      slotsTotal: Number(table.slotsTotal) || 4,
+      inviteCode: table.inviteCode || '',
+      formUrl: table.formUrl || '',
+      bannerImage: table.bannerImage || '',
+      description: table.description || ''
+    });
+    setEditorOpen(true);
+  };
+
+  const handleImportFromMyCampaign = (campId) => {
+    const camp = campaigns.find((c) => c.id === campId);
+    if (!camp) return;
+    setDraft((prev) => ({
+      ...prev,
+      title: camp.name || prev.title,
+      gmName: camp.gmName || prev.gmName,
+      sistema: getEntitySistema(camp),
+      inviteCode: camp.inviteCode || prev.inviteCode,
+      bannerImage: camp.bannerImage || prev.bannerImage,
+      description: camp.description || prev.description
+    }));
+    showToast?.(`Dados da mesa "${camp.name}" preenchidos!`, 'info');
+  };
+
+  const handleSubmitTable = async (e) => {
+    e.preventDefault();
+    if (!draft.title.trim()) {
+      showToast?.('Digite o nome da mesa / missão.', 'error');
+      return;
+    }
+    setSavingTable(true);
+    try {
+      const ok = await onSaveOnlineTable(
+        {
+          title: draft.title.trim(),
+          gmName: draft.gmName.trim(),
+          sistema: draft.sistema,
+          status: draft.status,
+          schedule: draft.schedule.trim(),
+          duration: draft.duration.trim(),
+          slotsUsed: Math.max(0, Number(draft.slotsUsed) || 0),
+          slotsTotal: Math.max(1, Number(draft.slotsTotal) || 4),
+          inviteCode: draft.inviteCode.trim().toUpperCase(),
+          formUrl: draft.formUrl.trim(),
+          bannerImage: isValidImageUrl(draft.bannerImage) ? normalizeImageUrl(draft.bannerImage) : '',
+          description: draft.description.trim()
+        },
+        editingTable
+      );
+      if (ok) {
+        setEditorOpen(false);
+        setEditingTable(null);
+      }
+    } finally {
+      setSavingTable(false);
+    }
+  };
+
+  const filteredTables = useMemo(() => {
+    if (statusFilter === 'all') return onlineTables;
+    return onlineTables.filter((t) => (t.status || 'ongoing') === statusFilter);
+  }, [onlineTables, statusFilter]);
+
+  const liveCount = useMemo(() => onlineTables.filter((t) => t.status === 'live').length, [onlineTables]);
+  const recruitingCount = useMemo(() => onlineTables.filter((t) => t.status === 'recruiting').length, [onlineTables]);
+  const recentPosts = useMemo(() => communityPosts.slice(0, 3), [communityPosts]);
+
+  return (
+    <div className="space-y-6 pb-8">
+      {/* ================================================================== */}
+      {/* 1. HERO / CAPA DO PORTAL DIGIMON RPG S                             */}
+      {/* ================================================================== */}
+      <section className="relative overflow-hidden rounded-3xl border border-cyan-500/35 bg-[#070b14] shadow-2xl shadow-cyan-950/50">
+        <img
+          src={coverSrc}
+          onError={handleCoverError}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center scale-105 opacity-35"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#060c1a]/94 via-[#071124]/86 to-[#0b1020]/94 backdrop-blur-[2px]" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050914] via-transparent to-[#050914]/60" />
+
+        <div className="relative z-10 p-5 sm:p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-8 space-y-4">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-1 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-black tracking-widest uppercase">
+                Portal Oficial • Digimon RPG S
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-orange-500/20 border border-orange-400/50 text-orange-200 text-[11px] font-black tracking-widest uppercase">
+                Formato Guilda
+              </span>
+              {liveCount > 0 && (
+                <span className="px-2.5 py-1 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-[11px] font-black uppercase flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping" />
+                  {liveCount} {liveCount === 1 ? 'Mesa Ao Vivo' : 'Mesas Ao Vivo'}
+                </span>
+              )}
+            </div>
+
+            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight bg-gradient-to-r from-yellow-300 via-orange-400 to-cyan-300 bg-clip-text text-transparent drop-shadow">
+              Bem-vindo ao Digimundo!
+            </h2>
+
+            <p className="text-sm sm:text-base text-slate-200/90 leading-relaxed max-w-2xl">
+              Crie suas fichas do <strong>Livro 1 (Base)</strong> e <strong>Livro 2 (Expansão Frontier)</strong>, acompanhe as <strong>Mesas Online 24h</strong>, entre no nosso servidor do Discord e participe das missões no <strong>Sistema de Guilda</strong>.
+            </p>
+
+            {/* Botões de Ação Principais */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <a
+                href={OFFICIAL_DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-indigo-950/60 transition"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Entrar no Discord</span>
+                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+              </a>
+
+              <button
+                type="button"
+                onClick={() => onJoinGuildCampaign?.(OFFICIAL_GUILD_CODE)}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 text-xs sm:text-sm font-black flex items-center gap-2 shadow-lg shadow-orange-950/50 transition"
+              >
+                <Crown className="w-4 h-4" />
+                <span>Entrar na Guilda ({OFFICIAL_GUILD_CODE})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onGoToTab?.('tamer')}
+                className="px-4 py-2.5 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-100 text-xs sm:text-sm font-bold flex items-center gap-2 transition"
+              >
+                <FileText className="w-4 h-4 text-cyan-300" />
+                <span>Abrir Minha Ficha</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onGoToTab?.('system')}
+                className="px-4 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs sm:text-sm font-bold flex items-center gap-2 transition"
+              >
+                <BookMarked className="w-4 h-4 text-orange-400" />
+                <span>Livros & Catálogos</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Card Lateral da Capa + Acesso Rápido */}
+          <div className="lg:col-span-4 flex flex-col items-center">
+            <div className="w-full max-w-[260px] rounded-2xl overflow-hidden border-2 border-cyan-400/45 shadow-2xl shadow-cyan-950/70 bg-slate-950">
+              <img
+                src={coverSrc}
+                onError={handleCoverError}
+                alt="Capa Oficial Digimon RPG S"
+                className="w-full h-auto block object-cover"
+              />
+              <div className="p-3 bg-slate-950/95 border-t border-slate-800 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-400 font-semibold">Código da Guilda</span>
+                  <button
+                    type="button"
+                    onClick={() => copyWithFeedback(OFFICIAL_GUILD_CODE, 'hero-code', `Código ${OFFICIAL_GUILD_CODE} copiado!`)}
+                    className="font-mono font-black text-cyan-300 hover:text-cyan-200 flex items-center gap-1"
+                  >
+                    {OFFICIAL_GUILD_CODE}
+                    {copiedId === 'hero-code' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-center">
+                  <button
+                    type="button"
+                    onClick={onOpenSheets}
+                    className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200"
+                  >
+                    Fichas ({sheetsCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenCampaigns}
+                    className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-purple-500/40 text-[11px] font-bold text-purple-200"
+                  >
+                    Mesas ({campaigns.length})
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================== */}
+      {/* 2. VITRINE DE MESAS ONLINE 24H                                     */}
+      {/* ================================================================== */}
+      <section className="rounded-3xl border border-cyan-500/25 bg-slate-900/75 p-5 sm:p-6 space-y-4 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
+                <Radio className="w-3 h-3" /> Atualizado 24h
+              </span>
+              {recruitingCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-[10px] font-bold">
+                  {recruitingCount} com vagas abertas
+                </span>
+              )}
+            </div>
+            <h3 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
+              <Users className="w-5 h-5 text-cyan-400" />
+              Mesas Online — Mural de Missões
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-400">
+              Acompanhe em tempo real quais mesas estão ao vivo, recrutando jogadores ou em andamento no servidor.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={openCreateTableModal}
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Anunciar Mesa Online</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Filtros de Status */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'all', label: `Todas (${onlineTables.length})` },
+            ...ONLINE_TABLE_STATUSES.map((st) => ({
+              id: st.id,
+              label: `${st.label} (${onlineTables.filter((t) => (t.status || 'ongoing') === st.id).length})`
+            }))
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setStatusFilter(f.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                statusFilter === f.id
+                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                  : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        {communityDbStatus === 'permission_denied' && (
+          <div className="rounded-xl bg-amber-950/50 border border-amber-500/40 px-3.5 py-2.5 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Mural Online aguardando permissão do Firestore:</strong> clique em <em>Digi-Blog → Ver Regras do Banco</em> para liberar a leitura pública 24h.
+            </span>
+            <button
+              type="button"
+              onClick={() => onGoToTab?.('community')}
+              className="px-2.5 py-1 rounded-lg bg-amber-600/30 hover:bg-amber-600/50 border border-amber-400/50 text-amber-100 font-bold"
+            >
+              Ver Regras
+            </button>
+          </div>
+        )}
+
+        {/* Grade de Cards de Mesas */}
+        {filteredTables.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-950/60 p-6 sm:p-8 text-center space-y-3">
+            <Radio className="w-9 h-9 text-cyan-500/60 mx-auto" />
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-slate-200">
+                {onlineTables.length === 0
+                  ? 'Nenhuma mesa anunciada no mural 24h ainda'
+                  : 'Nenhuma mesa encontrada com este filtro'}
+              </p>
+              <p className="text-xs text-slate-400 max-w-md mx-auto">
+                {onlineTables.length === 0
+                  ? 'Mestres podem clicar em "Anunciar Mesa Online" para publicar nome, dia/horário, vagas, status Ao Vivo e o formulário de inscrição visível 24h.'
+                  : 'Selecione outro filtro acima para ver as demais mesas.'}
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={openCreateTableModal}
+                className="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> Anunciar Primeira Mesa
+              </button>
+              <a
+                href={OFFICIAL_DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-[#5865F2]/25 hover:bg-[#5865F2]/40 border border-[#5865F2]/60 text-indigo-200 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <MessageSquare className="w-3.5 h-3.5" /> Ver Avisos no Discord
+              </a>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {filteredTables.map((tb) => {
+              const stObj = ONLINE_TABLE_STATUSES.find((s) => s.id === tb.status) || ONLINE_TABLE_STATUSES[2];
+              const isOwner = Boolean(user && tb.authorId === user.uid);
+              const slotsTotal = Math.max(1, Number(tb.slotsTotal) || 4);
+              const slotsUsed = Math.min(slotsTotal, Math.max(0, Number(tb.slotsUsed) || 0));
+              const openSlots = Math.max(0, slotsTotal - slotsUsed);
+              const tbSistema = tb.sistema === SISTEMA_FRONTIER ? SISTEMA_FRONTIER : SISTEMA_LIVRO1;
+
+              return (
+                <article
+                  key={tb.id}
+                  className="group relative rounded-2xl border border-slate-800 hover:border-cyan-500/45 bg-slate-950/90 overflow-hidden flex flex-col justify-between transition shadow-lg"
+                >
+                  {/* Banner superior */}
+                  <div className="relative h-28 bg-gradient-to-br from-slate-900 via-cyan-950/60 to-orange-950/40 overflow-hidden">
+                    {isValidImageUrl(tb.bannerImage) ? (
+                      <img
+                        src={normalizeImageUrl(tb.bannerImage)}
+                        alt={tb.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover opacity-70 group-hover:scale-105 transition duration-500"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center opacity-20">
+                        <Cpu className="w-16 h-16 text-cyan-400" />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/45 to-transparent" />
+
+                    {/* Badges sobre o banner */}
+                    <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5 flex-wrap">
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-black uppercase backdrop-blur-md ${stObj.badgeClass}`}>
+                        <span className="relative flex h-2 w-2">
+                          <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${stObj.dotClass}`} />
+                          <span className={`relative inline-flex rounded-full h-2 w-2 ${stObj.solidDot}`} />
+                        </span>
+                        {stObj.label}
+                      </span>
+                      <SystemBadge sistema={tbSistema} />
+                    </div>
+
+                    <div className="absolute bottom-2.5 left-3 right-3">
+                      <h4 className="text-base font-black text-white truncate drop-shadow">{tb.title}</h4>
+                      <p className="text-[11px] text-slate-300 flex items-center gap-1">
+                        <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                        <span className="truncate">Mestre: {tb.gmName || tb.authorName || 'Equipe'}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Corpo do card */}
+                  <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                    <div className="space-y-2.5">
+                      {tb.description && (
+                        <p className="text-xs text-slate-300 leading-relaxed line-clamp-3">{tb.description}</p>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-1.5 text-xs">
+                        {tb.schedule && (
+                          <div className="flex items-center gap-1.5 text-cyan-200 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                            <span className="truncate font-semibold">{tb.schedule}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                          <span className="text-slate-300 flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                            <span>{tb.duration || '5 a 7 sessões'}</span>
+                          </span>
+                          <span className={`font-black ${openSlots > 0 ? 'text-emerald-300' : 'text-amber-300'}`}>
+                            {slotsUsed}/{slotsTotal} vagas {openSlots > 0 ? `(${openSlots} livre${openSlots > 1 ? 's' : ''})` : '(Lotada)'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Ações do card */}
+                    <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {tb.formUrl && (
+                          <a
+                            href={tb.formUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" /> Inscrever-se
+                          </a>
+                        )}
+                        {tb.inviteCode && (
+                          <button
+                            type="button"
+                            onClick={() => onJoinGuildCampaign?.(tb.inviteCode)}
+                            className="flex-1 min-w-[120px] py-2 px-3 rounded-xl bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/50 text-purple-100 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                            title={`Entrar na mesa com o código ${tb.inviteCode}`}
+                          >
+                            <Users className="w-3.5 h-3.5" /> Mesa ({tb.inviteCode})
+                          </button>
+                        )}
+                        {tb.inviteCode && (
+                          <button
+                            type="button"
+                            onClick={() => copyWithFeedback(tb.inviteCode, `tb-${tb.id}`, `Código ${tb.inviteCode} copiado!`)}
+                            className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300"
+                            title="Copiar código da mesa"
+                          >
+                            {copiedId === `tb-${tb.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                      </div>
+
+                      {isOwner && (
+                        <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-800/60">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => onQuickToggleStatus?.(tb, tb.status === 'live' ? 'ongoing' : 'live')}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-black border transition ${
+                                tb.status === 'live'
+                                  ? 'bg-rose-600 border-rose-400 text-white'
+                                  : 'bg-slate-900 hover:bg-rose-950/60 border-slate-700 text-rose-300'
+                              }`}
+                            >
+                              {tb.status === 'live' ? '● Ao Vivo (Desligar)' : '● Ligar Ao Vivo'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onQuickToggleStatus?.(tb, tb.status === 'recruiting' ? 'ongoing' : 'recruiting')}
+                              className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-900 hover:bg-emerald-950/60 border border-slate-700 text-emerald-300"
+                            >
+                              {tb.status === 'recruiting' ? 'Fechar Vagas' : 'Abrir Vagas'}
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditTableModal(tb)}
+                              className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300"
+                              title="Editar card da mesa"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteOnlineTable?.(tb)}
+                              className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-rose-400"
+                              title="Remover mesa do mural"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================== */}
+      {/* 3. ARTIGO / GUIA: SISTEMA DE GUILDA — DIGIMON RPG S                */}
+      {/* ================================================================== */}
+      <section className="rounded-3xl border border-orange-500/30 bg-gradient-to-br from-slate-900/90 via-[#0a1020] to-slate-900/90 p-5 sm:p-7 space-y-6 shadow-xl">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-5">
+          <div className="space-y-2 max-w-3xl">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-500/20 border border-orange-400/50 text-orange-200 text-[10px] font-black uppercase tracking-widest">
+              <Shield className="w-3 h-3" /> Guia Oficial do Servidor
+            </span>
+            <h3 className="text-2xl sm:text-3xl font-black text-white">
+              SISTEMA DE GUILDA — DIGIMON RPG S
+            </h3>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Fala, Digiescolhidos! A partir de agora, nossas mesas funcionarão no <strong>Formato Guilda</strong>: um modelo pensado para manter o servidor ativo, dar oportunidade para todo mundo jogar e permitir que vocês vivam várias histórias no Digimundo com personagens diferentes. Confira abaixo como tudo vai funcionar:
+            </p>
+          </div>
+
+          {/* Card Código da Guilda + Discord */}
+          <div className="w-full sm:w-auto sm:min-w-[270px] rounded-2xl bg-slate-950/90 border border-cyan-500/35 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] uppercase font-bold text-slate-400">Mesa Oficial da Guilda</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/35">Ativa</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
+              <span className="font-mono text-base font-black tracking-wider text-cyan-300">{OFFICIAL_GUILD_CODE}</span>
+              <button
+                type="button"
+                onClick={() => copyWithFeedback(OFFICIAL_GUILD_CODE, 'guild-code', `Código ${OFFICIAL_GUILD_CODE} copiado!`)}
+                className="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-200 text-xs font-bold flex items-center gap-1"
+              >
+                {copiedId === 'guild-code' ? <><Check className="w-3.5 h-3.5 text-emerald-400" /> Copiado</> : <><Copy className="w-3.5 h-3.5" /> Copiar</>}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onJoinGuildCampaign?.(OFFICIAL_GUILD_CODE)}
+                className="py-2 px-3 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1 transition"
+              >
+                <UserPlus className="w-3.5 h-3.5" /> Entrar Agora
+              </button>
+              <a
+                href={OFFICIAL_DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2 px-3 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs font-extrabold flex items-center justify-center gap-1 transition"
+              >
+                <MessageSquare className="w-3.5 h-3.5" /> Discord
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {/* 4 Blocos das Regras da Guilda */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Bloco 1 */}
+          <div className="rounded-2xl bg-slate-950/75 border border-cyan-500/25 p-5 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 font-black flex items-center justify-center text-sm shrink-0">1</span>
+              <h4 className="text-base font-black text-white">Criação de Personagens</h4>
+            </div>
+            <ul className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed list-disc pl-5">
+              <li>Cada jogador poderá criar até <strong>2 personagens</strong> no sistema, obrigatoriamente com <strong>linhas evolutivas diferentes</strong>.</li>
+              <li>
+                As fichas devem ser criadas diretamente no nosso site, dentro da mesa oficial da Guilda:
+                <div className="mt-2 rounded-xl bg-slate-900 border border-slate-800 p-2.5 space-y-1 text-xs">
+                  <p><strong className="text-cyan-300">Site:</strong> <a href={OFFICIAL_SITE_URL} className="text-sky-300 hover:underline">{OFFICIAL_SITE_URL}</a></p>
+                  <p><strong className="text-orange-300">Código de Convite:</strong> <span className="font-mono font-bold text-white">{OFFICIAL_GUILD_CODE}</span></p>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          {/* Bloco 2 */}
+          <div className="rounded-2xl bg-slate-950/75 border border-amber-500/25 p-5 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 font-black flex items-center justify-center text-sm shrink-0">2</span>
+              <h4 className="text-base font-black text-white">Regras da Guilda</h4>
+            </div>
+            <p className="text-xs text-slate-400">Para manter o jogo justo, criativo e divertido, temos duas regras principais por enquanto:</p>
+            <ul className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed list-disc pl-5">
+              <li>
+                <strong className="text-amber-200">Sem Linhas Evolutivas Repetidas:</strong> Nenhum jogador pode ter a linha evolutiva completa (Rookie, Champion, Ultimate, Mega, etc.) exatamente igual à de outro. Compartilhar alguns estágios ou ramificações está liberado, desde que a linha completa não seja idêntica.
+              </li>
+              <li>
+                <strong className="text-emerald-200">Boa Convivência:</strong> Respeito acima de tudo. Bom senso, educação no servidor e espírito de equipe dentro e fora das mesas são indispensáveis.
+              </li>
+            </ul>
+          </div>
+
+          {/* Bloco 3 */}
+          <div className="rounded-2xl bg-slate-950/75 border border-purple-500/25 p-5 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-400/40 text-purple-300 font-black flex items-center justify-center text-sm shrink-0">3</span>
+              <h4 className="text-base font-black text-white">Como Funcionam as Missões (Mesas)</h4>
+            </div>
+            <ul className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed list-disc pl-5">
+              <li><strong className="text-purple-200">Formato Mini-Campanha:</strong> Cada mesa será uma mini-aventura fechada com duração de <strong>5 a 7 sessões</strong> (aproximadamente 2 meses).</li>
+              <li><strong className="text-cyan-200">Vagas:</strong> Toda missão abrirá com <strong>4 vagas</strong>.</li>
+              <li><strong className="text-orange-200">Escolha Livre:</strong> Ao entrar em uma missão, você escolhe qual dos seus 2 personagens faz mais sentido levar para aquela aventura.</li>
+            </ul>
+          </div>
+
+          {/* Bloco 4 */}
+          <div className="rounded-2xl bg-slate-950/75 border border-emerald-500/25 p-5 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-black flex items-center justify-center text-sm shrink-0">4</span>
+              <h4 className="text-base font-black text-white">Inscrições e Seleção de Vagas</h4>
+            </div>
+            <p className="text-xs text-slate-400">Sempre que uma nova missão surgir, ela será postada no Discord e no mural acima acompanhada de um formulário de inscrição.</p>
+            <ul className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed list-disc pl-5">
+              <li><strong className="text-emerald-200">Prioridade para quem não jogou:</strong> Jogadores que ainda não participaram de nenhuma mesa terão preferência, garantindo que todos tenham espaço para jogar.</li>
+              <li><strong className="text-cyan-200">Veteranos continuam no páreo:</strong> Já jogou a missão anterior? Inscreva-se normalmente! Quem já participou continua com ótimas chances nas próximas aventuras.</li>
+              <li><strong className="text-orange-200">O que realmente pesa:</strong> Acima de tudo, avaliamos a convivência dentro do grupo, o envolvimento no roleplay, o estilo de jogo e a sinergia com a proposta da missão.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================== */}
+      {/* 4. LIVROS, CATÁLOGOS OFICIAIS & DESTAQUES DO DIGI-BLOG             */}
+      {/* ================================================================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Materiais Oficiais */}
+        <section className="lg:col-span-7 rounded-3xl border border-cyan-500/25 bg-slate-900/75 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-black text-white flex items-center gap-2">
+                <BookMarked className="w-5 h-5 text-orange-400" />
+                Livros & Materiais Oficiais
+              </h3>
+              <p className="text-xs text-slate-400">Links diretos do sistema para montar sua ficha e consultar regras.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onGoToTab?.('system')}
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-cyan-300 flex items-center gap-1"
+            >
+              Ver Página Completa <ExternalLink className="w-3 h-3" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {SYSTEM_OFFICIAL_BOOKS.map((book) => {
+              const isBlue = book.accent === 'blue';
+              return (
+                <a
+                  key={book.id}
+                  href={book.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`rounded-2xl border p-3.5 transition flex flex-col justify-between gap-2 ${
+                    isBlue
+                      ? 'bg-sky-950/50 hover:bg-sky-950/80 border-sky-400/40'
+                      : 'bg-rose-950/50 hover:bg-rose-950/80 border-rose-400/40'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${isBlue ? 'bg-sky-500/20 border-sky-400/40 text-sky-200' : 'bg-rose-500/20 border-rose-400/40 text-rose-200'}`}>
+                      {book.badge}
+                    </span>
+                    <h4 className="text-sm font-black text-white">{book.title}</h4>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">{book.subtitle}</p>
+                  </div>
+                  <span className="text-[11px] font-extrabold text-cyan-300 flex items-center gap-1">
+                    Abrir Documento <ExternalLink className="w-3 h-3" />
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {SYSTEM_OFFICIAL_CATALOGS.map((cat) => (
+              <a
+                key={cat.id}
+                href={cat.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-xl bg-slate-950/80 hover:bg-slate-950 border border-slate-800 hover:border-cyan-500/40 p-3 space-y-1 transition"
+              >
+                <div className="text-xs font-extrabold text-white flex items-center justify-between gap-1">
+                  <span className="truncate">{cat.title}</span>
+                  <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
+                </div>
+                <p className="text-[11px] text-slate-400 line-clamp-2">{cat.subtitle}</p>
+              </a>
+            ))}
+          </div>
+        </section>
+
+        {/* Últimas Publicações do Digi-Blog */}
+        <section className="lg:col-span-5 rounded-3xl border border-fuchsia-500/25 bg-slate-900/75 p-5 space-y-4 flex flex-col justify-between">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-black text-white flex items-center gap-2">
+                  <Dna className="w-5 h-5 text-fuchsia-400" />
+                  Novidades do Digi-Blog
+                </h3>
+                <p className="text-xs text-slate-400">Criações recentes e linhas evolutivas da comunidade.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onGoToTab?.('community')}
+                className="px-3 py-1.5 rounded-xl bg-fuchsia-950/60 hover:bg-fuchsia-900/60 border border-fuchsia-500/40 text-xs font-bold text-fuchsia-200"
+              >
+                Ver Todos ({communityPosts.length})
+              </button>
+            </div>
+
+            {recentPosts.length === 0 ? (
+              <div className="rounded-2xl bg-slate-950/60 border border-slate-800 p-5 text-center space-y-2">
+                <p className="text-xs text-slate-400">Nenhuma criação publicada ainda no Digi-Blog.</p>
+                <button
+                  type="button"
+                  onClick={() => onGoToTab?.('community')}
+                  className="px-3 py-1.5 rounded-xl bg-fuchsia-600/30 hover:bg-fuchsia-600/50 border border-fuchsia-400/50 text-fuchsia-100 text-xs font-bold"
+                >
+                  Explorar ou Publicar no Digi-Blog
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {recentPosts.map((post) => (
+                  <button
+                    key={post.id}
+                    type="button"
+                    onClick={() => onGoToTab?.('community')}
+                    className="w-full text-left rounded-2xl bg-slate-950/80 hover:bg-slate-950 border border-slate-800 hover:border-fuchsia-500/40 p-3 flex items-center gap-3 transition"
+                  >
+                    <div className="w-12 h-12 rounded-xl bg-slate-900 border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center">
+                      {isValidImageUrl(post.coverPhoto) ? (
+                        <img src={normalizeImageUrl(post.coverPhoto)} alt={post.title} referrerPolicy="no-referrer" className="w-full h-full object-contain p-0.5" />
+                      ) : (
+                        <Dna className="w-5 h-5 text-fuchsia-400" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-white truncate">{post.title}</p>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        por {post.authorName || 'Domador'} • {post.category || 'Linha Completa'}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-bold text-fuchsia-300 shrink-0">Abrir →</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Banner Discord Rodapé */}
+          <a
+            href={OFFICIAL_DISCORD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-2xl bg-gradient-to-r from-[#5865F2]/30 via-indigo-950/70 to-cyan-950/50 hover:from-[#5865F2]/45 border border-[#5865F2]/50 p-3.5 flex items-center justify-between gap-3 transition"
+          >
+            <div className="space-y-0.5">
+              <p className="text-xs font-black text-white">Servidor Oficial no Discord</p>
+              <p className="text-[11px] text-indigo-200/85">Inscrições das missões, tira-dúvidas e comunidade ativa!</p>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-[#5865F2] text-white text-xs font-extrabold shrink-0">
+              Entrar
+            </span>
+          </a>
+        </section>
+      </div>
+
+      {/* ================================================================== */}
+      {/* MODAL: ANUNCIAR / EDITAR MESA ONLINE 24H                           */}
+      {/* ================================================================== */}
+      {editorOpen && (
+        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#0a101f] border border-cyan-500/40 p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                  <Radio className="w-5 h-5 text-cyan-400" />
+                  {editingTable ? 'Editar Mesa no Mural 24h' : 'Anunciar Nova Mesa Online 24h'}
+                </h3>
+                <p className="text-xs text-slate-400">Fica visível na página inicial para todos os jogadores 24 horas por dia.</p>
+              </div>
+              <button type="button" onClick={() => setEditorOpen(false)} className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {campaigns.length > 0 && !editingTable && (
+              <div className="rounded-xl bg-purple-950/35 border border-purple-500/35 p-3 space-y-1.5">
+                <label className="text-[11px] font-bold uppercase text-purple-200 block">
+                  Preencher rápido a partir de uma das suas Mesas já criadas (opcional)
+                </label>
+                <select
+                  defaultValue=""
+                  onChange={(e) => { if (e.target.value) handleImportFromMyCampaign(e.target.value); }}
+                  className="w-full bg-slate-950 border border-purple-500/40 rounded-lg px-3 py-2 text-xs text-white outline-none"
+                >
+                  <option value="">-- Selecione uma mesa sua para importar dados --</option>
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name} ({c.inviteCode})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitTable} className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Nome da Mesa / Missão *</label>
+                  <input
+                    type="text"
+                    required
+                    value={draft.title}
+                    onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                    placeholder="Ex.: A Trilha dos Espíritos Indomáveis"
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Mestre</label>
+                  <input
+                    type="text"
+                    value={draft.gmName}
+                    onChange={(e) => setDraft({ ...draft, gmName: e.target.value })}
+                    placeholder="Ex.: Mestre Solkão"
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Sistema / Livro</label>
+                  <select
+                    value={draft.sistema}
+                    onChange={(e) => setDraft({ ...draft, sistema: e.target.value })}
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-cyan-200 outline-none"
+                  >
+                    <option value={SISTEMA_LIVRO1}>Livro 1 — Base (Domador & Digimon)</option>
+                    <option value={SISTEMA_FRONTIER}>Livro 2 — Expansão Frontier</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Status Atual</label>
+                  <select
+                    value={draft.status}
+                    onChange={(e) => setDraft({ ...draft, status: e.target.value })}
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  >
+                    {ONLINE_TABLE_STATUSES.map((st) => (
+                      <option key={st.id} value={st.id}>{st.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Dia e Horário</label>
+                  <input
+                    type="text"
+                    value={draft.schedule}
+                    onChange={(e) => setDraft({ ...draft, schedule: e.target.value })}
+                    placeholder="Ex.: Quintas (quinzenal) • 20h30 BRT"
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Duração Estimada</label>
+                  <input
+                    type="text"
+                    value={draft.duration}
+                    onChange={(e) => setDraft({ ...draft, duration: e.target.value })}
+                    placeholder="Ex.: 5 a 7 sessões"
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] uppercase font-bold text-slate-400">Vagas Ocupadas</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={draft.slotsUsed}
+                      onChange={(e) => setDraft({ ...draft, slotsUsed: Math.max(0, Number(e.target.value) || 0) })}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] uppercase font-bold text-slate-400">Total de Vagas</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={draft.slotsTotal}
+                      onChange={(e) => setDraft({ ...draft, slotsTotal: Math.max(1, Number(e.target.value) || 4) })}
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Código da Mesa (Opcional)</label>
+                  <input
+                    type="text"
+                    value={draft.inviteCode}
+                    onChange={(e) => setDraft({ ...draft, inviteCode: e.target.value.toUpperCase() })}
+                    placeholder="Ex.: DIGI-5DECT5"
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono text-cyan-300 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Link do Formulário de Inscrição (Opcional)</label>
+                  <input
+                    type="url"
+                    value={draft.formUrl}
+                    onChange={(e) => setDraft({ ...draft, formUrl: e.target.value })}
+                    placeholder="https://forms.gle/..."
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Banner / Capa da Mesa (URL ou Upload)</label>
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      type="url"
+                      value={draft.bannerImage.startsWith('data:') ? '' : draft.bannerImage}
+                      onChange={(e) => setDraft({ ...draft, bannerImage: e.target.value })}
+                      placeholder={draft.bannerImage.startsWith('data:') ? 'Imagem enviada por upload ✓' : 'Cole um link de imagem (opcional)...'}
+                      className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => bannerFileRef.current?.click()}
+                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-cyan-300 flex items-center gap-1 shrink-0"
+                    >
+                      <Camera className="w-3.5 h-3.5" /> Enviar Imagem
+                    </button>
+                    <input
+                      ref={bannerFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          const dataUrl = await compressBannerImageFile(f);
+                          setDraft((prev) => ({ ...prev, bannerImage: dataUrl }));
+                          showToast?.('Banner carregado!', 'success');
+                        } catch {
+                          showToast?.('Erro ao ler a imagem.', 'error');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] uppercase font-bold text-slate-400">Resumo / Sinopse da Missão</label>
+                  <textarea
+                    rows={3}
+                    value={draft.description}
+                    onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                    placeholder="Conte brevemente a proposta da mini-campanha, nível inicial e clima da mesa..."
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTable}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-orange-500 hover:from-cyan-500 hover:to-orange-400 disabled:opacity-50 text-white text-xs font-extrabold shadow"
+                >
+                  {savingTable ? 'Publicando...' : (editingTable ? 'Salvar Alterações' : 'Publicar no Mural 24h')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
