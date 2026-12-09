@@ -1612,7 +1612,76 @@ const DAMAGE_ADV_OPTIONS = [
   { mod: -2, label: 'Desvantagem Dupla', short: '-2 dados', desc: 'Desvantagem no Tipo E no Elemento', tone: 'rose' }
 ];
 
-const calculateAdvantage = (atkType, atkElem, defType, defElem, defElem2 = '') => {
+const ANTICORPO_X_COMPATIBLE_STAGES = ['novato', 'campeao', 'perfeito', 'mega'];
+const ANTICORPO_X_ATTR_OPTIONS = [
+  { key: 'forca', label: 'FOR', full: 'Força' },
+  { key: 'espirito', label: 'ESP', full: 'Espírito' },
+  { key: 'agilidade', label: 'AGI', full: 'Agilidade' },
+  { key: 'resistencia', label: 'RES', full: 'Resistência' }
+];
+const ANTICORPO_X_IMMUNITIES = ['Atordoado', 'Congelado / Paralisado'];
+const YGGDRASIL_RETALIATION_TABLE = [
+  {
+    cost: 1,
+    name: 'Rejeição do Mundo',
+    effect: 'Perigo Ambiental instantâneo sob o Digimon X, forçando Teste de Resistência imediato.'
+  },
+  {
+    cost: 3,
+    name: 'Esquadrão de Expurgo',
+    effect: 'Caçadores do sistema (ex: DexDoruGreymon) teleportam para o grid focando exclusivamente o portador do Anticorpo X.'
+  },
+  {
+    cost: 5,
+    name: 'Decreto Real',
+    effect: 'Um Cavaleiro Real (Royal Knight) desce no mapa. O combate tradicional acaba e inicia-se um Desafio de Habilidade de Fuga Extrema.'
+  }
+];
+
+const getStageAnticorpoX = (d, stageId = null, sistema = SISTEMA_LIVRO1, modeOverride = null) => {
+  const empty = { ativo: false, atributo_bonus: 'forca', foto_url: '', token_url: '' };
+  if (sistema === SISTEMA_FRONTIER) return empty;
+  const mode = modeOverride || d?.mode || 'normal';
+  if (mode !== 'normal') return empty;
+  const st = stageId || d?.stage || 'novato';
+  if (!ANTICORPO_X_COMPATIBLE_STAGES.includes(st)) return empty;
+  const raw = d?.anticorpoX?.[st];
+  if (!raw || !raw.ativo) return empty;
+  const validAttr = ['forca', 'espirito', 'agilidade', 'resistencia'].includes(raw.atributo_bonus)
+    ? raw.atributo_bonus
+    : 'forca';
+  return {
+    ativo: true,
+    atributo_bonus: validAttr,
+    foto_url: raw.foto_url || '',
+    token_url: raw.token_url || ''
+  };
+};
+
+const getStageEvolutionCost = (d, stageId, sistema = SISTEMA_LIVRO1) => {
+  const st = NORMAL_STAGES.find((x) => x.id === stageId);
+  if (!st) return 0;
+  const xState = getStageAnticorpoX(d, stageId, sistema, 'normal');
+  return st.cost > 0 ? st.cost + (xState.ativo ? 2 : 0) : 0;
+};
+
+const getAttackEffectivePvin = (atk, isAnticorpoX = false) => {
+  const base = Number(atk?.pvin) || 0;
+  return base > 0 ? base + (isAnticorpoX ? 2 : 0) : 0;
+};
+
+const getAttackXDiceBonus = (atk, isAnticorpoX = false) => {
+  const base = Number(atk?.pvin) || 0;
+  return isAnticorpoX && base > 0 ? 2 : 0;
+};
+
+const isConditionBlockedByAnticorpoX = (condName, isAnticorpoX = false) => {
+  if (!isAnticorpoX) return false;
+  const norm = normalizeText(condName);
+  return norm.includes('ATORDOADO') || norm.includes('PARALISADO') || norm.includes('CONGELADO');
+};
+
+const calculateAdvantage = (atkType, atkElem, defType, defElem, defElem2 = '', ignoreElemPenalty = false) => {
   let typeMod = 0;
   if (atkType && defType && atkType !== 'Livre' && defType !== 'Livre') {
     if (
@@ -1637,6 +1706,7 @@ const calculateAdvantage = (atkType, atkElem, defType, defElem, defElem2 = '') =
       else if (chart.weak.includes(defEl)) elemMod -= 1;
     });
     elemMod = Math.max(-1, Math.min(1, elemMod));
+    if (ignoreElemPenalty && elemMod < 0) elemMod = 0;
   }
   const total = Math.max(-2, Math.min(2, typeMod + elemMod));
   return { typeMod, elemMod, total };
@@ -1817,11 +1887,21 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
       agilidade: baseAgi + mod,
       resistencia: baseRes + mod
     };
+    // REGRA CRÍTICA: PV Máximo NÃO multiplica o +3 de Resistência do Anticorpo X!
     hpMax = stage === 'bebe2' ? hpBebe2 : (hpRookie + stageObj.hpBonus);
     speed = stageObj.speed;
   }
 
-  const def = 10 + eff.agilidade;
+  const xState = getStageAnticorpoX(d, stage, SISTEMA_LIVRO1, mode);
+  if (xState.ativo) {
+    eff = { ...eff, [xState.atributo_bonus]: (Number(eff[xState.atributo_bonus]) || 0) + 3 };
+    if (isValidImageUrl(xState.foto_url)) {
+      activeForm = { ...activeForm, photo: normalizeImageUrl(xState.foto_url) };
+    }
+  }
+
+  const hasCarapaca = (d.passives || []).some((p) => normalizeText(p.name).includes('CARAPACA DE DADOS'));
+  const def = 10 + (hasCarapaca ? eff.resistencia : eff.agilidade);
   const cd = 8 + eff.espirito + prof;
 
   return {
@@ -1833,6 +1913,9 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     cd,
     speed,
     activeForm,
+    isAnticorpoX: xState.ativo,
+    anticorpoX: xState,
+    xImmunities: xState.ativo ? ANTICORPO_X_IMMUNITIES : [],
     atkBonus: eff.forca + prof,
     agiBonus: eff.agilidade + prof,
     skillBonus: eff.espirito + prof,
@@ -2291,10 +2374,16 @@ const getDigimonFormBySlot = (d, slotKey) => {
   return d.forms?.[slotKey] || null;
 };
 
-// Retorna o token personalizado da evolução específica (com retrocompatibilidade para d.tokenPhoto no Novato)
+// Retorna o token personalizado da evolução específica (prioriza Token-X se a fase estiver em Anticorpo X)
 const getDigimonEvolutionToken = (d, slotKey = null, sistema = SISTEMA_LIVRO1) => {
   if (!d) return '';
   const key = slotKey || getActiveDigimonTokenSlot(d, sistema);
+  if (sistema !== SISTEMA_FRONTIER && ANTICORPO_X_COMPATIBLE_STAGES.includes(key)) {
+    const xState = getStageAnticorpoX(d, key, SISTEMA_LIVRO1, 'normal');
+    if (xState.ativo && isValidImageUrl(xState.token_url)) {
+      return normalizeImageUrl(xState.token_url);
+    }
+  }
   const bySlot = d.evolutionTokens?.[key];
   if (isValidImageUrl(bySlot)) return normalizeImageUrl(bySlot);
   if ((key === 'novato' || key === 'h_spirit') && isValidImageUrl(d.tokenPhoto)) return normalizeImageUrl(d.tokenPhoto);
@@ -2573,12 +2662,15 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const activeSlot = getActiveDigimonTokenSlot(d, SISTEMA_LIVRO1);
   const evoToken = getDigimonEvolutionToken(d, activeSlot, SISTEMA_LIVRO1);
   const hasCustomDigiToken = isValidImageUrl(evoToken);
+  const baseName = dc.activeForm.name || 'Digimon';
+  const displayName = dc.isAnticorpoX && !/\bX\b/i.test(baseName) ? `${baseName} (X)` : baseName;
   return {
     sistema: SISTEMA_LIVRO1,
     isFrontier: false,
     isDigimon: true,
-    formKey: activeSlot,
-    name: dc.activeForm.name || 'Digimon',
+    isAnticorpoX: Boolean(dc.isAnticorpoX),
+    formKey: dc.isAnticorpoX ? `${activeSlot}_x` : activeSlot,
+    name: displayName,
     photo: hasCustomDigiToken ? evoToken : normalizeImageUrl(dc.activeForm.photo || ''),
     isPixelToken: hasCustomDigiToken ? (d.tokenPixelated !== false) : false,
     hp: Number(d.hpCurrent ?? dc.hpMax),
@@ -2588,7 +2680,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
     pvinMax: 0,
     showPvin: false,
     conditions: mergeUniqueConditions(d.conditions),
-    color: '#fb923c'
+    color: dc.isAnticorpoX ? '#c026d3' : '#fb923c'
   };
 };
 
@@ -3201,6 +3293,8 @@ export default function App() {
   const [boardScenes, setBoardScenes] = useState(() => [createDefaultScene()]);
   const [activeSceneId, setActiveSceneId] = useState(DEFAULT_SCENE_ID);
   const [playersCanMove, setPlayersCanMove] = useState(true);
+  const [threatX, setThreatX] = useState(0);
+  const [allySheetsBlockedByRules, setAllySheetsBlockedByRules] = useState(false);
   const [boardTokens, setBoardTokens] = useState([]);
   const [boardInitiatives, setBoardInitiatives] = useState({});
   const [boardSheetDrawerOpen, setBoardSheetDrawerOpen] = useState(false);
@@ -3745,41 +3839,66 @@ export default function App() {
       setBoardScenes([createDefaultScene()]);
       setActiveSceneId(DEFAULT_SCENE_ID);
       setPlayersCanMove(true);
+      setThreatX(0);
+      setAllySheetsBlockedByRules(false);
       setBoardTokens([]);
       setBoardInitiatives({});
       return;
     }
 
-    // Mestre lê todas as fichas da mesa; Jogador lê apenas as próprias (Opção B)
+    // Mestre e membros da mesa leem todas as fichas (quando playersCanViewAllies estiver ativo);
+    // se a regra do Firestore ainda restringir leitura de aliados, faz fallback automático para as próprias fichas sem quebrar nada.
     const sheetsCol = collection(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'sheets');
-    const sheetsQuery = isGM ? sheetsCol : query(sheetsCol, where('ownerId', '==', user.uid));
+    const allowAllyView = isGM || activeCampaign.playersCanViewAllies !== false;
+    const primaryQuery = allowAllyView ? sheetsCol : query(sheetsCol, where('ownerId', '==', user.uid));
+    let unsubFallbackSheets = null;
+    setAllySheetsBlockedByRules(false);
 
-    const unsubSheets = onSnapshot(
-      sheetsQuery,
-      (snapshot) => {
-        const list = [];
-        snapshot.forEach((d) => list.push({ ...d.data(), id: d.id }));
-        list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-        setCampaignSheets((prev) => {
-          const prevById = new Map(prev.map((s) => [s.id, s]));
-          return list.map((remote) => {
-            const localTs = lastLocalSaveAtRef.current[remote.id] || 0;
-            const localVer = prevById.get(remote.id);
-            if (localVer && localTs > (remote.updatedAt || 0)) {
-              return localVer;
-            }
-            return remote;
-          });
+    const handleSheetsSnapshot = (snapshot) => {
+      const list = [];
+      snapshot.forEach((d) => list.push({ ...d.data(), id: d.id }));
+      list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      setCampaignSheets((prev) => {
+        const prevById = new Map(prev.map((s) => [s.id, s]));
+        return list.map((remote) => {
+          const localTs = lastLocalSaveAtRef.current[remote.id] || 0;
+          const localVer = prevById.get(remote.id);
+          if (localVer && localTs > (remote.updatedAt || 0)) {
+            return localVer;
+          }
+          return remote;
         });
-        setActiveCampaignSheetId((prev) => (prev && list.some((s) => s.id === prev) ? prev : null));
-      },
+      });
+      setActiveCampaignSheetId((prev) => (prev && list.some((s) => s.id === prev) ? prev : null));
+    };
+
+    const unsubPrimarySheets = onSnapshot(
+      primaryQuery,
+      handleSheetsSnapshot,
       (err) => {
+        if (err?.code === 'permission-denied' && !isGM && allowAllyView) {
+          console.warn('Firestore restringiu leitura de fichas dos aliados; ativando fallback para fichas próprias.');
+          setAllySheetsBlockedByRules(true);
+          unsubFallbackSheets = onSnapshot(
+            query(sheetsCol, where('ownerId', '==', user.uid)),
+            handleSheetsSnapshot,
+            (fbErr) => {
+              console.error('Erro no fallback das fichas da mesa:', fbErr);
+              showToast('Atualize as Regras do Firestore no Firebase para liberar as Mesas.', 'error');
+            }
+          );
+          return;
+        }
         console.error('Erro ao carregar fichas da mesa:', err);
         if (err?.code === 'permission-denied') {
           showToast('Atualize as Regras do Firestore no Firebase para liberar as Mesas.', 'error');
         }
       }
     );
+    const unsubSheets = () => {
+      unsubPrimarySheets();
+      if (unsubFallbackSheets) unsubFallbackSheets();
+    };
 
     rollsInitializedRef.current = false;
     latestVttStateDocIdRef.current = null;
@@ -3953,6 +4072,7 @@ export default function App() {
         setBoardScenes(assembledScenes);
         setActiveSceneId(targetActiveSceneId);
         setPlayersCanMove(latestVttState?.playersCanMove !== undefined ? Boolean(latestVttState.playersCanMove) : true);
+        setThreatX(Math.max(0, Number(latestVttState?.threatX) || 0));
         setBoardTokens(activeTokens);
         setBoardInitiatives(assembledInitiatives);
 
@@ -4018,10 +4138,11 @@ export default function App() {
   );
 
   // Nome do remetente no feed/chat da mesa (Domador da mesa ou Mestre)
-  const playerCampaignSheet = useMemo(
-    () => (!isGM ? (activeCampaignSheet || campaignSheets[0] || null) : null),
-    [isGM, activeCampaignSheet, campaignSheets]
-  );
+  const playerCampaignSheet = useMemo(() => {
+    if (isGM) return null;
+    if (activeCampaignSheet && activeCampaignSheet.ownerId === user?.uid) return activeCampaignSheet;
+    return campaignSheets.find((s) => s.ownerId === user?.uid) || activeCampaignSheet || campaignSheets[0] || null;
+  }, [isGM, activeCampaignSheet, campaignSheets, user]);
 
   const isSpeakingAsGM = Boolean(isGM && (!isViewingCampaignSheet || isReadOnly));
 
@@ -4360,7 +4481,7 @@ export default function App() {
 
   const updateSheet = useCallback((updater) => {
     if (isReadOnly) {
-      showToast('Modo Visualização do Mestre: apenas o dono pode editar esta ficha.', 'info');
+      showToast('Modo Somente Leitura: apenas o dono pode editar esta ficha.', 'info');
       return;
     }
 
@@ -4473,6 +4594,32 @@ export default function App() {
       return false;
     }
   }, [user, showToast]);
+
+  const handleTogglePlayersViewAllies = useCallback(async (campaignId, nextAllow) => {
+    if (!user || !db || !campaignId) return false;
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (!camp || camp.gmId !== user.uid) {
+      showToast('Apenas o Mestre pode alterar esta permissão.', 'error');
+      return false;
+    }
+    try {
+      await updateDoc(doc(db, 'artifacts', appId, 'campaigns', campaignId), {
+        playersCanViewAllies: Boolean(nextAllow),
+        updatedAt: Date.now()
+      });
+      showToast(
+        nextAllow
+          ? 'Jogadores agora podem visualizar as fichas dos aliados (somente leitura)!'
+          : 'Visibilidade das fichas dos aliados desativada (apenas o Mestre e o dono veem).',
+        'success'
+      );
+      return true;
+    } catch (err) {
+      console.error('Erro ao alterar visibilidade de fichas dos aliados:', err);
+      showToast('Não foi possível atualizar a permissão da mesa.', 'error');
+      return false;
+    }
+  }, [user, campaigns, showToast]);
 
   const handleUpdateCampaignBanner = useCallback(async (campaignId, bannerImage = '') => {
     if (!user || !db || !campaignId) return false;
@@ -4646,8 +4793,8 @@ export default function App() {
   );
 
   const boardConfig = useMemo(
-    () => ({ ...activeScene, playersCanMove }),
-    [activeScene, playersCanMove]
+    () => ({ ...activeScene, playersCanMove, threatX }),
+    [activeScene, playersCanMove, threatX]
   );
 
   const activeSceneTokens = useMemo(
@@ -4655,14 +4802,16 @@ export default function App() {
     [boardTokens, activeScene.id]
   );
 
-  const writeVttState = useCallback(async (nextActiveSceneId, nextPlayersCanMove) => {
+  const writeVttState = useCallback(async (nextActiveSceneId, nextPlayersCanMove, nextThreatX = undefined) => {
     if (!activeCampaign || !user || !db || !isGM) return false;
     const now = Date.now();
     const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const prevDocId = latestVttStateDocIdRef.current;
     const docId = `__vttst_${now}-${Math.floor(Math.random() * 9999)}`;
+    const resolvedThreatX = nextThreatX !== undefined ? Math.max(0, Number(nextThreatX) || 0) : threatX;
     setActiveSceneId(nextActiveSceneId);
     setPlayersCanMove(Boolean(nextPlayersCanMove));
+    setThreatX(resolvedThreatX);
     try {
       await setDoc(
         doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', docId),
@@ -4670,14 +4819,15 @@ export default function App() {
           id: docId,
           type: 'board_vtt_state',
           title: 'Estado da Mesa',
-          detail: 'Cena ativa / Permissões',
+          detail: 'Cena ativa / Permissões / Ameaça-X',
           time,
           createdAt: now,
           updatedAt: now,
           userId: user.uid,
           actorName: gmLabel,
           activeSceneId: nextActiveSceneId,
-          playersCanMove: Boolean(nextPlayersCanMove)
+          playersCanMove: Boolean(nextPlayersCanMove),
+          threatX: resolvedThreatX
         })
       );
       latestVttStateDocIdRef.current = docId;
@@ -4705,10 +4855,12 @@ export default function App() {
     const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
     const hasPlayersCanMove = Object.prototype.hasOwnProperty.call(patch, 'playersCanMove');
+    const hasThreatX = Object.prototype.hasOwnProperty.call(patch, 'threatX');
     const hasMapChange = Object.prototype.hasOwnProperty.call(patch, 'mapImage');
     const metaPatch = { ...patch };
     delete metaPatch.mapImage;
     delete metaPatch.playersCanMove;
+    delete metaPatch.threatX;
     const hasMetaChange = Object.keys(metaPatch).length > 0;
 
     if (hasMapChange || hasMetaChange) {
@@ -4718,8 +4870,12 @@ export default function App() {
     }
 
     try {
-      if (hasPlayersCanMove) {
-        await writeVttState(activeScene.id, patch.playersCanMove);
+      if (hasPlayersCanMove || hasThreatX) {
+        await writeVttState(
+          activeScene.id,
+          hasPlayersCanMove ? patch.playersCanMove : playersCanMove,
+          hasThreatX ? patch.threatX : threatX
+        );
       }
 
       if (hasMapChange) {
@@ -5125,6 +5281,7 @@ export default function App() {
     const t = targetSheet.tamer || {};
     const dc = computeDigimonCalc(d, t, null, null, sys);
     const atkElem = atk.element || dc.activeForm.element || 'Neutro';
+    const isX = Boolean(dc.isAnticorpoX);
     setDamageRollModal({
       source: 'board_sheet',
       sourceLabel: dc.activeForm.name || 'Digimon',
@@ -5135,6 +5292,9 @@ export default function App() {
       digimonElement: atkElem,
       attrBonus: Number(dc.eff[atk.attr]) || 0,
       ruinBonus: d?.mode === 'burst' && d?.burst?.ruinMode ? 2 : 0,
+      isAnticorpoX: isX,
+      xDiceBonus: getAttackXDiceBonus(atk, isX),
+      effectivePvinCost: getAttackEffectivePvin(atk, isX),
       pvinCurrent: Number(t.pvinCurrent) || 0,
       selectedMod: 0,
       atk
@@ -5259,11 +5419,12 @@ export default function App() {
 
   const handleOpenQuickSheetFromBoard = useCallback(() => {
     if (!activeCampaignSheetId && campaignSheets.length > 0) {
-      setActiveCampaignSheetId(campaignSheets[0].id);
+      const ownFirst = campaignSheets.find((s) => s.ownerId === user?.uid) || campaignSheets[0];
+      setActiveCampaignSheetId(ownFirst.id);
     }
     setActiveTab((cur) => (['tamer', 'digimon', 'inventory', 'lore'].includes(cur) ? cur : 'tamer'));
     setBoardSheetDrawerOpen((prev) => !prev);
-  }, [activeCampaignSheetId, campaignSheets]);
+  }, [activeCampaignSheetId, campaignSheets, user]);
 
   const handleLogout = useCallback(async () => {
     if (!auth) return;
@@ -5680,9 +5841,10 @@ export default function App() {
 
   const handleRollAttackDamage = (atk) => {
     const atkElem = atk.element || digiStats.activeForm.element || 'Neutro';
+    const isX = Boolean(digiStats.isAnticorpoX);
     const hasTargetSet = Boolean(targetType || targetElement || targetElement2);
     const suggested = hasTargetSet
-      ? calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2).total
+      ? calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2, isX).total
       : 0;
     setDamageRollModal({
       source: 'main_sheet',
@@ -5691,6 +5853,9 @@ export default function App() {
       digimonElement: atkElem,
       attrBonus: Number(digiStats.eff[atk.attr]) || 0,
       ruinBonus: digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0,
+      isAnticorpoX: isX,
+      xDiceBonus: getAttackXDiceBonus(atk, isX),
+      effectivePvinCost: getAttackEffectivePvin(atk, isX),
       pvinCurrent: Number(tamer.pvinCurrent) || 0,
       atk,
       selectedMod: Math.max(-2, Math.min(2, suggested))
@@ -5700,7 +5865,11 @@ export default function App() {
   const executeRollAttackDamage = (modalData) => {
     if (!modalData?.atk) return;
     const { atk, selectedMod = 0, source = 'main_sheet' } = modalData;
-    const cost = Number(atk.pvin) || 0;
+    const isX = Boolean(modalData.isAnticorpoX);
+    const xDiceBonus = Number(modalData.xDiceBonus) || 0;
+    const cost = modalData.effectivePvinCost !== undefined
+      ? (Number(modalData.effectivePvinCost) || 0)
+      : (Number(atk.pvin) || 0);
 
     if (source === 'board_sheet') {
       const pool = modalData.isCampaignSheet ? campaignSheets : sheets;
@@ -5747,21 +5916,21 @@ export default function App() {
       return;
     }
 
-    const res = parseAndRollDice(atk.dice, mod + ruinBonus, attrBonus);
+    const res = parseAndRollDice(atk.dice, mod + ruinBonus + xDiceBonus, attrBonus);
 
     if (res.isMinDamage) {
       addLog({
         type: 'damage',
         title: `Dano (Raspão): ${titlePrefix} (${atkElem})`,
         total: res.total,
-        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
+        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
       });
     } else {
       addLog({
         type: 'damage',
         title: `Dano: ${titlePrefix} (${atkElem})`,
         total: res.total,
-        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
         dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: attrBonus, mode: 'damage' }
       });
     }
@@ -5773,7 +5942,8 @@ export default function App() {
   const handleEvolveNormal = (stageId) => {
     const st = NORMAL_STAGES.find((x) => x.id === stageId);
     if (!st) return;
-    const cost = autoEvoCost ? st.cost : 0;
+    const evoCostWithX = getStageEvolutionCost(digimon, stageId, SISTEMA_LIVRO1);
+    const cost = autoEvoCost ? evoCostWithX : 0;
     if (cost > 0 && tamer.pvinCurrent < cost) {
       showToast(`PVin insuficiente! Precisa de ${cost} PVin.`, 'error');
       return;
@@ -5834,7 +6004,7 @@ export default function App() {
   // Liga/desliga evoluções específicas na ficha (oculta na ficha, nos tokens e na Mini Ficha do VTT)
   const handleToggleEvolutionSlot = (slotKey) => {
     if (isReadOnly) {
-      showToast('Modo Visualização do Mestre: apenas o dono pode editar esta ficha.', 'info');
+      showToast('Modo Somente Leitura: apenas o dono pode editar esta ficha.', 'info');
       return;
     }
     if (isFrontier && (slotKey === 'forma_humana' || slotKey === 'h_spirit')) {
@@ -6428,7 +6598,7 @@ export default function App() {
   };
 
   const liveCatalogCount = Object.values(catalogs).filter((c) => c.live).length;
-  const advPreview = calculateAdvantage(digiStats.activeForm.type, digiStats.activeForm.element, targetType, targetElement, targetElement2);
+  const advPreview = calculateAdvantage(digiStats.activeForm.type, digiStats.activeForm.element, targetType, targetElement, targetElement2, Boolean(digiStats.isAnticorpoX));
 
   // ============================================================================
   // TELAS DE CARREGAMENTO E LOGIN INICIAL
@@ -6778,10 +6948,12 @@ export default function App() {
           {activeCampaign && campaignView === 'dashboard' && (
             <CampaignDashboard
               campaign={activeCampaign}
+              currentUserId={user?.uid}
               isGM={isGM}
               campaignSheets={campaignSheets}
               personalSheets={sheets}
               tokenCount={activeSceneTokens.length}
+              allySheetsBlockedByRules={allySheetsBlockedByRules}
               onOpenBoard={() => setCampaignView('board')}
               onCopyCode={handleCopyInviteCode}
               onOpenSheet={(sheet) => {
@@ -6793,6 +6965,7 @@ export default function App() {
               onImportPersonal={(sh) => handleCreateCampaignSheet(sh)}
               onDeleteSheet={handleDeleteCampaignSheet}
               onUpdateBanner={(bannerImg) => handleUpdateCampaignBanner(activeCampaign.id, bannerImg)}
+              onTogglePlayersViewAllies={(nextAllow) => handleTogglePlayersViewAllies(activeCampaign.id, nextAllow)}
               showToast={showToast}
             />
           )}
@@ -7808,28 +7981,149 @@ export default function App() {
                     </div>
                   </div>
                 ) : digimon.mode === 'normal' && (
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {NORMAL_STAGES.filter((st) => isEvolutionEnabled(digimon, st.id, SISTEMA_LIVRO1) || digimon.stage === st.id).map((st) => {
-                      const isCur = digimon.stage === st.id;
-                      const locked = tamer.level < st.reqLevel;
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      {NORMAL_STAGES.filter((st) => isEvolutionEnabled(digimon, st.id, SISTEMA_LIVRO1) || digimon.stage === st.id).map((st) => {
+                        const isCur = digimon.stage === st.id;
+                        const locked = tamer.level < st.reqLevel;
+                        const stX = getStageAnticorpoX(digimon, st.id, SISTEMA_LIVRO1, 'normal');
+                        const effCost = getStageEvolutionCost(digimon, st.id, SISTEMA_LIVRO1);
+                        return (
+                          <button
+                            key={st.id}
+                            onClick={() => handleEvolveNormal(st.id)}
+                            className={`p-2.5 rounded-xl border text-left transition ${
+                              isCur
+                                ? (stX.ativo ? 'bg-fuchsia-500/20 border-fuchsia-400 shadow shadow-fuchsia-500/15' : 'bg-cyan-500/20 border-cyan-400 shadow')
+                                : (stX.ativo ? 'bg-fuchsia-950/25 border-fuchsia-500/40 hover:border-fuchsia-400' : 'bg-slate-950/70 border-slate-800 hover:border-cyan-500/40')
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-bold text-white flex items-center gap-1 truncate">
+                                {st.short}
+                                {stX.ativo && (
+                                  <span className="text-[9px] px-1 rounded bg-fuchsia-600 text-white font-black">X</span>
+                                )}
+                              </span>
+                              {locked && <Lock className="w-3 h-3 text-slate-500 shrink-0" />}
+                            </div>
+                            <div className={`text-[10px] mt-0.5 ${stX.ativo ? 'text-fuchsia-300' : 'text-cyan-400'}`}>
+                              {st.id === 'bebe2' ? 'Atrib -2 • 0 PVin' : `${effCost} PVin • Nv ${st.reqLevel}+`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* ANTICORPO X (EVOLUÇÃO X — EXCLUSIVO LIVRO 1 BASE, POR ESTÁGIO) */}
+                    {ANTICORPO_X_COMPATIBLE_STAGES.includes(digimon.stage) && (() => {
+                      const curStageKey = digimon.stage;
+                      const curStageLabel = NORMAL_STAGES.find((x) => x.id === curStageKey)?.short || curStageKey;
+                      const rawX = digimon.anticorpoX?.[curStageKey] || { ativo: false, atributo_bonus: 'forca', foto_url: '', token_url: '' };
+                      const patchStageX = (patch) => updateSheet((s) => {
+                        const list = [...s.digimons];
+                        const cur = list[activeDigimonIdx];
+                        const prevMap = cur.anticorpoX || {};
+                        const prevSt = prevMap[curStageKey] || { ativo: false, atributo_bonus: 'forca', foto_url: '', token_url: '' };
+                        list[activeDigimonIdx] = {
+                          ...cur,
+                          anticorpoX: { ...prevMap, [curStageKey]: { ...prevSt, ...patch } }
+                        };
+                        return { ...s, digimons: list };
+                      });
+
                       return (
-                        <button
-                          key={st.id}
-                          onClick={() => handleEvolveNormal(st.id)}
-                          className={`p-2.5 rounded-xl border text-left transition ${
-                            isCur ? 'bg-cyan-500/20 border-cyan-400 shadow' : 'bg-slate-950/70 border-slate-800 hover:border-cyan-500/40'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-white">{st.short}</span>
-                            {locked && <Lock className="w-3 h-3 text-slate-500" />}
+                        <div className={`rounded-xl border p-3 space-y-2.5 transition ${
+                          rawX.ativo
+                            ? 'bg-gradient-to-r from-fuchsia-950/55 via-purple-950/40 to-slate-950/80 border-fuchsia-400/60 shadow-lg shadow-fuchsia-950/30'
+                            : 'bg-slate-950/65 border-slate-800'
+                        }`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex items-center gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                disabled={isReadOnly}
+                                checked={Boolean(rawX.ativo)}
+                                onChange={(e) => patchStageX({ ativo: e.target.checked })}
+                                className="accent-fuchsia-500 w-4 h-4"
+                              />
+                              <span className="text-xs font-black uppercase text-fuchsia-300 flex items-center gap-1.5">
+                                <Dna className="w-3.5 h-3.5 text-fuchsia-400" />
+                                Anticorpo X ({curStageLabel})
+                              </span>
+                            </label>
+                            {rawX.ativo ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200">
+                                Mutação Ativa • +3 Atrib • +2d Especiais • +2 PVin
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-500">
+                                Ative apenas se esta fase consumiu Cápsula-X
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[10px] text-cyan-400 mt-0.5">
-                            {st.id === 'bebe2' ? 'Atrib -2 • 0 PVin' : `${st.cost} PVin • Nv ${st.reqLevel}+`}
-                          </div>
-                        </button>
+
+                          {rawX.ativo && (
+                            <div className="space-y-2.5 pt-1 border-t border-fuchsia-500/25">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-slate-300">Potencial Latente (+3 em 1 atributo, sem alterar PV Máx):</span>
+                                <div className="inline-flex bg-slate-950 p-0.5 rounded-lg border border-fuchsia-500/30 gap-0.5">
+                                  {ANTICORPO_X_ATTR_OPTIONS.map((opt) => (
+                                    <button
+                                      key={opt.key}
+                                      type="button"
+                                      disabled={isReadOnly}
+                                      onClick={() => patchStageX({ atributo_bonus: opt.key })}
+                                      className={`px-2.5 py-1 rounded-md text-[11px] font-black transition ${
+                                        (rawX.atributo_bonus || 'forca') === opt.key
+                                          ? 'bg-fuchsia-600 text-white shadow'
+                                          : 'text-slate-400 hover:text-white'
+                                      }`}
+                                    >
+                                      +3 {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-bold uppercase text-fuchsia-300/90">Foto da Forma X (URL opcional)</label>
+                                  <input
+                                    type="text"
+                                    disabled={isReadOnly}
+                                    value={rawX.foto_url || ''}
+                                    onChange={(e) => patchStageX({ foto_url: e.target.value })}
+                                    placeholder="Cole link da arte X (Google Drive / PNG)..."
+                                    className="w-full bg-slate-950 border border-fuchsia-500/30 focus:border-fuchsia-400 rounded-lg px-2.5 py-1 text-xs text-white outline-none"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-bold uppercase text-fuchsia-300/90">Token Pixel-Art X (URL opcional)</label>
+                                  <input
+                                    type="text"
+                                    disabled={isReadOnly}
+                                    value={rawX.token_url || ''}
+                                    onChange={(e) => patchStageX({ token_url: e.target.value })}
+                                    placeholder="Cole link do sprite X para o VTT..."
+                                    className="w-full bg-slate-950 border border-fuchsia-500/30 focus:border-fuchsia-400 rounded-lg px-2.5 py-1 text-xs text-white outline-none"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                                <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 font-bold">
+                                  🛡️ Imune: Atordoado &amp; Congelado/Paralisado
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/40 text-cyan-200 font-bold">
+                                  ⚡ Fator-X: Ignora Resistências Elementais &amp; +2d em Especiais
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       );
-                    })}
+                    })()}
                   </div>
                 )}
 
@@ -8421,8 +8715,15 @@ export default function App() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-sm font-bold text-white">{atk.name || 'Ataque sem nome'}</span>
-                            <span className="text-xs font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">{atk.dice || '1d6'} + {String(atk.attr || 'forca').toUpperCase()}</span>
+                            <span className="text-xs font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">
+                              {atk.dice || '1d6'}{getAttackXDiceBonus(atk, digiStats.isAnticorpoX) > 0 ? ' (+2d X)' : ''} + {String(atk.attr || 'forca').toUpperCase()}
+                            </span>
                             <span className="text-[11px] px-2 py-0.5 rounded bg-orange-500/15 text-orange-300">{atk.element || digiStats.activeForm.element}</span>
+                            {digiStats.isAnticorpoX && Number(atk.pvin) > 0 && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200 font-bold">
+                                {getAttackEffectivePvin(atk, true)} PVin (X)
+                              </span>
+                            )}
                             <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">{atk.pvin ?? 0} PVin • {atk.action || 'Padrão'}</span>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -10046,6 +10347,9 @@ export default function App() {
           digimonElement={damageRollModal.digimonElement ?? digiStats.activeForm.element}
           attrBonus={damageRollModal.attrBonus ?? (Number(digiStats.eff[damageRollModal.atk?.attr]) || 0)}
           ruinBonus={damageRollModal.ruinBonus ?? (digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0)}
+          isAnticorpoX={Boolean(damageRollModal.isAnticorpoX)}
+          xDiceBonus={Number(damageRollModal.xDiceBonus) || 0}
+          effectivePvinCost={damageRollModal.effectivePvinCost}
           pvinCurrent={damageRollModal.pvinCurrent ?? (Number(tamer.pvinCurrent) || 0)}
           onConfirm={() => executeRollAttackDamage(damageRollModal)}
           onClose={() => setDamageRollModal(null)}
@@ -10526,15 +10830,16 @@ function ConditionsSection({ title, activeConditions, allConditions, isLive, onT
 // ============================================================================
 function DamageRollModal({
   atk, sourceLabel = '', selectedMod, onChangeMod, digimonType, digimonElement,
-  attrBonus, ruinBonus, pvinCurrent, onConfirm, onClose
+  attrBonus, ruinBonus, isAnticorpoX = false, xDiceBonus = 0, effectivePvinCost = undefined,
+  pvinCurrent, onConfirm, onClose
 }) {
   const atkElem = atk.element || digimonElement || 'Neutro';
   const canonicalElem = matchCanonicalElement(atkElem) || atkElem || 'Neutro';
   const isNeutralAttack = canonicalElem === 'Neutro';
-  const cost = Number(atk.pvin) || 0;
+  const cost = effectivePvinCost !== undefined ? (Number(effectivePvinCost) || 0) : (Number(atk.pvin) || 0);
   const insufficientPvin = cost > 0 && pvinCurrent < cost;
-  const basePreview = previewDamageRoll(atk.dice, 0, attrBonus);
-  const selectedPreview = previewDamageRoll(atk.dice, selectedMod + ruinBonus, attrBonus);
+  const basePreview = previewDamageRoll(atk.dice, xDiceBonus, attrBonus);
+  const selectedPreview = previewDamageRoll(atk.dice, selectedMod + ruinBonus + xDiceBonus, attrBonus);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -10587,6 +10892,11 @@ function DamageRollModal({
               <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-300 font-semibold">
                 Elem: {ELEMENT_DISPLAY_NAMES[canonicalElem] || atkElem}
               </span>
+              {isAnticorpoX && (
+                <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 font-black">
+                  ⚡ Fator-X{xDiceBonus > 0 ? ' (+2d)' : ''} • Ignora Resist. Elemental
+                </span>
+              )}
               {cost > 0 && (
                 <span className={`px-2 py-0.5 rounded font-bold ${insufficientPvin ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40' : 'bg-sky-500/15 text-sky-300'}`}>
                   Custo: {cost} PVin
@@ -14719,10 +15029,20 @@ function CampaignsModal({
 // SUBCOMPONENTE: PAINEL DA MESA (VISÃO DO MESTRE & VISÃO DO JOGADOR)
 // ============================================================================
 function CampaignDashboard({
-  campaign, isGM, campaignSheets, personalSheets, tokenCount = 0, onOpenBoard,
+  campaign, currentUserId = null, isGM, campaignSheets, personalSheets, tokenCount = 0,
+  allySheetsBlockedByRules = false, onOpenBoard,
   onCopyCode, onOpenSheet, onCreateBlank, onImportPersonal, onDeleteSheet,
-  onUpdateBanner, showToast
+  onUpdateBanner, onTogglePlayersViewAllies, showToast
 }) {
+  const playersCanViewAllies = campaign.playersCanViewAllies !== false;
+  const mySheets = useMemo(
+    () => (campaignSheets || []).filter((sh) => !currentUserId || sh.ownerId === currentUserId),
+    [campaignSheets, currentUserId]
+  );
+  const allySheets = useMemo(
+    () => (campaignSheets || []).filter((sh) => currentUserId && sh.ownerId !== currentUserId),
+    [campaignSheets, currentUserId]
+  );
   const campSistema = getEntitySistema(campaign);
   const isCampFrontier = campSistema === SISTEMA_FRONTIER;
   const compatiblePersonalSheets = useMemo(
@@ -14812,6 +15132,21 @@ function CampaignDashboard({
                 >
                   <Camera className="w-3 h-3 text-amber-400" />
                   <span>{hasBanner ? 'Alterar Banner' : 'Adicionar Banner'}</span>
+                </button>
+              )}
+              {isGM && onTogglePlayersViewAllies && (
+                <button
+                  type="button"
+                  onClick={() => onTogglePlayersViewAllies(!playersCanViewAllies)}
+                  title="Permite ou bloqueia que os jogadores da mesma mesa vejam as fichas uns dos outros em modo Somente Leitura"
+                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm transition ${
+                    playersCanViewAllies
+                      ? 'bg-emerald-950/80 hover:bg-emerald-900 border-emerald-400/50 text-emerald-200'
+                      : 'bg-slate-950/80 hover:bg-slate-900 border-slate-600 text-slate-300'
+                  }`}
+                >
+                  {playersCanViewAllies ? <Eye className="w-3 h-3 text-emerald-400" /> : <EyeOff className="w-3 h-3 text-slate-400" />}
+                  <span>Aliados veem fichas: {playersCanViewAllies ? 'Sim' : 'Não'}</span>
                 </button>
               )}
             </div>
@@ -14974,113 +15309,168 @@ function CampaignDashboard({
       )}
 
       {/* Grid de Fichas da Mesa (Ao Vivo) */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold uppercase text-slate-300 flex items-center gap-2">
-            <Users className="w-4 h-4 text-purple-400" />
-            {isGM ? `Fichas dos Jogadores (${campaignSheets.length})` : `Minhas Fichas na Mesa (${campaignSheets.length})`}
-          </h3>
-          {isGM && (
-            <span className="text-[11px] text-amber-300/90 flex items-center gap-1">
-              <Eye className="w-3.5 h-3.5" /> Atualização em tempo real • Somente Leitura
-            </span>
-          )}
-        </div>
-
-        {campaignSheets.length === 0 ? (
-          <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
-            <Users className="w-10 h-10 mx-auto text-slate-600" />
-            <p className="text-sm font-bold text-slate-300">
-              {isGM ? 'Nenhuma ficha de jogador nesta mesa ainda' : 'Você ainda não criou uma ficha nesta mesa'}
-            </p>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              {isGM
-                ? `Envie o código ${campaign.inviteCode} para seus jogadores. Assim que eles entrarem e criarem ou importarem suas fichas, todas aparecerão aqui ao vivo!`
-                : 'Clique em "Criar Nova Ficha na Mesa" ou copie uma ficha pessoal acima para começar a jogar.'}
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {campaignSheets.map((sh) => {
-              const sum = getQuickSheetSummary(sh);
-              return (
-                <div
-                  key={sh.id}
-                  className="bg-slate-900/90 border border-cyan-500/25 hover:border-cyan-400/60 rounded-2xl p-4 space-y-3 transition"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-12 h-12 rounded-xl bg-slate-950 border border-cyan-500/40 overflow-hidden flex items-center justify-center shrink-0">
-                        {sh.tamer?.photo ? (
-                          <img src={sh.tamer.photo} alt={sh.tamer.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <User className="w-6 h-6 text-cyan-500/60" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap"><span className="text-sm font-black text-white truncate">{sh.tamer?.name || (sum.sys === SISTEMA_FRONTIER ? 'Guerreiro' : 'Domador')}</span><SystemBadge sistema={sum.sys} /></div>
-                        <div className="text-[11px] text-cyan-300 truncate">
-                          Nv {sh.tamer?.level || 1} • {sh.tamer?.archetype || 'Arquétipo'}
-                        </div>
-                        <div className="text-[10px] text-slate-400 truncate">
-                          Jogador: <strong className="text-slate-300">{sh.ownerName || 'Domador'}</strong> • Parceiro: <strong className="text-orange-300">{sum.digiName}</strong>
-                        </div>
-                      </div>
-                    </div>
-
-                    {!isGM && (
-                      <button
-                        onClick={() => onDeleteSheet(sh)}
-                        title="Excluir ficha da mesa"
-                        className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+      {(() => {
+        const primaryList = isGM ? campaignSheets : mySheets;
+        const renderSheetCard = (sh, isOwnCard) => {
+          const sum = getQuickSheetSummary(sh);
+          return (
+            <div
+              key={sh.id}
+              className={`bg-slate-900/90 border rounded-2xl p-4 space-y-3 transition ${
+                isOwnCard
+                  ? 'border-cyan-500/30 hover:border-cyan-400/60'
+                  : 'border-purple-500/25 hover:border-purple-400/60'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-xl bg-slate-950 border border-cyan-500/40 overflow-hidden flex items-center justify-center shrink-0">
+                    {sh.tamer?.photo ? (
+                      <img src={sh.tamer.photo} alt={sh.tamer.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <User className="w-6 h-6 text-cyan-500/60" />
                     )}
                   </div>
-
-                  {/* Barras rápidas de status */}
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
-                      <span className="text-[10px] uppercase text-rose-400 block">{sum.sys === SISTEMA_FRONTIER ? 'PV Humano' : 'PV Domador'}</span>
-                      <span className="text-xs font-black text-white">{sh.tamer?.hpCurrent ?? 0} / {sum.hpMax}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-black text-white truncate">{sh.tamer?.name || (sum.sys === SISTEMA_FRONTIER ? 'Guerreiro' : 'Domador')}</span>
+                      <SystemBadge sistema={sum.sys} />
                     </div>
-                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
-                      <span className="text-[10px] uppercase text-cyan-400 block">PVin</span>
-                      <span className="text-xs font-black text-cyan-300">{sh.tamer?.pvinCurrent ?? 0} / {sum.pvinMax}</span>
+                    <div className="text-[11px] text-cyan-300 truncate">
+                      Nv {sh.tamer?.level || 1} • {sh.tamer?.archetype || 'Arquétipo'}
                     </div>
-                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
-                      <span className="text-[10px] uppercase text-emerald-400 block">{sum.sys === SISTEMA_FRONTIER ? 'PV Espiritual' : 'PV Digimon'}</span>
-                      <span className="text-xs font-black text-emerald-300">{sum.digiHp} / {sum.digiHpMax}</span>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      Jogador: <strong className="text-slate-300">{sh.ownerName || 'Domador'}</strong> • Parceiro: <strong className="text-orange-300">{sum.digiName}</strong>
                     </div>
                   </div>
-
-                  {sum.conds.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {sum.conds.map((c, idx) => (
-                        <span key={c + idx} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
-                          {c}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <button
-                    onClick={() => onOpenSheet(sh)}
-                    className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                      isGM
-                        ? 'bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200'
-                        : 'bg-cyan-600 hover:bg-cyan-500 text-white'
-                    }`}
-                  >
-                    {isGM ? <><Eye className="w-3.5 h-3.5" /> Visualizar Ficha Completa</> : 'Abrir e Editar Minha Ficha'}
-                  </button>
                 </div>
-              );
-            })}
+
+                {isOwnCard && !isGM && (
+                  <button
+                    onClick={() => onDeleteSheet(sh)}
+                    title="Excluir ficha da mesa"
+                    className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {/* Barras rápidas de status */}
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                  <span className="text-[10px] uppercase text-rose-400 block">{sum.sys === SISTEMA_FRONTIER ? 'PV Humano' : 'PV Domador'}</span>
+                  <span className="text-xs font-black text-white">{sh.tamer?.hpCurrent ?? 0} / {sum.hpMax}</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                  <span className="text-[10px] uppercase text-cyan-400 block">PVin</span>
+                  <span className="text-xs font-black text-cyan-300">{sh.tamer?.pvinCurrent ?? 0} / {sum.pvinMax}</span>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2">
+                  <span className="text-[10px] uppercase text-emerald-400 block">{sum.sys === SISTEMA_FRONTIER ? 'PV Espiritual' : 'PV Digimon'}</span>
+                  <span className="text-xs font-black text-emerald-300">{sum.digiHp} / {sum.digiHpMax}</span>
+                </div>
+              </div>
+
+              {sum.conds.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {sum.conds.map((c, idx) => (
+                    <span key={c + idx} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <button
+                onClick={() => onOpenSheet(sh)}
+                className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  isOwnCard && !isGM
+                    ? 'bg-cyan-600 hover:bg-cyan-500 text-white'
+                    : isGM
+                      ? 'bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200'
+                      : 'bg-purple-600/25 hover:bg-purple-600/40 border border-purple-400/50 text-purple-100'
+                }`}
+              >
+                {isOwnCard && !isGM
+                  ? 'Abrir e Editar Minha Ficha'
+                  : <><Eye className="w-3.5 h-3.5" /> Visualizar Ficha (Somente Leitura)</>}
+              </button>
+            </div>
+          );
+        };
+
+        return (
+          <div className="space-y-5">
+            <section className="space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h3 className="text-sm font-bold uppercase text-slate-300 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-purple-400" />
+                  {isGM ? `Fichas dos Jogadores (${primaryList.length})` : `Minhas Fichas na Mesa (${primaryList.length})`}
+                </h3>
+                {isGM && (
+                  <span className="text-[11px] text-amber-300/90 flex items-center gap-1">
+                    <Eye className="w-3.5 h-3.5" /> Atualização em tempo real • Somente Leitura
+                  </span>
+                )}
+              </div>
+
+              {primaryList.length === 0 ? (
+                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+                  <Users className="w-10 h-10 mx-auto text-slate-600" />
+                  <p className="text-sm font-bold text-slate-300">
+                    {isGM ? 'Nenhuma ficha de jogador nesta mesa ainda' : 'Você ainda não criou uma ficha nesta mesa'}
+                  </p>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    {isGM
+                      ? `Envie o código ${campaign.inviteCode} para seus jogadores. Assim que eles entrarem e criarem ou importarem suas fichas, todas aparecerão aqui ao vivo!`
+                      : 'Clique em "Criar Nova Ficha na Mesa" ou copie uma ficha pessoal acima para começar a jogar.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {primaryList.map((sh) => renderSheetCard(sh, !isGM && (!currentUserId || sh.ownerId === currentUserId)))}
+                </div>
+              )}
+            </section>
+
+            {/* FICHAS DOS ALIADOS DA MESMA MESA (SOMENTE LEITURA PARA JOGADORES) */}
+            {!isGM && playersCanViewAllies && (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h3 className="text-sm font-bold uppercase text-purple-300 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-purple-400" />
+                    Fichas dos Aliados na Mesa ({allySheets.length})
+                  </h3>
+                  <span className="text-[11px] text-purple-300/90 flex items-center gap-1">
+                    <Eye className="w-3.5 h-3.5" /> Tempo real • Somente Leitura
+                  </span>
+                </div>
+
+                {allySheetsBlockedByRules ? (
+                  <div className="bg-amber-950/35 border border-amber-500/40 rounded-2xl p-4 text-xs text-amber-200 space-y-1">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      Aguardando liberação nas Regras do Firestore
+                    </div>
+                    <p className="text-amber-100/80">
+                      Peça ao Mestre para atualizar a regra de leitura de <code className="bg-black/40 px-1 rounded">campaigns/&#123;campaignId&#125;/sheets</code> no Firebase para permitir membros da mesma mesa lerem as fichas dos aliados.
+                    </p>
+                  </div>
+                ) : allySheets.length === 0 ? (
+                  <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-5 text-center text-xs text-slate-500">
+                    Nenhum aliado criou ficha nesta mesa ainda. Assim que seus companheiros entrarem e criarem fichas, elas aparecerão aqui para consulta!
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {allySheets.map((sh) => renderSheetCard(sh, false))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
-        )}
-      </section>
+        );
+      })()}
     </div>
   );
 }
@@ -15975,7 +16365,7 @@ function TokenMiniSheet({
       if (d.mode === 'normal' && d.stage === stageId) return;
       const curOrder = { bebe2: 0, novato: 1, campeao: 2, perfeito: 3, mega: 4 };
       const isUpgrading = d.mode !== 'normal' || (curOrder[stageId] ?? 1) > (curOrder[d.stage] ?? 1);
-      const cost = isUpgrading ? st.cost : 0;
+      const cost = isUpgrading ? getStageEvolutionCost(d, stageId, SISTEMA_LIVRO1) : 0;
       if (cost > 0 && (Number(t.pvinCurrent) || 0) < cost) {
         showToast?.(`PVin insuficiente! Precisa de ${cost} PVin.`, 'error');
         return;
@@ -16266,9 +16656,10 @@ function TokenMiniSheet({
                   <div className="flex flex-wrap gap-1">
                     {NORMAL_STAGES.filter((st) => (isEvolutionEnabled(d, st.id, SISTEMA_LIVRO1) && st.reqLevel <= (Number(t.level) || 1)) || (d.mode === 'normal' && d.stage === st.id)).map((st) => {
                       const active = d.mode === 'normal' && d.stage === st.id;
+                      const stX = getStageAnticorpoX(d, st.id, SISTEMA_LIVRO1, 'normal');
                       const curOrder = { bebe2: 0, novato: 1, campeao: 2, perfeito: 3, mega: 4 };
                       const isUp = d.mode !== 'normal' || (curOrder[st.id] ?? 1) > (curOrder[d.stage] ?? 1);
-                      const cost = isUp ? st.cost : 0;
+                      const cost = isUp ? getStageEvolutionCost(d, st.id, SISTEMA_LIVRO1) : 0;
                       return (
                         <button
                           key={st.id}
@@ -16276,11 +16667,11 @@ function TokenMiniSheet({
                           onClick={() => handleMiniLivro1Evolve(st.id)}
                           className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition ${
                             active
-                              ? 'bg-orange-600 border-orange-300 text-white shadow'
-                              : 'bg-slate-950 hover:bg-cyan-950/70 border-slate-700 hover:border-cyan-400 text-slate-200'
+                              ? (stX.ativo ? 'bg-fuchsia-600 border-fuchsia-300 text-white shadow' : 'bg-orange-600 border-orange-300 text-white shadow')
+                              : (stX.ativo ? 'bg-fuchsia-950/60 hover:bg-fuchsia-900 border-fuchsia-500/50 text-fuchsia-100' : 'bg-slate-950 hover:bg-cyan-950/70 border-slate-700 hover:border-cyan-400 text-slate-200')
                           }`}
                         >
-                          {st.short}
+                          {st.short}{stX.ativo ? ' X' : ''}
                           {!active && cost > 0 && <span className="ml-1 text-cyan-300 font-mono">-{cost}</span>}
                         </button>
                       );
@@ -16465,9 +16856,13 @@ function TokenMiniSheet({
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">{atk.name}</div>
                         <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
-                          <span className="font-mono text-cyan-300">{atk.dice} + {(atk.attr || 'forca').slice(0, 3).toUpperCase()}</span>
+                          <span className="font-mono text-cyan-300">{atk.dice}{getAttackXDiceBonus(atk, dc.isAnticorpoX) > 0 ? ' (+2d X)' : ''} + {(atk.attr || 'forca').slice(0, 3).toUpperCase()}</span>
                           <span>• {atk.element || dc.activeForm.element}</span>
-                          {Number(atk.pvin) > 0 && <span className="text-sky-300 font-bold">• {atk.pvin} PVin</span>}
+                          {Number(atk.pvin) > 0 && (
+                            <span className={dc.isAnticorpoX ? 'text-fuchsia-300 font-bold' : 'text-sky-300 font-bold'}>
+                              • {getAttackEffectivePvin(atk, dc.isAnticorpoX)} PVin{dc.isAnticorpoX ? ' (X)' : ''}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -17064,6 +17459,7 @@ function TacticalBoard({
   const [showMapPanel, setShowMapPanel] = useState(false);
   const [showScenesPanel, setShowScenesPanel] = useState(false);
   const [showFogPanel, setShowFogPanel] = useState(false);
+  const [showThreatXPanel, setShowThreatXPanel] = useState(false);
   const [fogBrushSize, setFogBrushSize] = useState(3); // 1 | 3 | 5
   const [showBestiaryModal, setShowBestiaryModal] = useState(false);
   const [bestiaryStageFilter, setBestiaryStageFilter] = useState('Todos');
@@ -17791,11 +18187,20 @@ function TacticalBoard({
     const normTarget = normalizeText(condName);
     const currentList = getEffectiveTokenConditions(tk);
     const exists = currentList.some((c) => normalizeText(c) === normTarget);
+    const linked = resolveTokenLinkedSheet(tk);
+
+    if (!exists && linked && getEntitySistema(linked) !== SISTEMA_FRONTIER && (tk.linkedKind === 'digimon' || tk.isDigimon)) {
+      const dObj = linked.digimons?.[tk.linkedDigimonIdx || 0] || linked.digimons?.[0];
+      const dcCheck = computeDigimonCalc(dObj, linked.tamer, null, null, SISTEMA_LIVRO1);
+      if (isConditionBlockedByAnticorpoX(condName, dcCheck.isAnticorpoX)) {
+        showToast(`Resiliência Mutante (Anticorpo X): ${dcCheck.activeForm.name} é IMUNE a ${condName}!`, 'info');
+        return;
+      }
+    }
+
     const nextList = exists
       ? currentList.filter((c) => normalizeText(c) !== normTarget)
       : [...currentList, condName];
-
-    const linked = resolveTokenLinkedSheet(tk);
     const canEditSheet = Boolean(linked && (!linked.ownerId || linked.ownerId === user?.uid));
 
     if (canEditSheet) {
@@ -18710,6 +19115,113 @@ function TacticalBoard({
                 <span className="hidden md:inline">Névoa</span>
                 {fogEnabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
               </button>
+
+              {!isFrontierEntity(campaign) && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => { setShowThreatXPanel((p) => !p); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
+                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
+                      showThreatXPanel || (Number(boardConfig.threatX) || 0) >= 5
+                        ? 'bg-fuchsia-600 border-fuchsia-300 text-white shadow shadow-fuchsia-950/60'
+                        : (Number(boardConfig.threatX) || 0) > 0
+                          ? 'bg-fuchsia-950/80 border-fuchsia-400/60 text-fuchsia-200'
+                          : 'bg-slate-900 hover:bg-slate-800 border-fuchsia-500/40 text-fuchsia-300'
+                    }`}
+                    title="O Olho de Yggdrasil — Contador de Pontos de Ameaça-X (Projeto Ark)"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">Ameaça-X</span>
+                    <span className="bg-black/35 px-1.5 rounded text-[10px] font-black">{Number(boardConfig.threatX) || 0}</span>
+                  </button>
+
+                  {showThreatXPanel && (
+                    <div className="absolute right-0 mt-2 w-80 max-w-[92vw] z-50 bg-[#070b14]/98 backdrop-blur-xl border border-fuchsia-500/55 rounded-2xl p-3.5 shadow-2xl space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-black uppercase text-fuchsia-300 flex items-center gap-1.5">
+                          <Eye className="w-4 h-4 text-fuchsia-400" /> O Olho de Yggdrasil
+                        </div>
+                        <button type="button" onClick={() => setShowThreatXPanel(false)} className="text-slate-400 hover:text-white">
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="bg-slate-950 border border-fuchsia-500/35 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] uppercase text-slate-400 font-bold">Pontos de Ameaça-X</div>
+                          <div className="text-2xl font-black text-fuchsia-300">{Number(boardConfig.threatX) || 0}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateConfig({ threatX: Math.max(0, (Number(boardConfig.threatX) || 0) - 1) })}
+                            className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white font-black"
+                          >
+                            -1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextVal = (Number(boardConfig.threatX) || 0) + 1;
+                              onUpdateConfig({ threatX: nextVal });
+                              onAddBoardLog?.({
+                                type: 'fail',
+                                title: `O Olho de Yggdrasil (+1 Ameaça-X → ${nextVal})`,
+                                detail: 'Gatilho de Anticorpo X detectado pelo sistema (Crítico 20, Sobrecarga ou gasto excessivo).'
+                              });
+                            }}
+                            className="w-8 h-8 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black shadow"
+                          >
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateConfig({ threatX: 0 })}
+                            title="Zerar Ameaça-X"
+                            className="px-2 h-8 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-slate-300 hover:text-rose-200 text-[10px] font-bold"
+                          >
+                            0
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-black uppercase text-slate-400">Tabela de Retaliação — Projeto Ark</div>
+                        {YGGDRASIL_RETALIATION_TABLE.map((ret) => {
+                          const canSpend = (Number(boardConfig.threatX) || 0) >= ret.cost;
+                          return (
+                            <div key={ret.name} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-black text-white">
+                                  {ret.name} <span className="text-fuchsia-300 font-mono">({ret.cost} pt{ret.cost > 1 ? 's' : ''})</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={!canSpend}
+                                  onClick={() => {
+                                    const nextVal = Math.max(0, (Number(boardConfig.threatX) || 0) - ret.cost);
+                                    onUpdateConfig({ threatX: nextVal });
+                                    onAddBoardLog?.({
+                                      type: 'fail',
+                                      title: `PROJETO ARK: ${ret.name} (-${ret.cost} Ameaça-X)`,
+                                      detail: `${ret.effect} (Ameaça-X restante: ${nextVal})`
+                                    });
+                                    showToast(`Retaliação "${ret.name}" ativada!`, 'info');
+                                  }}
+                                  className="px-2 py-0.5 rounded-md bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-35 text-white text-[10px] font-black shrink-0"
+                                >
+                                  Ativar
+                                </button>
+                              </div>
+                              <p className="text-[10px] text-slate-400 leading-snug">{ret.effect}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
