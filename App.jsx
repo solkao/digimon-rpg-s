@@ -4129,9 +4129,9 @@ export default function App() {
     (campaignView === 'sheet' || (campaignView === 'board' && boardSheetDrawerOpen))
   );
 
-  // Opção B: Mestre apenas visualiza fichas de outros jogadores (somente o dono pode editar)
+  // Mestre pode editar fichas da mesa para ajudar os jogadores; aliados da mesma mesa continuam em modo Somente Leitura
   const isReadOnly = Boolean(
-    isViewingCampaignSheet && user && activeCampaignSheet?.ownerId !== user.uid
+    isViewingCampaignSheet && !isGM && user && activeCampaignSheet?.ownerId !== user.uid
   );
 
   const currentSheet = useMemo(
@@ -5220,8 +5220,8 @@ export default function App() {
   const handleBoardQuickUpdateSheet = useCallback((targetSheet, updater) => {
     if (!targetSheet || !user) return;
     const isCampSheet = Boolean(activeCampaign && targetSheet.campaignId === activeCampaign.id);
-    if (isCampSheet && targetSheet.ownerId && targetSheet.ownerId !== user.uid) {
-      showToast('Somente o dono desta ficha pode alterá-la.', 'info');
+    if (isCampSheet && !isGM && targetSheet.ownerId && targetSheet.ownerId !== user.uid) {
+      showToast('Somente o dono da ficha ou o Mestre pode alterá-la.', 'info');
       return;
     }
 
@@ -5289,7 +5289,7 @@ export default function App() {
       sourceLabel: dc.activeForm.name || 'Digimon',
       targetSheetId: targetSheet.id,
       isCampaignSheet: Boolean(activeCampaign && targetSheet.campaignId === activeCampaign.id),
-      canSpendPvin: !targetSheet.ownerId || targetSheet.ownerId === user?.uid,
+      canSpendPvin: isGM || !targetSheet.ownerId || targetSheet.ownerId === user?.uid,
       digimonType: dc.activeForm.type || 'Livre',
       digimonElement: atkElem,
       attrBonus: Number(dc.eff[atk.attr]) || 0,
@@ -5306,7 +5306,7 @@ export default function App() {
   const handleBoardUseSheetPower = useCallback((targetSheet, pw) => {
     if (!targetSheet || !pw) return;
     const cost = Number(pw.cost) || 0;
-    const canEdit = !targetSheet.ownerId || targetSheet.ownerId === user?.uid;
+    const canEdit = isGM || !targetSheet.ownerId || targetSheet.ownerId === user?.uid;
     const curPvin = Number(targetSheet.tamer?.pvinCurrent) || 0;
     if (canEdit && cost > 0 && curPvin < cost) {
       showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
@@ -15234,7 +15234,7 @@ function CampaignDashboard({
               <span className={`text-[11px] font-black px-2 py-0.5 rounded-lg backdrop-blur-sm ${
                 isGM ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50' : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50'
               }`}>
-                {isGM ? 'PAINEL DO MESTRE (SOMENTE LEITURA)' : 'ÁREA DO JOGADOR'}
+                {isGM ? 'PAINEL DO MESTRE (EDIÇÃO LIBERADA)' : 'ÁREA DO JOGADOR'}
               </span>
               <SystemBadge sistema={campSistema} size="sm" />
               <span className="text-xs text-slate-300 drop-shadow">Mestre: <strong className="text-white">{campaign.gmName}</strong></span>
@@ -15511,7 +15511,9 @@ function CampaignDashboard({
               >
                 {isOwnCard && !isGM
                   ? 'Abrir e Editar Minha Ficha'
-                  : <><Eye className="w-3.5 h-3.5" /> Visualizar Ficha (Somente Leitura)</>}
+                  : isGM
+                    ? <><Pencil className="w-3.5 h-3.5" /> Abrir e Editar Ficha (Mestre)</>
+                    : <><Eye className="w-3.5 h-3.5" /> Visualizar Ficha (Somente Leitura)</>}
               </button>
             </div>
           );
@@ -15527,7 +15529,7 @@ function CampaignDashboard({
                 </h3>
                 {isGM && (
                   <span className="text-[11px] text-amber-300/90 flex items-center gap-1">
-                    <Eye className="w-3.5 h-3.5" /> Atualização em tempo real • Somente Leitura
+                    <Pencil className="w-3.5 h-3.5" /> Tempo real • Mestre pode editar fichas
                   </span>
                 )}
               </div>
@@ -16199,7 +16201,7 @@ function TokenMiniSheet({
   }, [token?.tokenId, token?.id, token?.linkedKind]);
 
   const cornerClass = corner === 'right' ? 'right-3' : 'left-3';
-  const canEditLinkedSheet = Boolean(linkedSheet && (!linkedSheet.ownerId || linkedSheet.ownerId === user?.uid));
+  const canEditLinkedSheet = Boolean(linkedSheet && (isGM || !linkedSheet.ownerId || linkedSheet.ownerId === user?.uid));
 
   const renderRollModePills = () => (
     <div className="flex items-center justify-between gap-1 bg-slate-950/90 border border-slate-800 rounded-xl p-1">
@@ -16842,10 +16844,11 @@ function TokenMiniSheet({
                         const nextActive = !wasActive;
                         onQuickUpdateSheet?.(linkedSheet, (s) => {
                           const list = [...s.digimons];
-                          const cur = list[dIdx];
+                          const cur = list[digiIdx] || list[0];
+                          if (!cur) return s;
                           const prevMap = cur.anticorpoX || {};
                           const prevSt = prevMap[stKey] || { ativo: false, atributo_bonus: 'forca', foto_url: '', token_url: '' };
-                          list[dIdx] = {
+                          list[digiIdx] = {
                             ...cur,
                             anticorpoX: { ...prevMap, [stKey]: { ...prevSt, ativo: nextActive } }
                           };
@@ -18357,7 +18360,7 @@ function TacticalBoard({
     const nextList = exists
       ? currentList.filter((c) => normalizeText(c) !== normTarget)
       : [...currentList, condName];
-    const canEditSheet = Boolean(linked && (!linked.ownerId || linked.ownerId === user?.uid));
+    const canEditSheet = Boolean(linked && (isGM || !linked.ownerId || linked.ownerId === user?.uid));
 
     if (canEditSheet) {
       onBoardQuickUpdateSheet?.(linked, (s) => {
@@ -18407,7 +18410,7 @@ function TacticalBoard({
   const handleClearTokenConditions = useCallback((tk) => {
     if (!tk) return;
     const linked = resolveTokenLinkedSheet(tk);
-    const canEditSheet = Boolean(linked && (!linked.ownerId || linked.ownerId === user?.uid));
+    const canEditSheet = Boolean(linked && (isGM || !linked.ownerId || linked.ownerId === user?.uid));
     if (canEditSheet) {
       onBoardQuickUpdateSheet?.(linked, (s) => {
         const sys = getEntitySistema(s);
@@ -18781,7 +18784,7 @@ function TacticalBoard({
     if (!rawTk) return;
     const liveTk = getLiveTokenView(rawTk);
     const linked = resolveTokenLinkedSheet(rawTk);
-    const canEditSheet = Boolean(linked && (!linked.ownerId || linked.ownerId === user?.uid));
+    const canEditSheet = Boolean(linked && (isGM || !linked.ownerId || linked.ownerId === user?.uid));
 
     const nextTkPayload = { ...liveTk, ...patch };
 
