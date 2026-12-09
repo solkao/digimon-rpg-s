@@ -11,7 +11,7 @@ import {
   Unlock, Maximize2, Minimize2, ZoomIn, ZoomOut, UserPlus,
   PanelRightClose, PanelRightOpen, FileText, Layers, Pencil,
   EyeOff, Crosshair, BookMarked, Paintbrush, Eraser, ExternalLink, Share2,
-  Home, Calendar, Clock, Radio, Tv
+  Home, Calendar, Clock, Radio, Tv, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -2301,16 +2301,131 @@ const getDigimonEvolutionToken = (d, slotKey = null, sistema = SISTEMA_LIVRO1) =
   return '';
 };
 
+// Mapeamento visual das Condições Oficiais para ícones/badges nos tokens do VTT
+const CONDITION_VISUAL_RULES = [
+  { key: 'QUEIMADO', short: 'Queim.', emoji: '🔥', cls: 'bg-orange-600/95 border-orange-300 text-white' },
+  { key: 'ENVENENADO', short: 'Veneno', emoji: '☠️', cls: 'bg-emerald-700/95 border-emerald-300 text-white' },
+  { key: 'CORROMPIDO', short: 'Corromp.', emoji: '👾', cls: 'bg-purple-700/95 border-purple-300 text-white' },
+  { key: 'SANGRANDO', short: 'Sangr.', emoji: '🩸', cls: 'bg-rose-700/95 border-rose-300 text-white' },
+  { key: 'LENTO', short: 'Lento', emoji: '🐌', cls: 'bg-sky-700/95 border-sky-300 text-white' },
+  { key: 'AGARRADO', short: 'Agarr.', emoji: '⛓️', cls: 'bg-amber-700/95 border-amber-300 text-white' },
+  { key: 'ENRAIZADO', short: 'Imob.', emoji: '🌿', cls: 'bg-lime-700/95 border-lime-300 text-white' },
+  { key: 'IMOBILIZADO', short: 'Imob.', emoji: '🌿', cls: 'bg-lime-700/95 border-lime-300 text-white' },
+  { key: 'CAIDO', short: 'Caído', emoji: '⬇️', cls: 'bg-stone-700/95 border-stone-300 text-white' },
+  { key: 'CEGO', short: 'Cego', emoji: '🕶️', cls: 'bg-slate-800/95 border-slate-400 text-slate-100' },
+  { key: 'SURDO', short: 'Surdo', emoji: '🔇', cls: 'bg-zinc-700/95 border-zinc-400 text-zinc-100' },
+  { key: 'ASSUSTADO', short: 'Medo', emoji: '😱', cls: 'bg-indigo-700/95 border-indigo-300 text-white' },
+  { key: 'AMEDRONTADO', short: 'Medo', emoji: '😱', cls: 'bg-indigo-700/95 border-indigo-300 text-white' },
+  { key: 'ENFEITICADO', short: 'Encant.', emoji: '💘', cls: 'bg-pink-700/95 border-pink-300 text-white' },
+  { key: 'BUGADO', short: 'Bugado', emoji: '🌀', cls: 'bg-fuchsia-700/95 border-fuchsia-300 text-white' },
+  { key: 'CONFUSO', short: 'Confuso', emoji: '🌀', cls: 'bg-fuchsia-700/95 border-fuchsia-300 text-white' },
+  { key: 'VULNERAVEL', short: 'Vuln.', emoji: '💔', cls: 'bg-red-700/95 border-red-300 text-white' },
+  { key: 'ATORDOADO', short: 'Atord.', emoji: '⚡', cls: 'bg-yellow-400/95 border-yellow-100 text-slate-950' },
+  { key: 'ADORMECIDO', short: 'Sono', emoji: '💤', cls: 'bg-blue-800/95 border-blue-300 text-white' },
+  { key: 'CONGELADO', short: 'Paralis.', emoji: '❄️', cls: 'bg-cyan-600/95 border-cyan-200 text-white' },
+  { key: 'PARALISADO', short: 'Paralis.', emoji: '❄️', cls: 'bg-cyan-600/95 border-cyan-200 text-white' },
+  { key: 'EXAUSTO', short: 'Exausto', emoji: '🪫', cls: 'bg-rose-900/95 border-amber-400 text-amber-200' }
+];
+
+const getConditionVisual = (condName) => {
+  const norm = normalizeText(condName);
+  const found = CONDITION_VISUAL_RULES.find((r) => norm.includes(r.key));
+  if (found) return found;
+  return {
+    key: norm || 'STATUS',
+    short: String(condName || 'Status').slice(0, 7),
+    emoji: '⚠️',
+    cls: 'bg-slate-800/95 border-amber-400/80 text-amber-200'
+  };
+};
+
+const createDefaultInitiative = (overrides = {}) => ({
+  active: false,
+  round: 1,
+  currentIndex: 0,
+  entries: [],
+  updatedAt: 0,
+  ...overrides
+});
+
+// Calcula o bônus oficial de Iniciativa do token (Agilidade + Perícia Iniciativa + Sexto Sentido Selvagem / Coragem)
+const computeTokenInitiativeBonus = (tk, linkedSheet = null, bestiaryData = null) => {
+  if (linkedSheet) {
+    const sys = getEntitySistema(linkedSheet);
+    const t = linkedSheet.tamer || {};
+    const prof = getProficiency(t.level);
+
+    if (sys === SISTEMA_FRONTIER) {
+      const d = linkedSheet.digimons?.[0];
+      const dc = computeDigimonCalc(d, t, null, null, SISTEMA_FRONTIER);
+      if (!d || dc.isHumanForm) {
+        const cor = Number(t.attrs?.coragem) || 0;
+        return { bonus: cor, detail: `COR ${formatMod(cor)}` };
+      }
+      const agi = Number(dc.eff?.agilidade) || 0;
+      const trained = (d.trainedSkills || []).includes('iniciativa') ? prof : 0;
+      const hasSexto = (d.passives || []).some((p) => normalizeText(p.name).includes('SEXTO SENTIDO'));
+      const esp = hasSexto ? (Number(dc.eff?.espirito) || 0) : 0;
+      const parts = [`AGI ${formatMod(agi)}`];
+      if (trained > 0) parts.push(`Inic. +${trained}`);
+      if (esp !== 0) parts.push(`ESP ${formatMod(esp)}`);
+      return { bonus: agi + trained + esp, detail: parts.join(' ') };
+    }
+
+    if (tk?.linkedKind === 'digimon' || tk?.isDigimon) {
+      const d = linkedSheet.digimons?.[tk?.linkedDigimonIdx || 0] || linkedSheet.digimons?.[0];
+      if (d) {
+        const dc = computeDigimonCalc(d, t, null, null, SISTEMA_LIVRO1);
+        const agi = Number(dc.eff?.agilidade) || 0;
+        const trained = (d.trainedSkills || []).includes('iniciativa') ? prof : 0;
+        const hasSexto = (d.passives || []).some((p) => normalizeText(p.name).includes('SEXTO SENTIDO'));
+        const esp = hasSexto ? (Number(dc.eff?.espirito) || 0) : 0;
+        const parts = [`AGI ${formatMod(agi)}`];
+        if (trained > 0) parts.push(`Inic. +${trained}`);
+        if (esp !== 0) parts.push(`ESP ${formatMod(esp)}`);
+        return { bonus: agi + trained + esp, detail: parts.join(' ') };
+      }
+    }
+
+    const cor = Number(t.attrs?.coragem) || 0;
+    return { bonus: cor, detail: `COR ${formatMod(cor)}` };
+  }
+
+  if (bestiaryData) {
+    const agi = Number(bestiaryData.attrs?.agilidade) || 0;
+    return { bonus: agi, detail: `AGI ${formatMod(agi)}` };
+  }
+
+  return { bonus: 0, detail: '+0' };
+};
+
+const mergeUniqueConditions = (...lists) => {
+  const seen = new Set();
+  const out = [];
+  lists.forEach((arr) => {
+    (Array.isArray(arr) ? arr : []).forEach((c) => {
+      const clean = String(c || '').trim();
+      const key = normalizeText(clean);
+      if (clean && !seen.has(key)) {
+        seen.add(key);
+        out.push(clean);
+      }
+    });
+  });
+  return out;
+};
+
 const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const sistema = getEntitySistema(sh);
   const t = sh?.tamer || {};
   const tc = computeTamerCalc(t);
   const pvinCur = Number(t.pvinCurrent ?? tc.pvinMax);
 
-  // Livro 2 Frontier: Guerreiro Escolhido é 1 único corpo no tabuleiro (troca sprite e barra de PV ao transformar!)
+  // Livro 2 Frontier: Guerreiro Escolhido é 1 único corpo no tabuleiro (troca sprite, barra de PV e condições ao transformar!)
   if (sistema === SISTEMA_FRONTIER) {
     const d = sh?.digimons?.[0];
     const dc = computeDigimonCalc(d, t, null, null, SISTEMA_FRONTIER);
+    const frontierConds = mergeUniqueConditions(t.conditions, d?.conditions);
     if (!d || dc.isHumanForm) {
       const hasCustomToken = isValidImageUrl(t.tokenPhoto);
       return {
@@ -2324,6 +2439,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
         pvin: pvinCur,
         pvinMax: tc.pvinMax,
         showPvin: true,
+        conditions: frontierConds,
         color: '#f97316'
       };
     }
@@ -2341,6 +2457,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
       pvin: pvinCur,
       pvinMax: tc.pvinMax,
       showPvin: true,
+      conditions: frontierConds,
       color: '#f97316'
     };
   }
@@ -2358,6 +2475,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
       pvin: pvinCur,
       pvinMax: tc.pvinMax,
       showPvin: true,
+      conditions: mergeUniqueConditions(t.conditions),
       color: '#22d3ee'
     };
   }
@@ -2375,6 +2493,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
       pvin: 0,
       pvinMax: 0,
       showPvin: false,
+      conditions: [],
       color: '#fb923c'
     };
   }
@@ -2394,6 +2513,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
     pvin: 0,
     pvinMax: 0,
     showPvin: false,
+    conditions: mergeUniqueConditions(d.conditions),
     color: '#fb923c'
   };
 };
@@ -2996,6 +3116,7 @@ export default function App() {
   const [activeSceneId, setActiveSceneId] = useState(DEFAULT_SCENE_ID);
   const [playersCanMove, setPlayersCanMove] = useState(true);
   const [boardTokens, setBoardTokens] = useState([]);
+  const [boardInitiatives, setBoardInitiatives] = useState({});
   const [boardSheetDrawerOpen, setBoardSheetDrawerOpen] = useState(false);
   const [boardChatOpen, setBoardChatOpen] = useState(true);
   const [campaignsModalOpen, setCampaignsModalOpen] = useState(false);
@@ -3142,6 +3263,7 @@ export default function App() {
   const latestSceneMetaDocIdsRef = useRef({});
   const latestSceneMapDocIdsRef = useRef({});
   const latestSceneFogDocIdsRef = useRef({});
+  const latestSceneInitDocIdsRef = useRef({});
   const activeSceneIdRef = useRef(DEFAULT_SCENE_ID);
   useEffect(() => {
     boardTokensRef.current = boardTokens;
@@ -3529,6 +3651,7 @@ export default function App() {
       setActiveSceneId(DEFAULT_SCENE_ID);
       setPlayersCanMove(true);
       setBoardTokens([]);
+      setBoardInitiatives({});
       return;
     }
 
@@ -3568,6 +3691,7 @@ export default function App() {
     latestSceneMetaDocIdsRef.current = {};
     latestSceneMapDocIdsRef.current = {};
     latestSceneFogDocIdsRef.current = {};
+    latestSceneInitDocIdsRef.current = {};
     const rollsCol = collection(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls');
     const unsubRolls = onSnapshot(
       rollsCol,
@@ -3577,6 +3701,7 @@ export default function App() {
         const sceneMetaMap = new Map();
         const sceneMapImageMap = new Map();
         const sceneFogMap = new Map();
+        const sceneInitMap = new Map();
         const tokenByKey = new Map();
 
         snapshot.forEach((d) => {
@@ -3605,6 +3730,12 @@ export default function App() {
             const prev = sceneFogMap.get(scId);
             if (!prev || ts >= prev._ts) {
               sceneFogMap.set(scId, { ...data, sceneId: scId, _docId: docId, _ts: ts });
+            }
+          } else if (data?.type === 'board_scene_init' || docId.startsWith('__scinit_')) {
+            const scId = data?.sceneId || DEFAULT_SCENE_ID;
+            const prev = sceneInitMap.get(scId);
+            if (!prev || ts >= prev._ts) {
+              sceneInitMap.set(scId, { ...data, sceneId: scId, _docId: docId, _ts: ts });
             }
           } else if (data?.type === 'board_map' || docId.startsWith('__bmap_')) {
             // Retrocompatibilidade com mapa único anterior -> Cena Principal
@@ -3699,6 +3830,20 @@ export default function App() {
         latestSceneMapDocIdsRef.current = nextMapDocIds;
         latestSceneFogDocIdsRef.current = nextFogDocIds;
 
+        const nextInitDocIds = {};
+        const assembledInitiatives = {};
+        sceneInitMap.forEach((ev, scId) => {
+          if (ev?._docId) nextInitDocIds[scId] = ev._docId;
+          assembledInitiatives[scId] = createDefaultInitiative({
+            active: Boolean(ev?.active),
+            round: Math.max(1, Number(ev?.round) || 1),
+            currentIndex: Math.max(0, Number(ev?.currentIndex) || 0),
+            entries: Array.isArray(ev?.entries) ? ev.entries : [],
+            updatedAt: ev?._ts || 0
+          });
+        });
+        latestSceneInitDocIdsRef.current = nextInitDocIds;
+
         const targetActiveSceneId =
           latestVttState?.activeSceneId && assembledScenes.some((s) => s.id === latestVttState.activeSceneId)
             ? latestVttState.activeSceneId
@@ -3714,6 +3859,7 @@ export default function App() {
         setActiveSceneId(targetActiveSceneId);
         setPlayersCanMove(latestVttState?.playersCanMove !== undefined ? Boolean(latestVttState.playersCanMove) : true);
         setBoardTokens(activeTokens);
+        setBoardInitiatives(assembledInitiatives);
 
         if (!rollsInitializedRef.current) {
           // Marca o histórico já existente para não animar rolagens antigas ao abrir a mesa
@@ -3841,6 +3987,8 @@ export default function App() {
               : (Boolean(stats.photo) && tk.photo !== stats.photo);
             const shouldUpdatePhoto = formChanged || nameChanged || syncedPhotoChanged;
             const nextPhoto = shouldUpdatePhoto ? (stats.photo || '') : (tk.photo || '');
+            const nextConds = Array.isArray(stats.conditions) ? stats.conditions : [];
+            const condsChanged = JSON.stringify(Array.isArray(tk.conditions) ? tk.conditions : []) !== JSON.stringify(nextConds);
             if (
               tk.hp !== stats.hp ||
               tk.hpMax !== stats.hpMax ||
@@ -3850,6 +3998,7 @@ export default function App() {
               Boolean(tk.showPvin) !== Boolean(stats.showPvin) ||
               nameChanged ||
               formChanged ||
+              condsChanged ||
               nextPhoto !== (tk.photo || '') ||
               Boolean(tk.isPixelToken) !== Boolean(stats.isPixelToken)
             ) {
@@ -3875,6 +4024,7 @@ export default function App() {
                   pvin: stats.pvin,
                   pvinMax: stats.pvinMax,
                   showPvin: Boolean(stats.showPvin),
+                  conditions: nextConds,
                   userId,
                   actorName: stats.name,
                   createdAt: tk.createdAt || evNow,
@@ -4476,9 +4626,11 @@ export default function App() {
         })
       );
       const prevFogDocId = latestSceneFogDocIdsRef.current[scene.id];
+      const prevInitDocId = latestSceneInitDocIdsRef.current[scene.id];
       if (prevMetaDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevMetaDocId)).catch(() => {});
       if (prevMapDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevMapDocId)).catch(() => {});
       if (prevFogDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevFogDocId)).catch(() => {});
+      if (prevInitDocId) deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevInitDocId)).catch(() => {});
       if (activeScene.id === scene.id) {
         await writeVttState(nextActive, playersCanMove);
       }
@@ -4537,6 +4689,63 @@ export default function App() {
       return false;
     }
   }, [activeCampaign, user, activeScene, boardScenes, currentActorName]);
+
+  // Atualiza Rastreador de Iniciativa da Cena (Create-Only no Firestore — sincronizado em tempo real!)
+  const handleUpdateSceneInitiative = useCallback(async (initPatch, targetSceneId = null, announceEntry = null) => {
+    if (!activeCampaign || !user || !db) return false;
+    const scId = targetSceneId || activeScene.id;
+    const prevInit = boardInitiatives[scId] || createDefaultInitiative();
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const prevInitDocId = latestSceneInitDocIdsRef.current[scId];
+    const initDocId = `__scinit_${now}-${Math.floor(Math.random() * 9999)}`;
+
+    const nextEntries = Array.isArray(initPatch.entries) ? initPatch.entries : prevInit.entries;
+    const clampedIdx = nextEntries.length > 0
+      ? Math.max(0, Math.min(nextEntries.length - 1, Number(initPatch.currentIndex ?? prevInit.currentIndex) || 0))
+      : 0;
+
+    const nextInit = createDefaultInitiative({
+      active: initPatch.active !== undefined ? Boolean(initPatch.active) : Boolean(prevInit.active),
+      round: Math.max(1, Number(initPatch.round ?? prevInit.round) || 1),
+      currentIndex: clampedIdx,
+      entries: nextEntries,
+      updatedAt: now
+    });
+
+    setBoardInitiatives((prev) => ({ ...prev, [scId]: nextInit }));
+
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', initDocId),
+        sanitizeForFirestore({
+          id: initDocId,
+          type: 'board_scene_init',
+          sceneId: scId,
+          title: `Iniciativa: ${activeScene?.name || 'Cena'}`,
+          detail: 'Ordem de turnos do combate',
+          time,
+          createdAt: now,
+          updatedAt: now,
+          userId: user.uid,
+          actorName: currentActorName,
+          ...nextInit
+        })
+      );
+      latestSceneInitDocIdsRef.current[scId] = initDocId;
+      if (prevInitDocId && prevInitDocId !== initDocId) {
+        deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevInitDocId)).catch(() => {});
+      }
+      if (announceEntry) {
+        addLog(announceEntry);
+      }
+      return true;
+    } catch (err) {
+      console.error('Erro ao atualizar iniciativa:', err);
+      showToast('Erro ao sincronizar ordem de iniciativa.', 'error');
+      return false;
+    }
+  }, [activeCampaign, user, activeScene, boardInitiatives, currentActorName, addLog, showToast]);
 
   // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro (com Vantagem/Desvantagem!)
   const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit', creatureInfo = null) => {
@@ -6218,11 +6427,16 @@ export default function App() {
               campaignSheets={campaignSheets}
               personalSheets={sheets}
               digimonCatalog={catalogs.digimons.items}
+              frontierDigispirits={frontierDigispirits.items}
+              conditionCatalog={catalogs.condicoes.items}
               bestiary={bestiary}
               isSyncingBestiary={isSyncingBestiary}
               bestiaryLastSync={bestiaryLastSync}
               onSyncBestiary={() => syncBestiary(false)}
               onRollBestiaryAction={handleRollBestiaryAction}
+              sceneInitiative={boardInitiatives[activeScene.id] || createDefaultInitiative()}
+              onUpdateInitiative={handleUpdateSceneInitiative}
+              onAddBoardLog={addLog}
               rollMode={rollMode}
               setRollMode={setRollMode}
               onBoardRollD20={(label, bonus) => rollD20(label, bonus)}
@@ -15957,9 +16171,10 @@ function TokenMiniSheet({
 
 function TacticalBoard({
   campaign, user, isGM, boardConfig, scenes = [], activeScene, allTokens = [], tokens,
-  campaignSheets, personalSheets, digimonCatalog = [],
+  campaignSheets, personalSheets, digimonCatalog = [], frontierDigispirits = [], conditionCatalog = [],
   bestiary = [], isSyncingBestiary = false, bestiaryLastSync = null,
   onSyncBestiary, onRollBestiaryAction,
+  sceneInitiative, onUpdateInitiative, onAddBoardLog,
   rollMode = 'normal', setRollMode,
   onBoardRollD20, onBoardRollSheetDamage, onBoardUseSheetPower, onBoardQuickUpdateSheet, onBoardOpenFullSheet,
   onUpdateConfig, onUpdateFog, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
@@ -15995,7 +16210,12 @@ function TacticalBoard({
   const [expandedBestiaryId, setExpandedBestiaryId] = useState(null);
 
   const [showAddModal, setShowAddModal] = useState(false);
-  const [addTab, setAddTab] = useState('sheets'); // 'sheets' | 'custom'
+  const [addTab, setAddTab] = useState('sheets'); // 'sheets' | 'pixel_library' | 'custom'
+  const [pixelLibFilter, setPixelLibFilter] = useState('all'); // 'all' | 'custom' | 'bestiary' | 'frontier' | 'catalog'
+  const [pixelLibSearch, setPixelLibSearch] = useState('');
+  const [showInitiativeBar, setShowInitiativeBar] = useState(false);
+  const [showConditionPicker, setShowConditionPicker] = useState(false);
+  const [copiedSlugList, setCopiedSlugList] = useState(false);
 
   // Inputs de Cenas
   const [newSceneName, setNewSceneName] = useState('');
@@ -16091,7 +16311,13 @@ function TacticalBoard({
 
   useEffect(() => {
     setSliderScaleDraft(null);
+    setShowConditionPicker(false);
   }, [selectedTokenId]);
+
+  const activeInitiative = sceneInitiative || createDefaultInitiative();
+  useEffect(() => {
+    if (activeInitiative.active) setShowInitiativeBar(true);
+  }, [activeInitiative.active, activeScene?.id]);
 
   // Helper central de seleção + detecção de 2º clique / duplo clique para abrir Ficha Reduzida no canto
   const handleTokenTapSelection = useCallback((tkKey) => {
@@ -16668,6 +16894,430 @@ function TacticalBoard({
     };
   }, [clientToGrid, gridType, cols, rows, tokens, tool, applyFogBrushAt, onUpsertToken, onUpdateFog, onUpdateConfig, revealAroundToken, handleTokenTapSelection, showToast]);
 
+  // ============================================================================
+  // ETAPA 1 VTT: CONDIÇÕES SINCRONIZADAS, RASTREADOR DE INICIATIVA & PIXEL-ART
+  // ============================================================================
+  const officialConditionsList = useMemo(
+    () => (Array.isArray(conditionCatalog) && conditionCatalog.length > 0 ? conditionCatalog : FALLBACK_CONDITIONS),
+    [conditionCatalog]
+  );
+
+  const getConditionDesc = useCallback((condName) => {
+    const norm = normalizeText(condName);
+    const match = officialConditionsList.find((c) => normalizeText(c.name) === norm || normalizeText(c.name).includes(norm));
+    return match?.desc || '';
+  }, [officialConditionsList]);
+
+  const getEffectiveTokenConditions = useCallback((tk) => {
+    if (!tk) return [];
+    const linked = resolveTokenLinkedSheet(tk);
+    if (linked) {
+      const sys = getEntitySistema(linked);
+      if (sys === SISTEMA_FRONTIER) {
+        return mergeUniqueConditions(linked.tamer?.conditions, linked.digimons?.[0]?.conditions, tk.conditions);
+      }
+      if (tk.linkedKind === 'tamer') {
+        return mergeUniqueConditions(linked.tamer?.conditions, tk.conditions);
+      }
+      const d = linked.digimons?.[tk.linkedDigimonIdx || 0] || linked.digimons?.[0];
+      return mergeUniqueConditions(d?.conditions, tk.conditions);
+    }
+    return mergeUniqueConditions(tk.conditions);
+  }, [resolveTokenLinkedSheet]);
+
+  const handleToggleTokenCondition = useCallback((tk, condName) => {
+    if (!tk || !condName) return;
+    const normTarget = normalizeText(condName);
+    const currentList = getEffectiveTokenConditions(tk);
+    const exists = currentList.some((c) => normalizeText(c) === normTarget);
+    const nextList = exists
+      ? currentList.filter((c) => normalizeText(c) !== normTarget)
+      : [...currentList, condName];
+
+    const linked = resolveTokenLinkedSheet(tk);
+    const canEditSheet = Boolean(linked && (!linked.ownerId || linked.ownerId === user?.uid));
+
+    if (canEditSheet) {
+      onBoardQuickUpdateSheet?.(linked, (s) => {
+        const sys = getEntitySistema(s);
+        if (sys === SISTEMA_FRONTIER) {
+          const tConds = mergeUniqueConditions(s.tamer?.conditions);
+          const hasT = tConds.some((c) => normalizeText(c) === normTarget);
+          const nextT = hasT ? tConds.filter((c) => normalizeText(c) !== normTarget) : [...tConds, condName];
+          const digis = (s.digimons || []).map((d, idx) =>
+            idx === 0 ? { ...d, conditions: nextT } : d
+          );
+          return { ...s, tamer: { ...s.tamer, conditions: nextT }, digimons: digis };
+        }
+        if (tk.linkedKind === 'tamer') {
+          const tConds = mergeUniqueConditions(s.tamer?.conditions);
+          const hasT = tConds.some((c) => normalizeText(c) === normTarget);
+          const nextT = hasT ? tConds.filter((c) => normalizeText(c) !== normTarget) : [...tConds, condName];
+          return { ...s, tamer: { ...s.tamer, conditions: nextT } };
+        }
+        const dIdx = tk.linkedDigimonIdx || 0;
+        const digis = [...(s.digimons || [])];
+        const curD = digis[dIdx] || digis[0];
+        if (!curD) return s;
+        const dConds = mergeUniqueConditions(curD.conditions);
+        const hasD = dConds.some((c) => normalizeText(c) === normTarget);
+        const nextD = hasD ? dConds.filter((c) => normalizeText(c) !== normTarget) : [...dConds, condName];
+        digis[dIdx] = { ...curD, conditions: nextD };
+        return { ...s, digimons: digis };
+      });
+    }
+
+    if (!canEditSheet && linked && exists) {
+      const sys = getEntitySistema(linked);
+      const sheetConds = sys === SISTEMA_FRONTIER
+        ? mergeUniqueConditions(linked.tamer?.conditions, linked.digimons?.[0]?.conditions)
+        : (tk.linkedKind === 'tamer'
+            ? mergeUniqueConditions(linked.tamer?.conditions)
+            : mergeUniqueConditions((linked.digimons?.[tk.linkedDigimonIdx || 0] || linked.digimons?.[0])?.conditions));
+      if (sheetConds.some((c) => normalizeText(c) === normTarget)) {
+        showToast?.(`"${condName}" está marcada na ficha do jogador (peça para desmarcar na ficha).`, 'info');
+      }
+    }
+
+    onUpsertToken({ ...tk, conditions: nextList });
+  }, [getEffectiveTokenConditions, resolveTokenLinkedSheet, user, onBoardQuickUpdateSheet, onUpsertToken, showToast]);
+
+  const handleClearTokenConditions = useCallback((tk) => {
+    if (!tk) return;
+    const linked = resolveTokenLinkedSheet(tk);
+    const canEditSheet = Boolean(linked && (!linked.ownerId || linked.ownerId === user?.uid));
+    if (canEditSheet) {
+      onBoardQuickUpdateSheet?.(linked, (s) => {
+        const sys = getEntitySistema(s);
+        if (sys === SISTEMA_FRONTIER) {
+          const digis = (s.digimons || []).map((d, idx) => (idx === 0 ? { ...d, conditions: [] } : d));
+          return { ...s, tamer: { ...s.tamer, conditions: [] }, digimons: digis };
+        }
+        if (tk.linkedKind === 'tamer') {
+          return { ...s, tamer: { ...s.tamer, conditions: [] } };
+        }
+        const dIdx = tk.linkedDigimonIdx || 0;
+        const digis = [...(s.digimons || [])];
+        if (digis[dIdx]) digis[dIdx] = { ...digis[dIdx], conditions: [] };
+        return { ...s, digimons: digis };
+      });
+    }
+    onUpsertToken({ ...tk, conditions: [] });
+  }, [resolveTokenLinkedSheet, user, onBoardQuickUpdateSheet, onUpsertToken]);
+
+  // Foca a câmera suavemente em um token específico da cena
+  const focusTokenOnMap = useCallback((tk) => {
+    if (!tk) return;
+    const tkKey = tk.tokenId || tk.id;
+    setSelectedTokenId(tkKey);
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const c = getCellCenter(Number(tk.x) || 0, Number(tk.y) || 0, 1);
+    const curZ = zoomRef.current;
+    const nextPan = {
+      x: Math.round(vp.clientWidth / 2 - c.cx * curZ),
+      y: Math.round(vp.clientHeight / 2 - c.cy * curZ)
+    };
+    panRef.current = nextPan;
+    setPan(nextPan);
+  }, [getCellCenter]);
+
+  const sortInitEntries = useCallback((entries) => {
+    return [...(entries || [])].sort((a, b) => {
+      const diff = (Number(b.value) || 0) - (Number(a.value) || 0);
+      if (diff !== 0) return diff;
+      const bDiff = (Number(b.bonus) || 0) - (Number(a.bonus) || 0);
+      if (bDiff !== 0) return bDiff;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }, []);
+
+  const buildInitEntryForToken = useCallback((tk, rolledValue = null) => {
+    const tkKey = tk.tokenId || tk.id;
+    const linked = resolveTokenLinkedSheet(tk);
+    const best = resolveTokenBestiaryData(tk);
+    const { bonus, detail } = computeTokenInitiativeBonus(tk, linked, best);
+    const die = rolledValue !== null ? null : rollDie(20);
+    const value = rolledValue !== null ? Number(rolledValue) : Math.max(1, die + bonus);
+    return {
+      tokenId: tkKey,
+      name: tk.name || 'Combatente',
+      photo: tk.photo || '',
+      color: tk.color || '#22d3ee',
+      isDigimon: Boolean(tk.isDigimon || tk.linkedKind === 'digimon'),
+      isPixelToken: Boolean(tk.isPixelToken),
+      isEnemy: Boolean(tk.isEnemy),
+      ownerId: tk.ownerId || '',
+      value,
+      bonus,
+      bonusDetail: detail,
+      die
+    };
+  }, [resolveTokenLinkedSheet, resolveTokenBestiaryData]);
+
+  const activeTurnEntry = useMemo(() => {
+    if (!activeInitiative.active || !activeInitiative.entries.length) return null;
+    const idx = Math.max(0, Math.min(activeInitiative.entries.length - 1, activeInitiative.currentIndex || 0));
+    return activeInitiative.entries[idx] || null;
+  }, [activeInitiative]);
+
+  const activeTurnTokenId = activeTurnEntry?.tokenId || null;
+
+  const handleRollAllInitiative = useCallback(async () => {
+    if (!isGM) return;
+    if (tokens.length === 0) {
+      showToast('Coloque pelo menos 1 token na cena antes de rolar iniciativa.', 'info');
+      return;
+    }
+    const rolledEntries = sortInitEntries(tokens.map((tk) => buildInitEntryForToken(tk)));
+    const summary = rolledEntries
+      .map((e, i) => `${i + 1}º ${e.name}: ${e.value} (${e.die !== null ? `d20=${e.die}` : 'fixo'}${e.bonus !== 0 ? ` ${formatMod(e.bonus)}` : ''})`)
+      .join(' • ');
+
+    await onUpdateInitiative?.(
+      { active: true, round: 1, currentIndex: 0, entries: rolledEntries },
+      activeScene?.id,
+      {
+        type: 'roll',
+        title: `⚔️ Combate Iniciado — Rodada 1 (${activeScene?.name || 'Cena'})`,
+        total: rolledEntries[0]?.value,
+        detail: `Ordem: ${summary}`
+      }
+    );
+    setShowInitiativeBar(true);
+    const firstTk = tokens.find((t) => (t.tokenId || t.id) === rolledEntries[0]?.tokenId);
+    if (firstTk) focusTokenOnMap(firstTk);
+    showToast(`Iniciativa rolada para ${rolledEntries.length} combatentes! Turno de ${rolledEntries[0]?.name}.`, 'success');
+  }, [isGM, tokens, sortInitEntries, buildInitEntryForToken, onUpdateInitiative, activeScene, focusTokenOnMap, showToast]);
+
+  const handleRollSingleInitiative = useCallback(async (tk) => {
+    if (!tk) return;
+    if (!isGM && tk.ownerId !== user?.uid) {
+      showToast('Você só pode rolar iniciativa dos seus próprios tokens.', 'info');
+      return;
+    }
+    const entry = buildInitEntryForToken(tk);
+    const curActiveId = activeTurnTokenId;
+    const filtered = (activeInitiative.entries || []).filter((e) => e.tokenId !== entry.tokenId);
+    const nextEntries = sortInitEntries([...filtered, entry]);
+    let nextIndex = activeInitiative.currentIndex || 0;
+    if (activeInitiative.active && curActiveId) {
+      const foundIdx = nextEntries.findIndex((e) => e.tokenId === curActiveId);
+      if (foundIdx !== -1) nextIndex = foundIdx;
+    }
+    await onUpdateInitiative?.(
+      {
+        active: activeInitiative.active || nextEntries.length > 0,
+        round: activeInitiative.round || 1,
+        currentIndex: nextIndex,
+        entries: nextEntries
+      },
+      activeScene?.id,
+      {
+        type: 'roll',
+        title: `Iniciativa: ${entry.name}`,
+        total: entry.value,
+        detail: `1d20 [${entry.die}] ${formatMod(entry.bonus)} (${entry.bonusDetail})`,
+        dice3d: { sides: 20, rolls: [entry.die], chosen: entry.die, bonus: entry.bonus, mode: 'normal' }
+      }
+    );
+    setShowInitiativeBar(true);
+    showToast(`Iniciativa de ${entry.name}: ${entry.value}!`, 'success');
+  }, [isGM, user, buildInitEntryForToken, activeTurnTokenId, activeInitiative, sortInitEntries, onUpdateInitiative, activeScene, showToast]);
+
+  const handleStepTurn = useCallback(async (delta = 1) => {
+    if (!isGM) return;
+    const entries = activeInitiative.entries || [];
+    if (entries.length === 0) return;
+
+    let nextIdx = (activeInitiative.currentIndex || 0) + delta;
+    let nextRound = Math.max(1, Number(activeInitiative.round) || 1);
+    if (nextIdx >= entries.length) {
+      nextIdx = 0;
+      nextRound += 1;
+    } else if (nextIdx < 0) {
+      nextIdx = entries.length - 1;
+      nextRound = Math.max(1, nextRound - 1);
+    }
+
+    const nextEntry = entries[nextIdx];
+    const targetTk = tokens.find((t) => (t.tokenId || t.id) === nextEntry?.tokenId);
+    const conds = targetTk ? getEffectiveTokenConditions(targetTk) : [];
+    const reminders = [];
+    if (conds.some((c) => normalizeText(c).includes('QUEIMADO'))) reminders.push('🔥 Queimado (1d4 fogo)');
+    if (conds.some((c) => normalizeText(c).includes('SANGRANDO'))) reminders.push('🩸 Sangrando (1d4 PV)');
+    if (conds.some((c) => normalizeText(c).includes('ATORDOADO'))) reminders.push('⚡ Atordoado');
+    if (conds.some((c) => normalizeText(c).includes('EXAUSTO'))) reminders.push('🪫 Exausto (sem evoluir)');
+
+    await onUpdateInitiative?.(
+      { active: true, round: nextRound, currentIndex: nextIdx, entries },
+      activeScene?.id,
+      {
+        type: 'power',
+        title: `⚔️ Turno de ${nextEntry?.name || 'Combatente'} — Rodada ${nextRound}`,
+        detail: reminders.length > 0
+          ? `Iniciativa ${nextEntry?.value} • Lembretes: ${reminders.join(' | ')}`
+          : `Iniciativa ${nextEntry?.value} • Sua vez de agir no tabuleiro!`
+      }
+    );
+    if (targetTk) focusTokenOnMap(targetTk);
+  }, [isGM, activeInitiative, tokens, getEffectiveTokenConditions, onUpdateInitiative, activeScene, focusTokenOnMap]);
+
+  const handleUpdateInitValue = useCallback(async (tokenId, newVal) => {
+    if (!isGM) return;
+    const parsed = Math.max(0, Number(newVal) || 0);
+    const curActiveId = activeTurnTokenId;
+    const updated = (activeInitiative.entries || []).map((e) =>
+      e.tokenId === tokenId ? { ...e, value: parsed, die: null } : e
+    );
+    const sorted = sortInitEntries(updated);
+    const nextIdx = curActiveId ? Math.max(0, sorted.findIndex((e) => e.tokenId === curActiveId)) : 0;
+    await onUpdateInitiative?.({ entries: sorted, currentIndex: nextIdx }, activeScene?.id);
+  }, [isGM, activeTurnTokenId, activeInitiative.entries, sortInitEntries, onUpdateInitiative, activeScene]);
+
+  const handleRemoveInitEntry = useCallback(async (tokenId) => {
+    if (!isGM) return;
+    const nextEntries = (activeInitiative.entries || []).filter((e) => e.tokenId !== tokenId);
+    const nextIdx = nextEntries.length > 0 ? Math.min(activeInitiative.currentIndex || 0, nextEntries.length - 1) : 0;
+    await onUpdateInitiative?.(
+      { active: nextEntries.length > 0 && activeInitiative.active, entries: nextEntries, currentIndex: nextIdx },
+      activeScene?.id
+    );
+  }, [isGM, activeInitiative, onUpdateInitiative, activeScene]);
+
+  const handleEndCombat = useCallback(async () => {
+    if (!isGM) return;
+    await onUpdateInitiative?.(
+      { active: false, round: 1, currentIndex: 0, entries: [] },
+      activeScene?.id,
+      { type: 'info', title: 'Combate Encerrado', detail: `Rastreador de iniciativa limpo na cena "${activeScene?.name || 'Cena'}".` }
+    );
+    showToast('Combate encerrado e iniciativa limpa.', 'info');
+  }, [isGM, onUpdateInitiative, activeScene, showToast]);
+
+  // Biblioteca Unificada de Tokens Pixel-Art (Bestiário + Frontier + Catálogo Oficial + public/tokens/<slug>.png)
+  const pixelLibraryItems = useMemo(() => {
+    const byKey = new Map();
+    const register = (item) => {
+      const key = normalizeText(item.name);
+      if (!key) return;
+      const slug = slugifyTokenName(item.name);
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, {
+          ...item,
+          slug,
+          filename: `${slug}.png`,
+          hasCustomSprite: Boolean(isValidImageUrl(item.photo) && item.photoIsCustom)
+        });
+      } else {
+        byKey.set(key, {
+          ...existing,
+          photo: existing.photo || item.photo || '',
+          hasCustomSprite: existing.hasCustomSprite || Boolean(isValidImageUrl(item.photo) && item.photoIsCustom),
+          bestiaryCreature: existing.bestiaryCreature || item.bestiaryCreature || null,
+          sources: Array.from(new Set([...(existing.sources || [existing.source]), item.source]))
+        });
+      }
+    };
+
+    (bestiary || []).forEach((cr) => {
+      register({
+        id: `pix-b-${cr.id}`,
+        name: cr.name,
+        source: 'bestiary',
+        sources: ['bestiary'],
+        badge: `Bestiário • ${cr.stage}`,
+        element: cr.element || 'Neutro',
+        photo: cr.tokenPhoto || '',
+        photoIsCustom: Boolean(cr.tokenPhoto),
+        bestiaryCreature: cr
+      });
+    });
+
+    (frontierDigispirits || []).forEach((sp) => {
+      const stLabel = FRONTIER_STAGES.find((s) => s.id === sp.stage)?.short || 'Frontier';
+      register({
+        id: `pix-f-${sp.id}`,
+        name: sp.name,
+        source: 'frontier',
+        sources: ['frontier'],
+        badge: `Frontier • ${stLabel}`,
+        element: sp.element || 'Neutro',
+        photo: sp.photo || '',
+        photoIsCustom: Boolean(sp.photo),
+        bestiaryCreature: null
+      });
+    });
+
+    (digimonCatalog || []).forEach((d) => {
+      register({
+        id: `pix-c-${d.id}`,
+        name: d.name,
+        source: 'catalog',
+        sources: ['catalog'],
+        badge: `Catálogo • ${d.type || 'Digimon'}`,
+        element: d.element || 'Neutro',
+        photo: d.photo || '',
+        photoIsCustom: false,
+        bestiaryCreature: null
+      });
+    });
+
+    return Array.from(byKey.values());
+  }, [bestiary, frontierDigispirits, digimonCatalog]);
+
+  const filteredPixelLibrary = useMemo(() => {
+    const q = normalizeText(pixelLibSearch);
+    return pixelLibraryItems.filter((item) => {
+      if (pixelLibFilter === 'custom' && !item.hasCustomSprite) return false;
+      if (pixelLibFilter === 'bestiary' && !(item.sources || []).includes('bestiary')) return false;
+      if (pixelLibFilter === 'frontier' && !(item.sources || []).includes('frontier')) return false;
+      if (pixelLibFilter === 'catalog' && !(item.sources || []).includes('catalog')) return false;
+      if (!q) return true;
+      return (
+        normalizeText(item.name).includes(q) ||
+        normalizeText(item.slug).includes(q) ||
+        normalizeText(item.element).includes(q) ||
+        normalizeText(item.badge).includes(q)
+      );
+    });
+  }, [pixelLibraryItems, pixelLibFilter, pixelLibSearch]);
+
+  const handleSpawnPixelLibraryItem = (item) => {
+    if (item.bestiaryCreature) {
+      handleSpawnBestiaryCreature(item.bestiaryCreature);
+      return;
+    }
+    const spot = findFreeSpot(1);
+    onUpsertToken({
+      sceneId: activeScene?.id || DEFAULT_SCENE_ID,
+      ownerId: user?.uid || 'gm',
+      ownerName: isGM ? 'Mestre' : (user?.displayName || 'Domador'),
+      linkedSheetId: null,
+      linkedKind: 'digimon',
+      hasVision: !isGM,
+      isEnemy: isGM,
+      name: item.name,
+      photo: item.hasCustomSprite ? item.photo : '',
+      isPixelToken: true,
+      color: (item.sources || []).includes('frontier') ? '#f97316' : (isGM ? '#f43f5e' : '#22d3ee'),
+      x: spot.x,
+      y: spot.y,
+      size: 1,
+      tokenScale: 1,
+      hp: 40,
+      hpMax: 40,
+      hpTemp: 0,
+      pvin: 0,
+      pvinMax: 0,
+      showPvin: false,
+      conditions: [],
+      isDigimon: true
+    });
+    showToast(`Sprite "${item.name}" colocado no tabuleiro!`, 'success');
+  };
+
   const handleImportSheetToken = (sh, kind, digimonIdx = 0) => {
     if (!user) return;
     const stats = computeSheetTokenStats(sh, kind, digimonIdx);
@@ -16697,6 +17347,7 @@ function TacticalBoard({
       pvin: stats.pvin,
       pvinMax: stats.pvinMax,
       showPvin: Boolean(stats.showPvin),
+      conditions: Array.isArray(stats.conditions) ? stats.conditions : [],
       isDigimon: kind === 'digimon'
     };
     onUpsertToken(newTk);
@@ -16736,6 +17387,7 @@ function TacticalBoard({
       pvin: 0,
       pvinMax: 0,
       showPvin: false,
+      conditions: [],
       isDigimon: true,
       bestiaryData: {
         stage: creature.stage,
@@ -16792,6 +17444,7 @@ function TacticalBoard({
       pvin,
       pvinMax,
       showPvin: Boolean(customToken.showPvin && pvinMax > 0),
+      conditions: [],
       isDigimon: Boolean(customToken.isDigimon)
     };
     onUpsertToken(newTk);
@@ -16987,6 +17640,26 @@ function TacticalBoard({
             <span className="hidden sm:inline">{isGM ? 'Tokens' : 'Meu Token'}</span>
           </button>
 
+          {/* INICIATIVA / ORDEM DE TURNOS */}
+          <button
+            type="button"
+            onClick={() => setShowInitiativeBar((p) => !p)}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
+              activeInitiative.active
+                ? 'bg-gradient-to-r from-amber-600 to-orange-600 border-amber-300 text-white shadow shadow-amber-950/60'
+                : showInitiativeBar
+                  ? 'bg-amber-950/80 border-amber-400/70 text-amber-200'
+                  : 'bg-slate-900 hover:bg-slate-800 border-amber-500/40 text-amber-300'
+            }`}
+            title="Abrir ou recolher o Rastreador de Iniciativa (Ordem de Turnos)"
+          >
+            <Swords className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Iniciativa</span>
+            {activeInitiative.active && (
+              <span className="bg-black/35 px-1.5 rounded text-[10px] font-black">R{activeInitiative.round}</span>
+            )}
+          </button>
+
           {/* FERRAMENTAS EXCLUSIVAS DO MESTRE: BESTIÁRIO, MAPA & GRADE, NÉVOA, TRAVA */}
           {isGM && (
             <>
@@ -17103,6 +17776,216 @@ function TacticalBoard({
           </button>
         </div>
       </div>
+
+      {/* RASTREADOR DE INICIATIVA — ORDEM DE TURNOS DA CENA (SINCRONIZADO EM TEMPO REAL) */}
+      {(showInitiativeBar || activeInitiative.active) && (() => {
+        const visibleEntries = (activeInitiative.entries || []).filter((entry) => {
+          if (isGM) return true;
+          const tk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
+          if (!tk) return !entry.isEnemy;
+          return isTokenRevealedInFog(tk);
+        });
+        const mySceneTokens = tokens.filter((tk) => tk.ownerId === user?.uid);
+
+        return (
+          <div className="shrink-0 z-20 bg-[#080d1a]/95 border-b border-amber-500/35 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-lg">
+            {/* Esquerda: Status da Rodada + Controles de Turno */}
+            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/45 text-amber-200 text-xs font-black">
+                <Swords className="w-3.5 h-3.5 text-amber-400" />
+                <span>{activeInitiative.active ? `Rodada ${activeInitiative.round}` : 'Iniciativa'}</span>
+              </div>
+
+              {isGM && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleRollAllInitiative}
+                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-[11px] font-black flex items-center gap-1 shadow transition"
+                    title="Rola 1d20 + Iniciativa para todos os tokens na cena e ordena os turnos"
+                  >
+                    <Dices className="w-3.5 h-3.5" />
+                    <span>{activeInitiative.entries.length > 0 ? 'Rerolar Todos' : 'Rolar Todos'}</span>
+                  </button>
+
+                  {activeInitiative.entries.length > 0 && (
+                    <div className="inline-flex items-center bg-slate-950 rounded-lg border border-slate-700 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleStepTurn(-1)}
+                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-bold flex items-center"
+                        title="Turno Anterior"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStepTurn(1)}
+                        className="px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 transition"
+                        title="Avançar para o Próximo Turno (anuncia no chat da mesa)"
+                      >
+                        <span>Próximo Turno</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedToken && !activeInitiative.entries.some((e) => e.tokenId === (selectedToken.tokenId || selectedToken.id)) && (
+                    <button
+                      type="button"
+                      onClick={() => handleRollSingleInitiative(selectedToken)}
+                      className="px-2 py-1 rounded-lg bg-cyan-950/75 hover:bg-cyan-900 border border-cyan-500/45 text-cyan-200 text-[11px] font-bold flex items-center gap-1"
+                      title={`Rolar iniciativa e adicionar ${selectedToken.name} à ordem`}
+                    >
+                      <Plus className="w-3 h-3" /> {selectedToken.name}
+                    </button>
+                  )}
+
+                  {activeInitiative.entries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleEndCombat}
+                      className="px-2 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1"
+                      title="Encerrar combate e limpar ordem de iniciativa"
+                    >
+                      <RotateCcw className="w-3 h-3" /> <span className="hidden md:inline">Encerrar</span>
+                    </button>
+                  )}
+                </>
+              )}
+
+              {!isGM && mySceneTokens.length > 0 && (
+                <div className="flex items-center gap-1 flex-wrap">
+                  {mySceneTokens.map((mt) => {
+                    const mtKey = mt.tokenId || mt.id;
+                    const alreadyRolled = (activeInitiative.entries || []).some((e) => e.tokenId === mtKey);
+                    return (
+                      <button
+                        key={mtKey}
+                        type="button"
+                        onClick={() => handleRollSingleInitiative(mt)}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
+                          alreadyRolled
+                            ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                            : 'bg-amber-500/20 hover:bg-amber-500/35 border-amber-400/60 text-amber-200'
+                        }`}
+                        title={`Rolar iniciativa para ${mt.name}`}
+                      >
+                        <Dices className="w-3 h-3" />
+                        <span>{alreadyRolled ? `Rerolar ${mt.name}` : `Rolar ${mt.name}`}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Centro: Lista Horizontal de Combatentes */}
+            <div className="flex-1 min-w-[200px] flex items-center gap-1.5 overflow-x-auto py-0.5">
+              {visibleEntries.length === 0 ? (
+                <span className="text-[11px] text-slate-400 italic px-1">
+                  {isGM
+                    ? 'Nenhum combatente na fila ainda — clique em "Rolar Todos" ou selecione um token para adicionar.'
+                    : 'Aguardando o Mestre iniciar a ordem de iniciativa ou role a iniciativa do seu token.'}
+                </span>
+              ) : (
+                visibleEntries.map((entry) => {
+                  const isCurrent = activeInitiative.active && entry.tokenId === activeTurnTokenId;
+                  const liveTk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
+                  const liveHp = liveTk ? Math.max(0, Number(liveTk.hp ?? liveTk.hpMax ?? 0)) : null;
+                  const liveHpMax = liveTk ? Math.max(1, Number(liveTk.hpMax) || 1) : null;
+                  const liveConds = liveTk ? getEffectiveTokenConditions(liveTk) : [];
+
+                  return (
+                    <div
+                      key={entry.tokenId}
+                      onClick={() => { if (liveTk) focusTokenOnMap(liveTk); }}
+                      className={`group shrink-0 flex items-center gap-1.5 px-2 py-1 rounded-xl border cursor-pointer transition ${
+                        isCurrent
+                          ? 'bg-amber-500/25 border-amber-300 text-white shadow-md shadow-amber-950/60 ring-1 ring-amber-300/60'
+                          : 'bg-slate-950/85 border-slate-800 hover:border-cyan-500/50 text-slate-200'
+                      } ${liveHp === 0 ? 'opacity-50 grayscale' : ''}`}
+                      title={`${entry.name} • Iniciativa ${entry.value} (${entry.bonusDetail || '+0'}) — Clique para focar no mapa`}
+                    >
+                      {isGM ? (
+                        <input
+                          type="number"
+                          value={entry.value}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => handleUpdateInitValue(entry.tokenId, e.target.value)}
+                          className={`w-9 rounded-md px-1 py-0.5 text-center font-mono text-[11px] font-black outline-none border ${
+                            isCurrent
+                              ? 'bg-amber-400 text-slate-950 border-amber-200'
+                              : 'bg-slate-900 text-amber-300 border-slate-700 focus:border-amber-400'
+                          }`}
+                          title="Editar valor de iniciativa manualmente"
+                        />
+                      ) : (
+                        <span className={`min-w-[24px] px-1.5 py-0.5 rounded-md text-center font-mono text-[11px] font-black ${
+                          isCurrent ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-amber-300'
+                        }`}>
+                          {entry.value}
+                        </span>
+                      )}
+
+                      <div
+                        className="w-6 h-6 rounded-full overflow-hidden bg-slate-900 flex items-center justify-center shrink-0"
+                        style={{ border: `2px solid ${liveTk?.color || entry.color || '#22d3ee'}` }}
+                      >
+                        <TokenAvatar
+                          name={liveTk?.name || entry.name}
+                          photo={liveTk?.photo || entry.photo}
+                          isDigimon={Boolean(liveTk?.isDigimon ?? entry.isDigimon)}
+                          pixelated={Boolean(liveTk?.isPixelToken ?? entry.isPixelToken)}
+                        />
+                      </div>
+
+                      <div className="min-w-0 max-w-[110px]">
+                        <div className="text-[11px] font-extrabold truncate leading-tight flex items-center gap-1">
+                          {isCurrent && <span className="text-amber-300">▶</span>}
+                          <span className="truncate">{liveTk?.name || entry.name}</span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[9px] text-slate-400 leading-tight">
+                          {liveHp !== null && (
+                            <span className={liveHp === 0 ? 'text-rose-400 font-bold' : 'text-emerald-300'}>
+                              PV {liveHp}/{liveHpMax}
+                            </span>
+                          )}
+                          {liveConds.slice(0, 2).map((c) => (
+                            <span key={c} title={c}>{getConditionVisual(c).emoji}</span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {isGM && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); handleRemoveInitEntry(entry.tokenId); }}
+                          className="p-0.5 rounded text-slate-500 hover:text-rose-400 opacity-60 group-hover:opacity-100"
+                          title="Remover da iniciativa"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {!activeInitiative.active && (
+              <button
+                type="button"
+                onClick={() => setShowInitiativeBar(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white shrink-0"
+                title="Fechar barra de iniciativa"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ÁREA DO MAPA EM TELA CHEIA */}
       <div className="flex-1 relative min-h-0 overflow-hidden">
@@ -18057,6 +18940,8 @@ function TacticalBoard({
               const isDragging = dragState?.tokenId === tkKey && dragState.moved;
               const isResizingThis = resizeState?.tokenId === tkKey;
               const isSelected = selectedTokenId === tkKey;
+              const isActiveTurn = Boolean(activeTurnTokenId && activeTurnTokenId === tkKey);
+              const tokenConditions = getEffectiveTokenConditions(tk);
               const draggable = tool === 'move' && !spacePressed && canDragToken(tk);
 
               const liveScale = isResizingThis
@@ -18157,7 +19042,7 @@ function TacticalBoard({
                     width: `${tokenW}px`,
                     height: `${tokenH}px`,
                     touchAction: 'none',
-                    zIndex: (isDragging || isResizingThis) ? 40 : isSelected ? 28 : (20 + Math.min(18, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
+                    zIndex: (isDragging || isResizingThis) ? 40 : isActiveTurn ? 32 : isSelected ? 28 : (20 + Math.min(18, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
                   }}
                   className={`group absolute overflow-visible flex flex-col items-center justify-end transition-transform ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
@@ -18211,6 +19096,43 @@ function TacticalBoard({
                             <Skull className="w-4 h-4 text-rose-400" />
                           </div>
                         </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* DESTAQUE DOURADO DO TURNO ATUAL NA INICIATIVA */}
+                  {isActiveTurn && (
+                    <>
+                      <div className="pointer-events-none absolute -bottom-1 inset-x-0 h-3.5 rounded-full bg-amber-400/75 blur-[3px] animate-pulse z-10" />
+                      <div className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full bg-gradient-to-r from-amber-400 to-orange-400 border border-white text-[8px] font-black text-slate-950 whitespace-nowrap shadow-lg z-30 animate-bounce">
+                        ⚔️ TURNO
+                      </div>
+                    </>
+                  )}
+
+                  {/* ÍCONES DE CONDIÇÕES ATIVAS NO TOKEN (SINCRONIZADOS COM A FICHA) */}
+                  {tokenConditions.length > 0 && (
+                    <div className="absolute -top-1.5 -left-1.5 z-30 flex flex-wrap gap-0.5 max-w-[78px] pointer-events-auto">
+                      {tokenConditions.slice(0, 4).map((cond) => {
+                        const vis = getConditionVisual(cond);
+                        const desc = getConditionDesc(cond);
+                        return (
+                          <span
+                            key={cond}
+                            title={desc ? `${cond}: ${desc}` : cond}
+                            className={`inline-flex items-center justify-center w-4 h-4 rounded-full border text-[9px] leading-none shadow-md ${vis.cls}`}
+                          >
+                            {vis.emoji}
+                          </span>
+                        );
+                      })}
+                      {tokenConditions.length > 4 && (
+                        <span
+                          title={tokenConditions.slice(4).join(', ')}
+                          className="inline-flex items-center justify-center px-1 h-4 rounded-full bg-slate-950/95 border border-amber-400/80 text-[8px] font-black text-amber-200 shadow"
+                        >
+                          +{tokenConditions.length - 4}
+                        </span>
                       )}
                     </div>
                   )}
@@ -18373,6 +19295,39 @@ function TacticalBoard({
                   </button>
                 )}
 
+                {canControlToken(selectedToken) && (() => {
+                  const selConds = getEffectiveTokenConditions(selectedToken);
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setShowConditionPicker((p) => !p)}
+                        title="Aplicar ou remover condições (sincroniza com a ficha)"
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
+                          showConditionPicker
+                            ? 'bg-amber-600 border-amber-300 text-white shadow'
+                            : selConds.length > 0
+                              ? 'bg-amber-950/75 hover:bg-amber-900/80 border-amber-400/60 text-amber-200'
+                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                        }`}
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        <span>Condições{selConds.length > 0 ? ` (${selConds.length})` : ''}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRollSingleInitiative(selectedToken)}
+                        title="Rolar 1d20 + Iniciativa para este token e adicionar à fila de turnos"
+                        className="px-2 py-1 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1 transition"
+                      >
+                        <Dices className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Inic.</span>
+                      </button>
+                    </>
+                  );
+                })()}
+
                 {canControlToken(selectedToken) && (
                   <>
                     {isGM && (() => {
@@ -18509,6 +19464,79 @@ function TacticalBoard({
                 </button>
               </div>
             </div>
+
+            {/* CONDIÇÕES ATIVAS + SELETOR RÁPIDO DO TOKEN SELECIONADO */}
+            {(() => {
+              const selConds = getEffectiveTokenConditions(selectedToken);
+              const editable = canControlToken(selectedToken);
+              if (selConds.length === 0 && !showConditionPicker) return null;
+              return (
+                <div className="bg-slate-950/90 border border-amber-500/35 rounded-xl p-2.5 space-y-2">
+                  {selConds.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] uppercase font-bold text-amber-300">Status Ativos:</span>
+                      {selConds.map((cond) => {
+                        const vis = getConditionVisual(cond);
+                        const desc = getConditionDesc(cond);
+                        return (
+                          <button
+                            key={cond}
+                            type="button"
+                            disabled={!editable}
+                            onClick={() => editable && handleToggleTokenCondition(selectedToken, cond)}
+                            title={desc ? `${cond}: ${desc} (clique para remover)` : `${cond} (clique para remover)`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold transition ${vis.cls} ${editable ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}`}
+                          >
+                            <span>{vis.emoji}</span>
+                            <span>{cond}</span>
+                            {editable && <X className="w-2.5 h-2.5 opacity-85" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {editable && showConditionPicker && (
+                    <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="uppercase font-bold text-slate-400">Clique para ativar / desativar no token:</span>
+                        {selConds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleClearTokenConditions(selectedToken)}
+                            className="text-rose-300 hover:text-rose-200 font-bold"
+                          >
+                            Limpar todas
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1 max-h-36 overflow-y-auto pr-0.5">
+                        {officialConditionsList.map((c) => {
+                          const active = selConds.some((x) => normalizeText(x) === normalizeText(c.name));
+                          const vis = getConditionVisual(c.name);
+                          return (
+                            <button
+                              key={c.id || c.name}
+                              type="button"
+                              onClick={() => handleToggleTokenCondition(selectedToken, c.name)}
+                              title={c.desc || c.name}
+                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 text-left transition truncate ${
+                                active
+                                  ? `${vis.cls} shadow`
+                                  : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300'
+                              }`}
+                            >
+                              <span className="shrink-0">{vis.emoji}</span>
+                              <span className="truncate">{c.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* STATBLOCK & ROLAGEM DIRETA DO INIMIGO DO BESTIÁRIO */}
             {isGM && showTokenStatblock && selectedTokenBestiary && (
@@ -18932,24 +19960,34 @@ function TacticalBoard({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
               <button
                 type="button"
                 onClick={() => setAddTab('sheets')}
-                className={`py-2 rounded-lg text-xs font-bold transition ${
+                className={`py-2 px-2 rounded-lg text-xs font-bold transition ${
                   addTab === 'sheets' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {isGM ? 'Fichas da Mesa' : 'Minhas Fichas (Domador/Digimon)'}
+                {isGM ? 'Fichas da Mesa' : 'Minhas Fichas'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddTab('pixel_library')}
+                className={`py-2 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${
+                  addTab === 'pixel_library' ? 'bg-purple-600 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Pixel-Art</span>
               </button>
               <button
                 type="button"
                 onClick={() => setAddTab('custom')}
-                className={`py-2 rounded-lg text-xs font-bold transition ${
+                className={`py-2 px-2 rounded-lg text-xs font-bold transition ${
                   addTab === 'custom' ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {isGM ? 'Criar NPC / Customizado' : 'Token Personalizado'}
+                {isGM ? 'Customizado' : 'Personalizado'}
               </button>
             </div>
 
@@ -19040,6 +20078,153 @@ function TacticalBoard({
                     );
                   })
                 )}
+              </div>
+            ) : addTab === 'pixel_library' ? (
+              <div className="flex-1 overflow-hidden flex flex-col space-y-3">
+                {/* Guia Rápido + Ações de Organização da Pasta public/tokens/ e Aba TOKENS */}
+                <div className="rounded-xl bg-purple-950/35 border border-purple-500/35 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] text-purple-200 leading-snug">
+                      <strong className="text-white">Carregamento Automático de Sprites:</strong> salve PNGs transparentes em{' '}
+                      <code className="px-1 py-0.5 rounded bg-slate-950 text-cyan-300 font-mono text-[10px]">public/tokens/&lt;nome&gt;.png</code>{' '}
+                      ou cadastre links na aba <strong className="text-amber-300">TOKENS</strong> da planilha do Bestiário.
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const lines = filteredPixelLibrary.slice(0, 80).map((it) => `${it.name} → public/tokens/${it.filename}`);
+                          navigator.clipboard?.writeText(lines.join('\n'))
+                            .then(() => {
+                              setCopiedSlugList(true);
+                              showToast(`${lines.length} nomes de arquivo copiados!`, 'success');
+                              setTimeout(() => setCopiedSlugList(false), 2200);
+                            })
+                            .catch(() => showToast('Não foi possível copiar a lista.', 'error'));
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-purple-400/40 text-purple-200 text-[10px] font-bold flex items-center gap-1"
+                        title="Copia o nome padrão .png de cada Digimon filtrado para salvar na pasta public/tokens/"
+                      >
+                        {copiedSlugList ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        <span>Copiar nomes .png</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSyncingBestiary}
+                        onClick={onSyncBestiary}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-200 text-[10px] font-bold flex items-center gap-1"
+                        title="Recarregar aba TOKENS do Bestiário"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isSyncingBestiary ? 'animate-spin' : ''}`} />
+                        <span>Aba TOKENS</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Filtros + Busca */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'all', label: `Todos (${pixelLibraryItems.length})` },
+                    { id: 'custom', label: `Com Sprite (${pixelLibraryItems.filter((x) => x.hasCustomSprite).length})` },
+                    { id: 'frontier', label: `Frontier (${pixelLibraryItems.filter((x) => (x.sources || []).includes('frontier')).length})` },
+                    { id: 'bestiary', label: `Bestiário (${pixelLibraryItems.filter((x) => (x.sources || []).includes('bestiary')).length})` },
+                    { id: 'catalog', label: `Catálogo` }
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setPixelLibFilter(f.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        pixelLibFilter === f.id
+                          ? 'bg-purple-600 border-purple-400 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" />
+                  <input
+                    type="text"
+                    value={pixelLibSearch}
+                    onChange={(e) => setPixelLibSearch(e.target.value)}
+                    placeholder="Buscar Digimon, Digiespírito ou arquivo .png (ex.: agnimon, goburimon, agumon...)"
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-purple-400 rounded-xl pl-9 pr-3 py-1.5 text-xs outline-none"
+                  />
+                </div>
+
+                {/* Grade de Sprites Pixel-Art */}
+                <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pr-1">
+                  {filteredPixelLibrary.length === 0 ? (
+                    <div className="sm:col-span-2 text-center py-8 text-xs text-slate-500">
+                      Nenhum Digimon encontrado com esse filtro.
+                    </div>
+                  ) : (
+                    filteredPixelLibrary.slice(0, 60).map((item) => {
+                      const canApplyToSelected = Boolean(selectedToken && canControlToken(selectedToken));
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-xl bg-slate-950/90 border border-slate-800 hover:border-purple-400/50 p-2.5 flex items-center gap-2.5 transition"
+                        >
+                          <div className="w-12 h-12 rounded-xl bg-slate-900 border border-purple-500/35 overflow-hidden flex items-end justify-center p-1 shrink-0">
+                            <TokenAvatar
+                              name={item.name}
+                              photo={item.hasCustomSprite ? item.photo : ''}
+                              isDigimon
+                              pixelated
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-black text-white truncate">{item.name}</span>
+                              {item.hasCustomSprite && (
+                                <span className="px-1.5 py-[1px] rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-bold">
+                                  Custom
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {item.badge} • <span className="font-mono text-cyan-300/90">{item.filename}</span>
+                            </div>
+                            <div className="flex items-center gap-1 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleSpawnPixelLibraryItem(item)}
+                                className="px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-extrabold transition"
+                              >
+                                + No Mapa
+                              </button>
+                              {canApplyToSelected && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const sameName = normalizeText(selectedToken.name) === normalizeText(item.name);
+                                    onUpsertToken({
+                                      ...selectedToken,
+                                      photo: item.hasCustomSprite ? item.photo : (sameName ? '' : `/tokens/${item.filename}`),
+                                      isPixelToken: true,
+                                      isDigimon: true
+                                    });
+                                    showToast(`Sprite de ${item.name} aplicado em "${selectedToken.name}"!`, 'success');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-cyan-600 text-cyan-200 hover:text-white text-[10px] font-bold transition"
+                                  title={`Trocar a imagem de "${selectedToken.name}" por este sprite`}
+                                >
+                                  Usar em {selectedToken.name.slice(0, 10)}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             ) : (
               <form onSubmit={handleCreateCustomToken} className="flex-1 overflow-y-auto space-y-3 pr-1">
