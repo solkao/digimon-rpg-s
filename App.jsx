@@ -2301,6 +2301,65 @@ const getDigimonEvolutionToken = (d, slotKey = null, sistema = SISTEMA_LIVRO1) =
   return '';
 };
 
+// Controle de quais evoluções existem na linha do Digimon / Guerreiro (oculta o que não existe na ficha, tokens e Mini Ficha)
+const getDefaultEnabledEvolutions = (d, sistema = SISTEMA_LIVRO1) => {
+  if (sistema === SISTEMA_FRONTIER) {
+    const hasCustomAncestral = Boolean(
+      d?.stage === 'ancestral' ||
+      (d?.forms?.ancestral?.name && !['Evolução Ancestral', 'Susanoomon'].includes(String(d.forms.ancestral.name).trim())) ||
+      isValidImageUrl(d?.evolutionTokens?.ancestral)
+    );
+    return {
+      forma_humana: true,
+      h_spirit: true,
+      b_spirit: true,
+      a_spirit: true,
+      z_spirit: true,
+      ancestral: hasCustomAncestral
+    };
+  }
+
+  const hasCustomArmor = Boolean(
+    d?.mode === 'armor' ||
+    (d?.armor?.name && String(d.armor.name).trim() !== '' && String(d.armor.name).trim() !== FALLBACK_ARMOR[0].name) ||
+    isValidImageUrl(d?.evolutionTokens?.armor)
+  );
+  const hasCustomJogress = Boolean(
+    d?.mode === 'jogress' ||
+    (d?.jogress?.name && String(d.jogress.name).trim() !== '' && String(d.jogress.name).trim() !== FALLBACK_JOGRESS[0].name) ||
+    isValidImageUrl(d?.evolutionTokens?.jogress)
+  );
+  const hasCustomBurst = Boolean(
+    d?.mode === 'burst' ||
+    (d?.burst?.name && String(d.burst.name).trim() !== '' && String(d.burst.name).trim() !== FALLBACK_BURST[0].name) ||
+    isValidImageUrl(d?.evolutionTokens?.burst)
+  );
+
+  return {
+    bebe2: true,
+    novato: true,
+    campeao: true,
+    perfeito: true,
+    mega: true,
+    armor: hasCustomArmor,
+    jogress: hasCustomJogress,
+    burst: hasCustomBurst
+  };
+};
+
+const isEvolutionEnabled = (d, slotKey, sistema = SISTEMA_LIVRO1) => {
+  if (!slotKey) return true;
+  if (sistema === SISTEMA_FRONTIER) {
+    if (slotKey === 'forma_humana' || slotKey === 'h_spirit') return true;
+  } else {
+    if (slotKey === 'novato') return true;
+  }
+  if (d?.enabledEvolutions && typeof d.enabledEvolutions[slotKey] === 'boolean') {
+    return d.enabledEvolutions[slotKey];
+  }
+  return Boolean(getDefaultEnabledEvolutions(d, sistema)[slotKey]);
+};
+
 // Mapeamento visual das Condições Oficiais para ícones/badges nos tokens do VTT
 const CONDITION_VISUAL_RULES = [
   { key: 'QUEIMADO', short: 'Queim.', emoji: '🔥', cls: 'bg-orange-600/95 border-orange-300 text-white' },
@@ -2665,6 +2724,16 @@ const buildSheetDigimonFromCommunityPost = (post, tamerForCalc) => {
     ...baseTemplate,
     mode: 'normal',
     stage: initialStage,
+    enabledEvolutions: {
+      bebe2: Boolean(data.forms?.bebe2?.name?.trim()),
+      novato: true,
+      campeao: Boolean(data.forms?.campeao?.name?.trim()),
+      perfeito: Boolean(data.forms?.perfeito?.name?.trim()),
+      mega: Boolean(data.forms?.mega?.name?.trim()),
+      armor: hasArmor,
+      jogress: hasJogress,
+      burst: hasBurst
+    },
     attrs: {
       forca: Number(data.attrs?.forca) || 2,
       espirito: Number(data.attrs?.espirito) || 2,
@@ -2715,6 +2784,7 @@ const buildSheetDigimonFromCommunityPost = (post, tamerForCalc) => {
 const createDigimonTemplate = (isExample = false, index = 1) => ({
   mode: 'normal', // 'normal' | 'armor' | 'jogress' | 'burst'
   stage: 'novato',
+  enabledEvolutions: { bebe2: true, novato: true, campeao: true, perfeito: true, mega: true, armor: false, jogress: false, burst: false },
   attrs: isExample && index === 1
     ? { forca: 3, espirito: 2, agilidade: 1, resistencia: 2 }
     : { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 },
@@ -2749,6 +2819,7 @@ const createFrontierDigispiritTemplate = (isExample = false) => {
   return {
     mode: 'normal',
     stage: isExample ? 'h_spirit' : 'forma_humana',
+    enabledEvolutions: { forma_humana: true, h_spirit: true, b_spirit: true, a_spirit: true, z_spirit: true, ancestral: false },
     attrs: isExample
       ? { forca: 3, espirito: 2, agilidade: 2, resistencia: 1 }
       : { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 },
@@ -3210,6 +3281,7 @@ export default function App() {
   }, [lastSheetSubTab]);
   const [activeDigimonIdx, setActiveDigimonIdx] = useState(0);
   const [autoEvoCost, setAutoEvoCost] = useState(true);
+  const [showEvoConfig, setShowEvoConfig] = useState(false);
   const [targetType, setTargetType] = useState('');
   const [targetElement, setTargetElement] = useState('');
   const [targetElement2, setTargetElement2] = useState('');
@@ -5759,6 +5831,53 @@ export default function App() {
     showToast(`Forma alterada para ${formName}!`, 'success');
   };
 
+  // Liga/desliga evoluções específicas na ficha (oculta na ficha, nos tokens e na Mini Ficha do VTT)
+  const handleToggleEvolutionSlot = (slotKey) => {
+    if (isReadOnly) {
+      showToast('Modo Visualização do Mestre: apenas o dono pode editar esta ficha.', 'info');
+      return;
+    }
+    if (isFrontier && (slotKey === 'forma_humana' || slotKey === 'h_spirit')) {
+      showToast('Forma Humana e H-Spirit são a base obrigatória do Guerreiro Escolhido.', 'info');
+      return;
+    }
+    if (!isFrontier && slotKey === 'novato') {
+      showToast('O estágio Novato é a forma base obrigatória do parceiro.', 'info');
+      return;
+    }
+    const currentlyEnabled = isEvolutionEnabled(digimon, slotKey, currentSistema);
+    const nextEnabled = !currentlyEnabled;
+
+    updateSheet((s) => {
+      const sys = getEntitySistema(s);
+      const idx = sys === SISTEMA_FRONTIER ? 0 : activeDigimonIdx;
+      const d = [...s.digimons];
+      const cur = d[idx];
+      const defaults = getDefaultEnabledEvolutions(cur, sys);
+      const nextMap = { ...defaults, ...(cur.enabledEvolutions || {}), [slotKey]: nextEnabled };
+
+      let nextMode = cur.mode || 'normal';
+      let nextStage = cur.stage || (sys === SISTEMA_FRONTIER ? 'forma_humana' : 'novato');
+
+      // Se desativar a evolução que estava ativa no momento, volta com segurança para a forma base
+      if (!nextEnabled) {
+        if (sys === SISTEMA_FRONTIER && nextStage === slotKey) {
+          nextStage = 'forma_humana';
+        } else if (sys !== SISTEMA_FRONTIER) {
+          if (nextMode === slotKey) {
+            nextMode = 'normal';
+            nextStage = 'novato';
+          } else if (nextMode === 'normal' && nextStage === slotKey) {
+            nextStage = 'novato';
+          }
+        }
+      }
+
+      d[idx] = { ...cur, enabledEvolutions: nextMap, mode: nextMode, stage: nextStage };
+      return { ...s, digimons: d };
+    });
+  };
+
   const handleActivateSpecialMode = (mode) => {
     const costs = { armor: 3, jogress: 5, burst: 8 };
     const cost = autoEvoCost ? costs[mode] : 0;
@@ -7452,7 +7571,7 @@ export default function App() {
                       { id: 'armor', label: 'Armor', color: 'bg-amber-600' },
                       { id: 'jogress', label: 'Jogress (DNA)', color: 'bg-purple-600' },
                       { id: 'burst', label: 'Burst Mode', color: 'bg-rose-600' }
-                    ].map((m) => (
+                    ].filter((m) => m.id === 'normal' || isEvolutionEnabled(digimon, m.id, SISTEMA_LIVRO1) || digimon.mode === m.id).map((m) => (
                       <button
                         key={m.id}
                         onClick={() => updateSheet((s) => {
@@ -7500,12 +7619,91 @@ export default function App() {
                         <RotateCcw className="w-3 h-3" /> Novo Combate
                       </button>
                     )}
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setShowEvoConfig((p) => !p)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                          showEvoConfig
+                            ? 'bg-cyan-600 border-cyan-300 text-white shadow'
+                            : 'bg-slate-950 hover:bg-slate-800 border-slate-700 hover:border-cyan-400 text-slate-200'
+                        }`}
+                        title="Ativar ou ocultar evoluções que esta linha não possui (também oculta na Mini Ficha e nos Tokens)"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>Evoluções da Linha</span>
+                      </button>
+                    )}
                     <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
                       <input type="checkbox" checked={autoEvoCost} onChange={(e) => setAutoEvoCost(e.target.checked)} className="accent-cyan-400" />
                       Descontar PVin e aplicar Cura automaticamente
                     </label>
                   </div>
                 </div>
+
+                {/* SELETOR DE EVOLUÇÕES ATIVAS DA LINHA (LIVRO 1 & LIVRO 2 FRONTIER) */}
+                {showEvoConfig && !isReadOnly && (() => {
+                  const toggleOptions = isFrontier
+                    ? FRONTIER_STAGES.map((st) => ({
+                        key: st.id,
+                        label: st.short,
+                        required: st.id === 'forma_humana' || st.id === 'h_spirit'
+                      }))
+                    : [
+                        ...NORMAL_STAGES.map((st) => ({
+                          key: st.id,
+                          label: st.short,
+                          required: st.id === 'novato'
+                        })),
+                        { key: 'armor', label: 'Armor', required: false },
+                        { key: 'jogress', label: 'Jogress (DNA)', required: false },
+                        { key: 'burst', label: 'Burst Mode', required: false }
+                      ];
+
+                  return (
+                    <div className="bg-slate-950/90 border border-cyan-500/35 rounded-xl p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-black uppercase text-cyan-300">
+                          Marque apenas as evoluções que este {isFrontier ? 'Guerreiro Escolhido' : 'Digimon'} possui:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowEvoConfig(false)}
+                          className="text-[10px] font-bold text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-900 border border-slate-700"
+                        >
+                          Concluir
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {toggleOptions.map((opt) => {
+                          const enabled = isEvolutionEnabled(digimon, opt.key, currentSistema);
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              disabled={opt.required}
+                              onClick={() => handleToggleEvolutionSlot(opt.key)}
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                                opt.required
+                                  ? 'bg-slate-800/80 border-slate-700 text-slate-300 cursor-default'
+                                  : enabled
+                                    ? (isFrontier ? 'bg-orange-600/30 border-orange-400 text-orange-100 hover:bg-orange-600/45' : 'bg-cyan-600/30 border-cyan-400 text-cyan-100 hover:bg-cyan-600/45')
+                                    : 'bg-slate-900/70 border-slate-800 text-slate-500 hover:text-slate-300 hover:border-slate-600 line-through'
+                              }`}
+                            >
+                              <span>{enabled ? '✓' : '+'}</span>
+                              <span>{opt.label}</span>
+                              {opt.required && <span className="text-[9px] text-slate-400 font-normal">(Base)</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        Evoluções desmarcadas não aparecem na ficha, na área de Tokens nem na Mini Ficha do Tabuleiro — você pode reativá-las a qualquer momento.
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 {isFrontier ? (
                   <div className="space-y-3">
@@ -7529,7 +7727,7 @@ export default function App() {
                     )}
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                      {FRONTIER_STAGES.map((st) => {
+                      {FRONTIER_STAGES.filter((st) => isEvolutionEnabled(digimon, st.id, SISTEMA_FRONTIER) || (digimon.stage || 'forma_humana') === st.id).map((st) => {
                         const isCur = (digimon.stage || 'forma_humana') === st.id;
                         const locked = tamer.level < st.reqLevel;
                         const dynamicCost = getFrontierEvolutionCost(digimon.stage || 'forma_humana', st.id, tamer.powers);
@@ -7571,6 +7769,7 @@ export default function App() {
                     {/* AÇÕES EXCLUSIVAS DO LIVRO 2 FRONTIER: SLIDE EVOLUTION + PURIFICAÇÃO DE CÓDIGO (SCAN) */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-orange-500/20">
                       <div className="flex flex-wrap items-center gap-2">
+                        {isEvolutionEnabled(digimon, 'b_spirit', SISTEMA_FRONTIER) && (
                         <button
                           type="button"
                           disabled={isReadOnly || isFrontierExausto}
@@ -7586,6 +7785,7 @@ export default function App() {
                             {(tamer.powers || []).some((p) => normalizeText(p.name).includes('MAESTRIA EM SLIDE EVOLUTION')) ? '0 PVin' : '1 PVin'}
                           </span>
                         </button>
+                        )}
 
                         <button
                           type="button"
@@ -7609,7 +7809,7 @@ export default function App() {
                   </div>
                 ) : digimon.mode === 'normal' && (
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {NORMAL_STAGES.map((st) => {
+                    {NORMAL_STAGES.filter((st) => isEvolutionEnabled(digimon, st.id, SISTEMA_LIVRO1) || digimon.stage === st.id).map((st) => {
                       const isCur = digimon.stage === st.id;
                       const locked = tamer.level < st.reqLevel;
                       return (
@@ -8847,8 +9047,9 @@ export default function App() {
 
                 {/* BLOCO 2: TOKENS DE TODAS AS EVOLUÇÕES DO DIGIMON / DIGIESPÍRITO */}
                 {(() => {
-                  const activeSlotsList = isFrontier ? FRONTIER_TOKEN_SLOTS : DIGIMON_TOKEN_SLOTS;
+                  const allSlotsList = isFrontier ? FRONTIER_TOKEN_SLOTS : DIGIMON_TOKEN_SLOTS;
                   const activeSlotKey = getActiveDigimonTokenSlot(digimon, currentSistema);
+                  const activeSlotsList = allSlotsList.filter((slot) => isEvolutionEnabled(digimon, slot.key, currentSistema) || activeSlotKey === slot.key);
                   const configuredCount = activeSlotsList.filter((slot) => Boolean(getDigimonEvolutionToken(digimon, slot.key, currentSistema))).length;
                   return (
                     <div className="bg-slate-950/85 border border-orange-500/25 rounded-xl p-3.5 space-y-3">
@@ -16000,7 +16201,7 @@ function TokenMiniSheet({
                   )}
 
                   <div className="flex flex-wrap gap-1">
-                    {FRONTIER_STAGES.filter((st) => st.reqLevel <= (Number(t.level) || 1) || d.stage === st.id).map((st) => {
+                    {FRONTIER_STAGES.filter((st) => (isEvolutionEnabled(d, st.id, SISTEMA_FRONTIER) && st.reqLevel <= (Number(t.level) || 1)) || d.stage === st.id).map((st) => {
                       const active = (d.stage || 'forma_humana') === st.id;
                       const cost = getFrontierEvolutionCost(d.stage || 'forma_humana', st.id, t.powers);
                       const blocked = st.id !== 'forma_humana' && isMiniFrontierExausto;
@@ -16027,7 +16228,7 @@ function TokenMiniSheet({
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                    {(Number(t.level) || 1) >= 5 && (
+                    {(Number(t.level) || 1) >= 5 && isEvolutionEnabled(d, 'b_spirit', SISTEMA_FRONTIER) && (
                       <button
                         type="button"
                         disabled={isMiniFrontierExausto}
@@ -16042,7 +16243,7 @@ function TokenMiniSheet({
                       type="button"
                       onClick={handleMiniPurifyScan}
                       className={`py-1 px-2 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-400/50 text-cyan-100 text-[10px] font-black flex items-center justify-center gap-1 ${
-                        (Number(t.level) || 1) < 5 ? 'col-span-2' : ''
+                        ((Number(t.level) || 1) < 5 || !isEvolutionEnabled(d, 'b_spirit', SISTEMA_FRONTIER)) ? 'col-span-2' : ''
                       }`}
                       title="Purificação de Código (Scan): recupera PVin (+ PV se tiver Purificação Energizante)"
                     >
@@ -16063,7 +16264,7 @@ function TokenMiniSheet({
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1">
-                    {NORMAL_STAGES.filter((st) => st.reqLevel <= (Number(t.level) || 1) || (d.mode === 'normal' && d.stage === st.id)).map((st) => {
+                    {NORMAL_STAGES.filter((st) => (isEvolutionEnabled(d, st.id, SISTEMA_LIVRO1) && st.reqLevel <= (Number(t.level) || 1)) || (d.mode === 'normal' && d.stage === st.id)).map((st) => {
                       const active = d.mode === 'normal' && d.stage === st.id;
                       const curOrder = { bebe2: 0, novato: 1, campeao: 2, perfeito: 3, mega: 4 };
                       const isUp = d.mode !== 'normal' || (curOrder[st.id] ?? 1) > (curOrder[d.stage] ?? 1);
@@ -16084,7 +16285,7 @@ function TokenMiniSheet({
                         </button>
                       );
                     })}
-                    {d.armor?.name && (
+                    {(isEvolutionEnabled(d, 'armor', SISTEMA_LIVRO1) || d.mode === 'armor') && (
                       <button
                         type="button"
                         onClick={() => handleMiniLivro1SpecialMode('armor')}
@@ -16097,7 +16298,20 @@ function TokenMiniSheet({
                         Armor{d.mode !== 'armor' ? ' -3' : ''}
                       </button>
                     )}
-                    {(Number(t.level) || 1) >= 20 && d.burst?.name && (
+                    {(isEvolutionEnabled(d, 'jogress', SISTEMA_LIVRO1) || d.mode === 'jogress') && (
+                      <button
+                        type="button"
+                        onClick={() => handleMiniLivro1SpecialMode('jogress')}
+                        className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition ${
+                          d.mode === 'jogress'
+                            ? 'bg-purple-600 border-purple-300 text-white'
+                            : 'bg-slate-950 hover:bg-purple-950/60 border-purple-500/40 text-purple-200'
+                        }`}
+                      >
+                        Jogress{d.mode !== 'jogress' ? ' -5' : ''}
+                      </button>
+                    )}
+                    {((isEvolutionEnabled(d, 'burst', SISTEMA_LIVRO1) && (Number(t.level) || 1) >= 20) || d.mode === 'burst') && (
                       <button
                         type="button"
                         onClick={() => handleMiniLivro1SpecialMode('burst')}
