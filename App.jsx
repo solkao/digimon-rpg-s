@@ -53,6 +53,9 @@ const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
 const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
 const OFFICIAL_DISCORD_URL = 'https://discord.gg/5Urv6Rgvwu';
 const OFFICIAL_TWITCH_URL = 'https://www.twitch.tv/solkaotv';
+const OFFICIAL_LIVEPIX_URL = 'https://livepix.gg/solkao';
+const OFFICIAL_LIVEPIX_GOAL_URL = 'https://widget.livepix.gg/embed/f17ec767-e9e1-4497-ab22-07ec02580fea';
+const OFFICIAL_LIVEPIX_QR_URL = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data=${encodeURIComponent(OFFICIAL_LIVEPIX_URL)}`;
 const OFFICIAL_SITE_URL = 'https://www.digimonrpgs.com.br/';
 const OFFICIAL_GUILD_CODE = 'DIGI-5DECT5';
 
@@ -22763,6 +22766,108 @@ function HomePortalSection({
             })}
           </div>
         )}
+      </section>
+
+      {/* ================================================================== */}
+      {/* 2.5. APOIE O PROJETO — LIVEPIX (QR CODE + META AO VIVO)            */}
+      {/* ================================================================== */}
+      <section
+        id="apoie-livepix"
+        className="rounded-3xl border border-emerald-500/35 bg-gradient-to-br from-emerald-950/35 via-[#091220] to-cyan-950/35 p-5 sm:p-6 shadow-xl space-y-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black uppercase tracking-widest">
+              <Heart className="w-3 h-3 text-emerald-300" /> Apoie o Projeto • LivePix
+            </span>
+            <h3 className="text-xl sm:text-2xl font-black text-white">
+              Ajude a manter o <span className="text-emerald-300">Digimon RPG S</span> sempre no ar!
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              O site, o VTT, as fichas interativas e os livros oficiais são gratuitos para toda a comunidade. Qualquer apoio via <strong>LivePix</strong> ajuda a manter o domínio, evoluir o sistema e trazer novas atualizações nas lives da Twitch!
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={OFFICIAL_LIVEPIX_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-lg shadow-emerald-950/50 transition"
+            >
+              <Heart className="w-4 h-4" /> Apoiar via LivePix <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <button
+              type="button"
+              onClick={() => copyWithFeedback(OFFICIAL_LIVEPIX_URL, 'livepix-link', 'Link do LivePix copiado!')}
+              className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              {copiedId === 'livepix-link' ? <><Check className="w-3.5 h-3.5 text-emerald-400" /> Copiado</> : <><Copy className="w-3.5 h-3.5" /> Copiar Link</>}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Card QR Code LivePix */}
+          <div className="lg:col-span-4 rounded-2xl bg-slate-950/85 border border-emerald-500/30 p-4 flex flex-col items-center justify-center text-center gap-3">
+            <div className="p-2.5 rounded-2xl bg-white shadow-lg shadow-emerald-950/60">
+              <img
+                src={OFFICIAL_LIVEPIX_QR_URL}
+                alt="QR Code LivePix Solkao"
+                width={176}
+                height={176}
+                className="w-40 h-40 sm:w-44 sm:h-44 object-contain rounded-lg"
+                loading="lazy"
+              />
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-xs font-black text-emerald-300 uppercase tracking-wide">Escaneie com o celular</div>
+              <div className="text-[11px] font-mono text-slate-400">livepix.gg/solkao</div>
+            </div>
+          </div>
+
+          {/* Widget Ao Vivo da Meta do LivePix */}
+          <div className="lg:col-span-8 rounded-2xl bg-slate-950/85 border border-cyan-500/30 p-4 flex flex-col justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-xs font-black uppercase text-cyan-300 tracking-wide">
+                  Meta da Comunidade (Ao Vivo)
+                </span>
+              </div>
+              <a
+                href={OFFICIAL_LIVEPIX_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] font-bold text-emerald-300 hover:text-emerald-200 flex items-center gap-1"
+              >
+                Contribuir para a meta <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+
+            <div className="w-full rounded-xl overflow-hidden bg-slate-900/90 border border-slate-800 min-h-[150px] flex items-center justify-center">
+              <iframe
+                src={OFFICIAL_LIVEPIX_GOAL_URL}
+                title="Meta LivePix — Digimon RPG S"
+                className="w-full h-[170px] sm:h-[190px] border-0 bg-transparent"
+                allowTransparency="true"
+                loading="lazy"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span>Progresso sincronizado automaticamente com o LivePix da Twitch.</span>
+              <a
+                href={OFFICIAL_LIVEPIX_GOAL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-cyan-300 hover:underline"
+              >
+                Abrir widget em nova aba
+              </a>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* ================================================================== */}
