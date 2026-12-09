@@ -1750,7 +1750,7 @@ const computeTamerCalc = (tamer) => {
     speed,
     nextLvlXp,
     xpProgress,
-    maxSkills: 3 + int,
+    maxSkills: 4 + int, // 3 base + Intelecto + 1 do Arquétipo
     maxPowers: getMaxPowers(lvl),
     totalAttrPoints: cor + int + cora,
     expectedAttrPoints: 6 + getExtraAttrPoints(lvl),
@@ -7608,8 +7608,15 @@ export default function App() {
                 <section className="lg:col-span-6 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-bold uppercase text-cyan-400">{isFrontier ? 'Perícias — Núcleo Humano (17)' : 'Perícias do Domador (17)'}</h2>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-                      {tamer.trainedSkills.length} / {tamerStats.maxSkills}
+                    <span
+                      title="3 base + Intelecto + 1 perícia gratuita do Arquétipo"
+                      className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+                        tamer.trainedSkills.length > tamerStats.maxSkills
+                          ? 'bg-rose-500/20 border border-rose-400/50 text-rose-200'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {tamer.trainedSkills.length} / {tamerStats.maxSkills} (incl. Arquétipo)
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
