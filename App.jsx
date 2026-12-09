@@ -6030,7 +6030,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            {/* Atalhos rápidos no Painel da Mesa (quando a barra principal de 4 abas está oculta) */}
+            {/* Atalhos rápidos no Painel da Mesa (quando a barra principal do hub está oculta) */}
             {activeCampaign && campaignView === 'dashboard' && (
               <>
                 <button
@@ -6039,6 +6039,15 @@ export default function App() {
                 >
                   <Home className="w-3.5 h-3.5 text-cyan-400" />
                   <span className="hidden sm:inline">Início</span>
+                </button>
+                <button
+                  onClick={() => { setActiveCampaignId(null); setCampaignView('dashboard'); setActiveTab('campaigns'); }}
+                  className="px-2.5 py-1.5 rounded-lg bg-purple-950/60 hover:bg-purple-900/60 border border-purple-500/45 text-purple-200 text-xs font-bold flex items-center gap-1.5 transition"
+                  title="Voltar para a lista de todas as suas Mesas"
+                >
+                  <Users className="w-3.5 h-3.5 text-purple-400" />
+                  <span className="hidden sm:inline">Minhas Mesas</span>
+                  <span className="bg-purple-500/25 px-1.5 rounded text-[10px]">{campaigns.length}</span>
                 </button>
                 <button
                   onClick={() => setCommunityShowcaseModalOpen(true)}
@@ -6057,20 +6066,17 @@ export default function App() {
               </>
             )}
 
-            {/* Central de Mesas / Aventuras */}
-            <button
-              onClick={() => setCampaignsModalOpen(true)}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition ${
-                activeCampaign
-                  ? 'bg-purple-600/30 border-purple-400 text-purple-200 shadow shadow-purple-500/20'
-                  : 'bg-slate-900 hover:bg-slate-800 border-purple-500/35 text-purple-300'
-              }`}
-              title="Entrar ou criar Mesas / Guilda"
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{activeCampaign ? activeCampaign.name : 'Mesas'}</span>
-              {!activeCampaign && <span className="bg-purple-500/20 px-1.5 rounded text-[10px]">{campaigns.length}</span>}
-            </button>
+            {/* Indicador da Mesa Ativa (quando dentro de uma ficha da mesa) */}
+            {activeCampaign && campaignView !== 'dashboard' && (
+              <button
+                onClick={() => { setActiveCampaignId(null); setCampaignView('dashboard'); setActiveTab('campaigns'); }}
+                className="px-2.5 py-1.5 rounded-lg bg-purple-600/30 hover:bg-purple-600/45 border border-purple-400 text-purple-200 shadow shadow-purple-500/20 text-xs font-bold flex items-center gap-1.5 transition"
+                title="Trocar de Mesa"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{activeCampaign.name}</span>
+              </button>
+            )}
 
             {/* Sincronização das Planilhas */}
             <button
@@ -6189,10 +6195,10 @@ export default function App() {
                   <Copy className="w-3 h-3" /> {activeCampaign.inviteCode}
                 </button>
                 <button
-                  onClick={() => { setActiveCampaignId(null); setCampaignView('dashboard'); }}
+                  onClick={() => { setActiveCampaignId(null); setCampaignView('dashboard'); setActiveTab('campaigns'); }}
                   className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold"
                 >
-                  Sair da Mesa
+                  Todas as Mesas
                 </button>
               </div>
             </div>
@@ -6325,12 +6331,13 @@ export default function App() {
                 </div>
               )}
               <div className={isVttMode ? 'flex-1 overflow-y-auto p-3 sm:p-5 space-y-4' : 'space-y-4'}>
-              {/* NAVEGAÇÃO PRINCIPAL LIMPA (4 ABAS DO PORTAL — OCULTA NA GAVETA RÁPIDA DO TABULEIRO) */}
+              {/* NAVEGAÇÃO PRINCIPAL LIMPA (5 ABAS DO HUB — OCULTA NA GAVETA RÁPIDA DO TABULEIRO) */}
               {!isVttMode && (
-                <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-900/75 p-1.5 rounded-2xl border border-slate-800 shadow-lg">
+                <nav className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 bg-slate-900/75 p-1.5 rounded-2xl border border-slate-800 shadow-lg">
                   {[
                     { id: 'home', label: 'Início', icon: Home, liveDot: onlineTables.some((t) => t.status === 'live') },
-                    { id: 'sheet', label: 'Ficha', icon: FileText, count: isViewingCampaignSheet ? null : sheets.length },
+                    { id: 'sheet', label: 'Ficha', icon: FileText, count: isViewingCampaignSheet ? null : sheets.length, countTone: 'cyan' },
+                    { id: 'campaigns', label: 'Mesas', icon: Users, count: campaigns.length, countTone: 'purple' },
                     { id: 'community', label: 'Digi-Blog', icon: Dna, badge: communityPosts.length },
                     { id: 'system', label: 'O Sistema', icon: BookMarked }
                   ].map((tab) => {
@@ -6341,7 +6348,13 @@ export default function App() {
                         key={tab.id}
                         type="button"
                         onClick={() => {
-                          if (tab.id === 'sheet') {
+                          if (tab.id === 'campaigns') {
+                            if (activeCampaign) {
+                              setActiveCampaignId(null);
+                              setCampaignView('dashboard');
+                            }
+                            setActiveTab('campaigns');
+                          } else if (tab.id === 'sheet') {
                             openSheetTab();
                           } else {
                             setActiveTab(tab.id);
@@ -6349,17 +6362,23 @@ export default function App() {
                         }}
                         className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition-all ${
                           active
-                            ? 'bg-gradient-to-r from-cyan-500/25 to-orange-500/20 text-white border border-cyan-400/50 shadow shadow-cyan-950/50'
+                            ? tab.id === 'campaigns'
+                              ? 'bg-gradient-to-r from-purple-600/30 to-cyan-500/25 text-white border border-purple-400/60 shadow shadow-purple-950/50'
+                              : 'bg-gradient-to-r from-cyan-500/25 to-orange-500/20 text-white border border-cyan-400/50 shadow shadow-cyan-950/50'
                             : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 border border-transparent'
                         }`}
                       >
-                        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-orange-400' : ''}`} />
+                        <Icon className={`w-4 h-4 shrink-0 ${active ? (tab.id === 'campaigns' ? 'text-purple-300' : 'text-orange-400') : ''}`} />
                         <span>{tab.label}</span>
                         {tab.liveDot && (
                           <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" title="Mesa Ao Vivo!" />
                         )}
                         {tab.count > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-cyan-500/20 text-cyan-200 border border-cyan-500/35 shrink-0">
+                          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black border shrink-0 ${
+                            tab.countTone === 'purple'
+                              ? 'bg-purple-500/25 text-purple-200 border-purple-500/40'
+                              : 'bg-cyan-500/20 text-cyan-200 border-cyan-500/35'
+                          }`}>
                             {tab.count}
                           </span>
                         )}
@@ -6512,7 +6531,11 @@ export default function App() {
                 }
               }}
               onOpenSheets={() => setSheetsModalOpen(true)}
-              onOpenCampaigns={() => setCampaignsModalOpen(true)}
+              onOpenCampaigns={() => setActiveTab('campaigns')}
+              onOpenCampaignDirect={(campId, viewMode = 'dashboard') => {
+                setActiveCampaignId(campId);
+                setCampaignView(viewMode);
+              }}
               onJoinGuildCampaign={async (code) => {
                 if (!user) {
                   setAuthModalOpen(true);
@@ -8847,6 +8870,27 @@ export default function App() {
                 </div>
               </section>
             </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* ABA MESAS: CENTRAL DE MESAS & AVENTURAS NO HUB PRINCIPAL       */}
+          {/* ============================================================== */}
+          {activeTab === 'campaigns' && (
+            <CampaignsHubSection
+              user={user}
+              campaigns={campaigns}
+              activeCampaignId={activeCampaignId}
+              onOpenLogin={() => setAuthModalOpen(true)}
+              onCreateCampaign={handleCreateCampaign}
+              onJoinCampaign={handleJoinCampaign}
+              onOpenCampaign={(campId, viewMode = 'dashboard') => {
+                setActiveCampaignId(campId);
+                setCampaignView(viewMode);
+              }}
+              onCopyCode={handleCopyInviteCode}
+              onLeaveOrDelete={handleLeaveOrDeleteCampaign}
+              showToast={showToast}
+            />
           )}
 
           {/* ============================================================== */}
@@ -19189,6 +19233,7 @@ function HomePortalSection({
   onGoToTab,
   onOpenSheets,
   onOpenCampaigns,
+  onOpenCampaignDirect,
   onJoinGuildCampaign,
   onRequireLogin,
   onSaveOnlineTable,
@@ -19466,6 +19511,91 @@ function HomePortalSection({
           </div>
         </div>
       </section>
+
+      {/* ================================================================== */}
+      {/* 1.5 ACESSO RÁPIDO — MINHAS MESAS (QUANDO LOGADO E COM MESAS)       */}
+      {/* ================================================================== */}
+      {user && campaigns.length > 0 && (
+        <section className="rounded-3xl border border-purple-500/30 bg-gradient-to-r from-purple-950/35 via-slate-900/85 to-cyan-950/30 p-4 sm:p-5 space-y-3 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-purple-400" />
+              <h3 className="text-sm sm:text-base font-black text-white">
+                Suas Mesas — Acesso Rápido
+              </h3>
+              <span className="px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200 text-[10px] font-black">
+                {campaigns.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenCampaigns}
+              className="px-3 py-1.5 rounded-xl bg-purple-600/25 hover:bg-purple-600/45 border border-purple-400/45 text-purple-100 text-xs font-extrabold flex items-center gap-1.5 transition"
+            >
+              <span>Abrir Central de Mesas</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {campaigns.slice(0, 4).map((c) => {
+              const ownerIsMe = c.gmId === user.uid;
+              return (
+                <div
+                  key={c.id}
+                  className="group relative rounded-2xl border border-slate-800 hover:border-purple-400/60 bg-slate-950/90 overflow-hidden transition flex flex-col justify-between"
+                >
+                  {isValidImageUrl(c.bannerImage) && (
+                    <>
+                      <img
+                        src={normalizeImageUrl(c.bannerImage)}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-25 group-hover:opacity-35 transition"
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/80 to-slate-950/60" />
+                    </>
+                  )}
+                  <div className="relative z-10 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black border flex items-center gap-1 ${
+                        ownerIsMe
+                          ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                          : 'bg-purple-500/20 border-purple-400/40 text-purple-200'
+                      }`}>
+                        {ownerIsMe ? <><Crown className="w-2.5 h-2.5" /> MESTRE</> : <><Users className="w-2.5 h-2.5" /> JOGADOR</>}
+                      </span>
+                      <SystemBadge sistema={getEntitySistema(c)} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-black text-white truncate">{c.name}</p>
+                      <p className="text-[11px] text-slate-400 truncate">Mestre: {c.gmName || 'Equipe'}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenCampaignDirect?.(c.id, 'dashboard')}
+                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-extrabold transition"
+                      >
+                        Entrar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenCampaignDirect?.(c.id, 'board')}
+                        className="py-1.5 px-2.5 rounded-lg bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/45 text-cyan-200 text-[11px] font-bold flex items-center gap-1 transition"
+                        title="Abrir direto no Tabuleiro Tático (VTT)"
+                      >
+                        <MapIcon className="w-3 h-3" /> VTT
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* ================================================================== */}
       {/* 2. VITRINE DE MESAS ONLINE 24H                                     */}
@@ -20243,6 +20373,503 @@ function HomePortalSection({
             </form>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+
+// ============================================================================
+// CENTRAL DE MESAS NO HUB PRINCIPAL (ACESSO FÁCIL, VISUAL E EM TELA CHEIA)
+// ============================================================================
+function CampaignsHubSection({
+  user,
+  campaigns = [],
+  activeCampaignId,
+  onOpenLogin,
+  onCreateCampaign,
+  onJoinCampaign,
+  onOpenCampaign,
+  onCopyCode,
+  onLeaveOrDelete,
+  showToast
+}) {
+  const [roleFilter, setRoleFilter] = useState('all'); // 'all' | 'gm' | 'player'
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newSistema, setNewSistema] = useState(SISTEMA_LIVRO1);
+  const [newName, setNewName] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [newBanner, setNewBanner] = useState('');
+  const [bannerUrlInput, setBannerUrlInput] = useState('');
+  const [showBannerUrlBox, setShowBannerUrlBox] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const bannerFileRef = useRef(null);
+
+  const gmCampaigns = useMemo(
+    () => campaigns.filter((c) => user && c.gmId === user.uid),
+    [campaigns, user]
+  );
+  const playerCampaigns = useMemo(
+    () => campaigns.filter((c) => user && c.gmId !== user.uid),
+    [campaigns, user]
+  );
+
+  const filteredCampaigns = useMemo(() => {
+    if (roleFilter === 'gm') return gmCampaigns;
+    if (roleFilter === 'player') return playerCampaigns;
+    return campaigns;
+  }, [campaigns, gmCampaigns, playerCampaigns, roleFilter]);
+
+  const alreadyInGuild = useMemo(
+    () => campaigns.some((c) => c.id === OFFICIAL_GUILD_CODE || c.inviteCode === OFFICIAL_GUILD_CODE),
+    [campaigns]
+  );
+
+  const handleBannerFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingBanner(true);
+    try {
+      const dataUrl = await compressBannerImageFile(file);
+      setNewBanner(dataUrl);
+      setBannerUrlInput('');
+      setShowBannerUrlBox(false);
+      showToast?.('Banner carregado!', 'success');
+    } catch {
+      showToast?.('Não foi possível processar esta imagem de banner.', 'error');
+    } finally {
+      setUploadingBanner(false);
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <div className="space-y-5 pb-8">
+      {/* CABEÇALHO + ENTRAR POR CÓDIGO + CRIAR MESA */}
+      <section className="rounded-3xl border border-purple-500/35 bg-gradient-to-br from-purple-950/35 via-[#0a1020] to-cyan-950/30 p-5 sm:p-7 space-y-5 shadow-2xl">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/50 text-purple-200 text-[10px] font-black uppercase tracking-widest">
+              <Users className="w-3 h-3" /> Hub de Aventuras
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-white">
+              Minhas Mesas & Tabuleiros
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Acesse suas campanhas em 1 clique, entre direto no <strong>Tabuleiro Tático (VTT)</strong>, ingresse na mesa oficial da Guilda ou crie sua própria aventura como Mestre.
+            </p>
+          </div>
+
+          {user && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {!alreadyInGuild && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    await onJoinCampaign(OFFICIAL_GUILD_CODE);
+                    setBusy(false);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 disabled:opacity-50 text-slate-950 text-xs sm:text-sm font-black flex items-center gap-1.5 shadow-lg shadow-orange-950/40 transition"
+                >
+                  <Crown className="w-4 h-4" />
+                  <span>Entrar na Guilda ({OFFICIAL_GUILD_CODE})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCreateOpen((prev) => !prev)}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-lg transition"
+              >
+                {createOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                <span>{createOpen ? 'Fechar Formulário' : 'Criar Nova Mesa (Mestre)'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* BARRA RÁPIDA: ENTRAR COM CÓDIGO DE CONVITE */}
+        {user && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!joinCode.trim()) return;
+              setBusy(true);
+              const ok = await onJoinCampaign(joinCode);
+              if (ok) setJoinCode('');
+              setBusy(false);
+            }}
+            className="rounded-2xl bg-slate-950/80 border border-cyan-500/30 p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-extrabold text-cyan-300 shrink-0">
+              <KeyRound className="w-4 h-4 text-cyan-400" />
+              <span>Entrar por Código:</span>
+            </div>
+            <input
+              type="text"
+              placeholder="Digite o código da mesa (ex.: DIGI-5DECT5)"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              className="flex-1 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-xl px-3.5 py-2 text-sm font-mono uppercase tracking-wider text-white outline-none"
+            />
+            <button
+              type="submit"
+              disabled={busy || !joinCode.trim()}
+              className="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition shrink-0"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>{busy ? 'Entrando...' : 'Entrar na Mesa'}</span>
+            </button>
+          </form>
+        )}
+
+        {/* PAINEL EXPANSÍVEL: CRIAR NOVA MESA (MESTRE) */}
+        {user && createOpen && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newName.trim()) return;
+              setBusy(true);
+              const ok = await onCreateCampaign(newName, newDesc, newBanner, newSistema);
+              if (ok) {
+                setNewName('');
+                setNewDesc('');
+                setNewBanner('');
+                setNewSistema(SISTEMA_LIVRO1);
+                setBannerUrlInput('');
+                setShowBannerUrlBox(false);
+                setCreateOpen(false);
+              }
+              setBusy(false);
+            }}
+            className="rounded-2xl bg-slate-950/90 border border-amber-500/40 p-4 sm:p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+              <div className="text-sm font-black text-amber-300 flex items-center gap-2">
+                <Crown className="w-4 h-4" /> Criar Nova Mesa como Mestre
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="p-1 rounded-lg bg-slate-900 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[11px] uppercase font-bold text-slate-300 block">
+                1. Escolha o Livro da Campanha (Bestiário compartilhado)
+              </span>
+              <SystemPickerCards value={newSistema} onChange={setNewSistema} />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] uppercase font-bold text-slate-400">Nome da Aventura *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex.: Crônicas da Rede"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="mt-1 w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] uppercase font-bold text-slate-400">Descrição curta (opcional)</label>
+                <input
+                  type="text"
+                  placeholder="Sinopse, dia da mesa ou proposta..."
+                  value={newDesc}
+                  onChange={(e) => setNewDesc(e.target.value)}
+                  className="mt-1 w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-3 py-2 text-sm text-white outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Banner opcional */}
+            <div className="space-y-2">
+              <label className="text-[11px] uppercase font-bold text-slate-400 block">Banner / Capa da Mesa (opcional)</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={uploadingBanner}
+                  onClick={() => bannerFileRef.current?.click()}
+                  className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 flex items-center gap-1.5"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>{uploadingBanner ? 'Processando...' : (newBanner ? 'Trocar Imagem' : 'Enviar Imagem')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBannerUrlBox((prev) => !prev)}
+                  className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1.5"
+                >
+                  <LinkIcon className="w-3.5 h-3.5" /> Colar URL
+                </button>
+                {newBanner && (
+                  <button
+                    type="button"
+                    onClick={() => { setNewBanner(''); setBannerUrlInput(''); }}
+                    className="px-2.5 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/60 border border-rose-500/40 text-xs font-bold text-rose-200"
+                  >
+                    Remover Banner
+                  </button>
+                )}
+                <input ref={bannerFileRef} type="file" accept="image/*" className="hidden" onChange={handleBannerFileChange} />
+              </div>
+
+              {showBannerUrlBox && (
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    placeholder="https://..."
+                    value={bannerUrlInput}
+                    onChange={(e) => setBannerUrlInput(e.target.value)}
+                    className="flex-1 bg-slate-900 border border-cyan-500/40 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = normalizeImageUrl(bannerUrlInput.trim());
+                      if (!isValidImageUrl(clean)) {
+                        showToast?.('Cole um link válido começando com http:// ou https://.', 'error');
+                        return;
+                      }
+                      setNewBanner(clean);
+                      setShowBannerUrlBox(false);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-cyan-600 text-white text-xs font-bold"
+                  >
+                    Aplicar
+                  </button>
+                </div>
+              )}
+
+              {newBanner && (
+                <div className="h-24 w-full max-w-md rounded-xl overflow-hidden border border-amber-500/40 bg-slate-900">
+                  <img src={newBanner} alt="Prévia do banner" className="w-full h-full object-cover" />
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold text-slate-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy || !newName.trim()}
+                className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-50 text-slate-950 text-xs font-black shadow"
+              >
+                {busy ? 'Criando Mesa...' : 'Criar Mesa e Gerar Código'}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {/* CONTEÚDO PRINCIPAL: LOGIN NECESSÁRIO OU GRADE DE MESAS */}
+      {!user ? (
+        <section className="rounded-3xl border border-purple-500/30 bg-slate-900/75 p-8 sm:p-10 text-center space-y-4 shadow-xl">
+          <div className="w-16 h-16 rounded-2xl bg-purple-500/15 border border-purple-400/40 flex items-center justify-center mx-auto">
+            <Users className="w-8 h-8 text-purple-300" />
+          </div>
+          <div className="space-y-1.5 max-w-md mx-auto">
+            <h3 className="text-lg sm:text-xl font-black text-white">Entre na sua conta para acessar suas Mesas</h3>
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+              Faça login com sua conta Google ou E-mail para entrar na mesa oficial da Guilda (<strong>{OFFICIAL_GUILD_CODE}</strong>), abrir o Tabuleiro Tático e manter suas fichas sincronizadas na nuvem.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenLogin}
+            className="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-orange-500 hover:from-cyan-500 hover:to-orange-400 text-white text-sm font-black inline-flex items-center gap-2 shadow-lg transition"
+          >
+            <LogIn className="w-4 h-4" /> Entrar com Google ou E-mail
+          </button>
+        </section>
+      ) : (
+        <section className="rounded-3xl border border-slate-800 bg-slate-900/65 p-5 sm:p-6 space-y-4 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              {[
+                { id: 'all', label: `Todas (${campaigns.length})` },
+                { id: 'gm', label: `Sou Mestre (${gmCampaigns.length})` },
+                { id: 'player', label: `Sou Jogador (${playerCampaigns.length})` }
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setRoleFilter(f.id)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition ${
+                    roleFilter === f.id
+                      ? 'bg-purple-500/25 border-purple-400 text-purple-100'
+                      : 'bg-slate-950/75 border-slate-800 text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-xs text-slate-400">
+              Clique em <strong>Abrir Mesa</strong> para ver fichas ou <strong>Tabuleiro VTT</strong> para ir direto ao mapa.
+            </span>
+          </div>
+
+          {filteredCampaigns.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-950/60 p-8 text-center space-y-3">
+              <Users className="w-10 h-10 text-purple-400/50 mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-slate-200">
+                  {campaigns.length === 0
+                    ? 'Você ainda não entrou em nenhuma mesa'
+                    : 'Nenhuma mesa encontrada neste filtro'}
+                </p>
+                <p className="text-xs text-slate-400 max-w-md mx-auto">
+                  {campaigns.length === 0
+                    ? `Digite o código de convite acima, entre na mesa oficial da Guilda (${OFFICIAL_GUILD_CODE}) ou crie sua própria mesa como Mestre.`
+                    : 'Selecione "Todas" acima para visualizar todas as suas mesas.'}
+                </p>
+              </div>
+              {campaigns.length === 0 && (
+                <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      await onJoinCampaign(OFFICIAL_GUILD_CODE);
+                      setBusy(false);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs font-black inline-flex items-center gap-1.5"
+                  >
+                    <Crown className="w-3.5 h-3.5" /> Entrar na Guilda ({OFFICIAL_GUILD_CODE})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreateOpen(true)}
+                    className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Criar Nova Mesa
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredCampaigns.map((c) => {
+                const ownerIsMe = c.gmId === user.uid;
+                const isActive = c.id === activeCampaignId;
+                const memberCount = Array.isArray(c.memberIds) ? c.memberIds.length : 1;
+
+                return (
+                  <article
+                    key={c.id}
+                    className={`group rounded-2xl border overflow-hidden flex flex-col justify-between bg-slate-950/95 transition shadow-lg ${
+                      isActive
+                        ? 'border-cyan-400 shadow-cyan-950/60'
+                        : 'border-slate-800 hover:border-purple-400/60'
+                    }`}
+                  >
+                    {/* Banner da Mesa */}
+                    <div className="relative h-28 bg-gradient-to-br from-purple-950/70 via-slate-900 to-cyan-950/50 overflow-hidden">
+                      {isValidImageUrl(c.bannerImage) ? (
+                        <img
+                          src={normalizeImageUrl(c.bannerImage)}
+                          alt={c.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover opacity-70 group-hover:scale-105 transition duration-500"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center opacity-20">
+                          <Users className="w-16 h-16 text-purple-400" />
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-transparent" />
+
+                      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5 flex-wrap">
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border backdrop-blur-md flex items-center gap-1 ${
+                          ownerIsMe
+                            ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
+                            : 'bg-purple-500/25 border-purple-400/60 text-purple-200'
+                        }`}>
+                          {ownerIsMe ? <><Crown className="w-3 h-3" /> MESTRE</> : <><Users className="w-3 h-3" /> JOGADOR</>}
+                        </span>
+                        <SystemBadge sistema={getEntitySistema(c)} />
+                      </div>
+
+                      <div className="absolute bottom-2.5 left-3 right-3">
+                        <h3 className="text-base font-black text-white truncate drop-shadow">{c.name}</h3>
+                        <p className="text-[11px] text-slate-300 truncate">
+                          Mestre: {c.gmName || 'Equipe'} • {memberCount} {memberCount === 1 ? 'membro' : 'membros'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Corpo & Ações */}
+                    <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                      <div className="space-y-2.5">
+                        {c.description ? (
+                          <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">{c.description}</p>
+                        ) : (
+                          <p className="text-xs text-slate-500 italic">Sem descrição cadastrada.</p>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-1.5 text-xs">
+                          <span className="text-slate-400 font-semibold">Código:</span>
+                          <button
+                            type="button"
+                            onClick={() => onCopyCode?.(c.inviteCode)}
+                            className="font-mono font-black text-cyan-300 hover:text-cyan-200 flex items-center gap-1.5"
+                            title="Copiar código de convite"
+                          >
+                            <span>{c.inviteCode}</span>
+                            <Copy className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pt-2 border-t border-slate-800/80">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCampaign?.(c.id, 'dashboard')}
+                          className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow transition"
+                        >
+                          <FolderOpen className="w-3.5 h-3.5" /> Abrir Mesa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenCampaign?.(c.id, 'board')}
+                          className="py-2 px-3 rounded-xl bg-cyan-950/75 hover:bg-cyan-900/80 border border-cyan-500/45 text-cyan-200 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                          title="Ir direto para o Tabuleiro Tático (VTT)"
+                        >
+                          <MapIcon className="w-3.5 h-3.5" /> VTT
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onLeaveOrDelete?.(c)}
+                          className="p-2 rounded-xl bg-slate-900 hover:bg-rose-950/80 border border-slate-700 hover:border-rose-500/50 text-slate-400 hover:text-rose-300 transition"
+                          title={ownerIsMe ? 'Excluir Mesa' : 'Sair da Mesa'}
+                        >
+                          {ownerIsMe ? <Trash2 className="w-3.5 h-3.5" /> : <LogOut className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
     </div>
   );
