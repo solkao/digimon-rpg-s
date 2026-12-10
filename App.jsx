@@ -909,59 +909,152 @@ const parseBestiarySheetCSV = (csvText, stageLabel = 'Rookie', defaultSize = 1) 
     }
 
     // -----------------------------------------------------------------------
-    // 2. EXTRAI PASSIVAS / HABILIDADES ESPECIAIS (EXCLUINDO TODAS AS ZONAS DE ATAQUE)
+    // 2. EXTRAI PASSIVAS / HABILIDADES ESPECIAIS (EXCLUINDO ZONAS DE ATAQUE — SUPORTA QUALQUER LAYOUT)
     // -----------------------------------------------------------------------
     const isInsideAttackZone = (r, c) =>
       attackZones.some((z) => r >= z.rStart && r <= z.rEnd && c >= z.cStart && c <= z.cEnd);
 
     const hasRolagemBelow = (r, c) => {
       const nr = rows[r + 1] || [];
-      for (let k = Math.max(20, c - 1); k <= Math.min(nr.length - 1, c + 3); k++) {
+      for (let k = Math.max(18, c - 1); k <= Math.min(nr.length - 1, c + 3); k++) {
         if (normalizeText(nr[k]) === 'ROLAGEM') return true;
       }
       return false;
     };
 
-    // (a) Passivas no topo r0 (ex.: Colosso de Pedra à direita)
-    if (rows[r0]) {
-      let lastTitle = '';
-      for (let c = 22; c < rows[r0].length; c++) {
-        const val = String(rows[r0][c] || '').trim();
-        if (!val || val === lastTitle) continue;
-        lastTitle = val;
-        const isSameAsAttackTitle = attacks.some((a) => normalizeText(a.name) === normalizeText(val));
-        if (isSameAsAttackTitle || hasRolagemBelow(r0, c) || isNoiseTitle(val)) continue;
+    const attackDescSet = new Set(attacks.map((a) => normalizeText(a.desc)).filter(Boolean));
+    const attackNameSet = new Set(attacks.map((a) => normalizeText(a.name)).filter(Boolean));
+    const metaLabelPrefixes = [
+      'ELEMENTO', 'TIPO', 'ND', 'PROEFICI', 'PROFICI', 'FORCA', 'ESPIRITO',
+      'AGILIDADE', 'RESISTENCIA', 'PONTOS DE VIDA', 'XP', 'DESLOCAMENTO',
+      'CD', 'BONUS DE ATT', 'BONUS DE HAB', 'ARMADURA', 'TOKEN'
+    ];
+    const isMetaLabel = (txt) => {
+      const n = normalizeText(txt);
+      return !n || n === nameNorm || metaLabelPrefixes.some((p) => n === p || n.startsWith(`${p}:`) || n.startsWith(`${p} :`));
+    };
 
-        let pDesc = '';
-        for (let pr = r0 + 1; pr <= Math.min(rEnd, r0 + 5); pr++) {
-          const pv = String(rows[pr]?.[c] || '').trim();
-          if (pv && !isNoiseTitle(pv) && pv.length > 15) {
-            pDesc = pv;
-            break;
+    const pushPassiveUnique = (pName, pDesc, idSuffix) => {
+      const cleanName = String(pName || '').replace(/[:\-–—\s]+$/, '').trim() || 'Passiva';
+      const cleanDesc = String(pDesc || '').trim();
+      if (!cleanDesc || cleanDesc.length < 10) return;
+      const nName = normalizeText(cleanName);
+      const nDesc = normalizeText(cleanDesc);
+      if (nName === nDesc || attackNameSet.has(nName) || attackDescSet.has(nDesc)) return;
+      if (isMetaLabel(cleanName)) return;
+      const dup = passives.some((p) => normalizeText(p.name) === nName || normalizeText(p.desc) === nDesc);
+      if (!dup) {
+        passives.push({ id: `bpas-${idx}-${idSuffix}`, name: cleanName, desc: cleanDesc });
+      }
+    };
+
+    // (0) Varredura explícita por rótulos "PASSIVA", "ESPECIAL", "CARACTERÍSTICA", "ESPECIFICAÇÕES" em todo o card
+    for (let r = r0; r <= rEnd; r++) {
+      const row = rows[r];
+      if (!row) continue;
+      for (let c = 0; c < row.length; c++) {
+        const rawCell = String(row[c] || '').trim();
+        if (!rawCell) continue;
+        const nCell = normalizeText(rawCell);
+        const isExplicitPassiveHdr =
+          nCell === 'PASSIVA' || nCell === 'PASSIVAS' || nCell.startsWith('PASSIVA:') || nCell.startsWith('PASSIVA -') ||
+          nCell.startsWith('HABILIDADE PASSIVA') || nCell.startsWith('CARACTERISTICA') ||
+          nCell === 'ESPECIAL' || nCell.startsWith('ESPECIAL:') ||
+          nCell === 'EXPECIFICACOES' || nCell === 'ESPECIFICACOES' || nCell.startsWith('ESPECIFICACOES:');
+        if (!isExplicitPassiveHdr) continue;
+
+        if (rawCell.includes(':')) {
+          const parts = rawCell.split(':');
+          const afterColon = parts.slice(1).join(':').trim();
+          if (afterColon.length >= 12) {
+            pushPassiveUnique(parts[0].trim(), afterColon, `hdr-inline-${r}-${c}`);
+            continue;
           }
         }
-        if (pDesc) {
-          passives.push({ id: `bpas-top-${idx}-${c}`, name: val, desc: pDesc });
+        // Busca conteúdo à direita na mesma linha ou nas próximas 3 linhas abaixo
+        const rightText = nextNonEmptyRight(row, c, 8, ['ARMADURA', 'ROLAGEM']);
+        if (rightText && rightText.length >= 12 && !isNoiseTitle(rightText)) {
+          if (rightText.includes(':')) {
+            const p = rightText.split(':');
+            pushPassiveUnique(p[0].trim(), p.slice(1).join(':').trim(), `hdr-r-${r}-${c}`);
+          } else {
+            pushPassiveUnique(rawCell, rightText, `hdr-r-${r}-${c}`);
+          }
+          continue;
+        }
+        for (let pr = r + 1; pr <= Math.min(rEnd, r + 3); pr++) {
+          const candRow = rows[pr];
+          if (!candRow) continue;
+          let foundLine = '';
+          for (let k = Math.max(0, c - 1); k <= Math.min(candRow.length - 1, c + 4); k++) {
+            const v = String(candRow[k] || '').trim();
+            if (v && !isMetaLabel(v) && normalizeText(v) !== 'ROLAGEM') {
+              foundLine = v;
+              break;
+            }
+          }
+          if (foundLine) {
+            if (foundLine.includes(':') && foundLine.indexOf(':') <= 55) {
+              const p = foundLine.split(':');
+              pushPassiveUnique(p[0].trim(), p.slice(1).join(':').trim(), `hdr-b-${r}-${c}`);
+            } else if (foundLine.length <= 60 && pr + 1 <= rEnd) {
+              const descBelow = firstNonEmptyBelow(pr + 1, Math.min(rEnd, pr + 2), Math.max(0, c - 1), c + 4, (x) => x.length >= 12);
+              if (descBelow) pushPassiveUnique(foundLine, descBelow, `hdr-b2-${r}-${c}`);
+            } else if (foundLine.length >= 12) {
+              pushPassiveUnique(rawCell, foundLine, `hdr-b3-${r}-${c}`);
+            }
+            break;
+          }
         }
       }
     }
 
-    // (b) Passivas posicionadas abaixo no card (ex.: Munição Viva no Missimon)
-    for (let r = r0 + 2; r <= rEnd - 1; r++) {
+    // (a) Varredura completa na área direita/habilidades (colunas >= 18, linhas r0..rEnd)
+    for (let r = r0; r <= rEnd; r++) {
       const row = rows[r];
       if (!row) continue;
-      for (let c = 22; c < row.length; c++) {
+      let lastCellText = '';
+      for (let c = 18; c < row.length; c++) {
         if (isInsideAttackZone(r, c) || hasRolagemBelow(r, c)) continue;
-        const title = String(row[c] || '').trim();
-        if (isNoiseTitle(title)) continue;
-        if (isInsideAttackZone(r + 1, c)) continue;
+        const val = String(row[c] || '').trim();
+        if (!val || val === lastCellText || isMetaLabel(val)) continue;
+        lastCellText = val;
+        if (attackNameSet.has(normalizeText(val)) || attackDescSet.has(normalizeText(val))) continue;
 
-        const nextRowVal = String(rows[r + 1]?.[c] || '').trim();
-        if (nextRowVal && nextRowVal.length > 22 && normalizeText(nextRowVal) !== normalizeText(title)) {
-          const already = passives.some((p) => normalizeText(p.name) === normalizeText(title));
-          if (!already) {
-            passives.push({ id: `bpas-bot-${idx}-${r}-${c}`, name: title, desc: nextRowVal });
+        // Formato 1: "Nome da Passiva: Descrição completa..." na mesma célula
+        const colonIdx = val.indexOf(':');
+        if (colonIdx > 1 && colonIdx <= 55 && val.length - colonIdx > 14 && !/^https?:/i.test(val)) {
+          const pTitle = val.slice(0, colonIdx).trim();
+          const pBody = val.slice(colonIdx + 1).trim();
+          if (!isNoiseTitle(pTitle) && !isMetaLabel(pTitle)) {
+            pushPassiveUnique(pTitle, pBody, `inline-${r}-${c}`);
+            continue;
           }
+        }
+
+        // Formato 2: Título curto na linha r + descrição nas linhas r+1..r+3 (colunas c-1..c+3)
+        if (isNoiseTitle(val)) continue;
+        let pDesc = '';
+        for (let pr = r + 1; pr <= Math.min(rEnd, r + 3); pr++) {
+          const dRow = rows[pr];
+          if (!dRow) continue;
+          let hitRolagem = false;
+          for (let k = Math.max(18, c - 1); k <= Math.min(dRow.length - 1, c + 3); k++) {
+            if (normalizeText(dRow[k]) === 'ROLAGEM') { hitRolagem = true; break; }
+          }
+          if (hitRolagem) break;
+          for (let k = Math.max(18, c - 1); k <= Math.min(dRow.length - 1, c + 3); k++) {
+            if (isInsideAttackZone(pr, k)) continue;
+            const pv = String(dRow[k] || '').trim();
+            if (pv && !isNoiseTitle(pv) && !isMetaLabel(pv) && pv.length >= 12 && normalizeText(pv) !== normalizeText(val)) {
+              pDesc = pv;
+              break;
+            }
+          }
+          if (pDesc) break;
+        }
+        if (pDesc) {
+          pushPassiveUnique(val, pDesc, `blk-${r}-${c}`);
         }
       }
     }
@@ -1758,6 +1851,134 @@ const computeTamerCalc = (tamer) => {
   };
 };
 
+// Habilidades automatizadas de Arquétipos (gasto/ganho de PVin e rolagens diretas)
+const getArchetypeActions = (archetypeName, sistema = SISTEMA_LIVRO1, tamer = null, archetypeDesc = '') => {
+  const n = normalizeText(archetypeName);
+  const isF = sistema === SISTEMA_FRONTIER;
+  const cor = Number(tamer?.attrs?.coragem) || 0;
+  const actions = [];
+
+  if (n.includes('BRIGAO')) {
+    actions.push({
+      id: 'arq-brigao-unarmed',
+      label: 'Ataque Desarmado',
+      pvinDelta: 0,
+      actionType: 'Padrão',
+      dice: '1d6',
+      flatBonus: cor,
+      bonusLabel: `Coragem (${formatMod(cor)})`,
+      desc: 'Seus ataques desarmados atingem Digimons causando 1d6 + Coragem de dano físico.'
+    });
+    actions.push({
+      id: 'arq-brigao-soco',
+      label: isF ? 'Golpe Espiritual (+2d6)' : 'Soco de Vínculo (+2d6)',
+      pvinDelta: -2,
+      actionType: isF ? '1x/Combate' : 'Livre',
+      dice: '2d6',
+      flatBonus: 0,
+      desc: isF
+        ? 'Ao acertar corpo a corpo na Forma Espiritual: +2d6 de dano extra e o próximo ataque corpo a corpo contra o alvo tem Vantagem.'
+        : 'Canaliza vínculo no soco: adiciona +2d6 de dano extra ao ataque desarmado.'
+    });
+  } else if (n.includes('LIDER')) {
+    actions.push({
+      id: 'arq-lider-transfer',
+      label: 'Transferir Vínculo',
+      pvinDelta: -1,
+      actionType: 'Livre (1x/combate)',
+      desc: `Transfere 1 PVin seu diretamente para o ${isF ? 'D-Tector' : 'Digivice'} de um aliado.`
+    });
+  } else if (n.includes('PESQUISADOR')) {
+    actions.push({
+      id: 'arq-pesquisador-aura',
+      label: 'Ler Aura de Dados',
+      pvinDelta: -1,
+      actionType: 'Movimento',
+      desc: 'Lê a aura de dados de um inimigo para descobrir Elemento, Tipo e vulnerabilidade principal.'
+    });
+  } else if (n.includes('PRODIGIO')) {
+    actions.push({
+      id: 'arq-prodigio-foco',
+      label: 'Foco Emocional (+2 PVin)',
+      pvinDelta: 2,
+      actionType: 'Livre (1x/combate)',
+      desc: 'Quando aliado cai a 0 PV ou sofre crítico: recupera 2 PVin e concede Vantagem no próximo ataque.'
+    });
+  } else if (n.includes('PACIFICADOR')) {
+    actions.push({
+      id: 'arq-pacificador-acordo',
+      label: 'Evitar Combate (+1 PVin)',
+      pvinDelta: 1,
+      actionType: '1x/Cena',
+      desc: 'Ao evitar um combate através do diálogo, recupera 1 PVin para todos os aliados.'
+    });
+  } else if (n.includes('ESCOLHIDO')) {
+    actions.push({
+      id: 'arq-escolhido-flash',
+      label: 'Memória Ancestral (Vantagem)',
+      pvinDelta: 0,
+      actionType: 'Livre (1x/combate)',
+      desc: 'Concede Vantagem no próximo teste de ataque ou Teste de Resistência neste turno.'
+    });
+  } else if (n.includes('ESTRATEGISTA')) {
+    actions.push({
+      id: 'arq-estrategista-marcar',
+      label: 'Marcar Alvo (Vantagem)',
+      pvinDelta: 0,
+      actionType: 'Livre (1x/combate)',
+      desc: 'O primeiro ataque realizado contra o inimigo escolhido até seu próximo turno recebe Vantagem.'
+    });
+  } else if (n.includes('VETERANO')) {
+    actions.push({
+      id: 'arq-veterano-guarda',
+      label: 'Determinação (+3 Armadura)',
+      pvinDelta: 0,
+      actionType: 'Livre (<50% PV)',
+      desc: '+3 na Armadura e imunidade a Amedrontado até o final do combate.'
+    });
+  } else if (n.includes('ENDIVIDADO')) {
+    actions.push({
+      id: 'arq-endividado-reroll',
+      label: 'Determinação (Rerrolar)',
+      pvinDelta: 0,
+      actionType: '1x/Cena',
+      desc: 'Rerrola um teste decisivo falho seu ou do parceiro.'
+    });
+  } else if (n.includes('CARTAS')) {
+    actions.push({
+      id: 'arq-cartas-plugin',
+      label: 'Amplificar Plug-in',
+      pvinDelta: 0,
+      actionType: '1x/Combate',
+      desc: 'Ao ativar um Plug-in: +1 rodada de duração OU +1 no bônus numérico.'
+    });
+  } else if (n.includes('IMPULSIVO')) {
+    actions.push({
+      id: 'arq-impulsivo-furia',
+      label: 'Impulso (+1 Atq/Res)',
+      pvinDelta: 0,
+      actionType: '1x/Cena (<50% PV)',
+      desc: '+1 em todos os testes de Ataque e Testes de Resistência até o fim do combate.'
+    });
+  } else if (archetypeDesc) {
+    // Fallback inteligente: detecta gasto/ganho de PVin em arquétipos customizados da planilha
+    const costMatch = String(archetypeDesc).match(/(?:gast(?:ar|ando)|custa|paga(?:r|ndo)?)\s*(\d+)\s*PVin/i);
+    if (costMatch) {
+      const c = parseInt(costMatch[1], 10);
+      if (c > 0) {
+        actions.push({
+          id: 'arq-custom-cost',
+          label: `Habilidade do Arquétipo`,
+          pvinDelta: -c,
+          actionType: 'Arquétipo',
+          desc: archetypeDesc
+        });
+      }
+    }
+  }
+  return actions;
+};
+
 // Motor oficial de cálculo do Digimon / Corpo Digital (Livro 1 Base & Livro 2 Frontier)
 const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride = null, sistema = SISTEMA_LIVRO1) => {
   const d = digimon || {};
@@ -1792,14 +2013,31 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
       resistencia: baseRes + mod
     };
 
+    const permBonuses = {
+      def: Number(d.bonuses?.def) || 0,
+      speed: Number(d.bonuses?.speed) || 0,
+      atk: Number(d.bonuses?.atk) || 0,
+      cd: Number(d.bonuses?.cd) || 0,
+      hpMax: Number(d.bonuses?.hpMax) || 0
+    };
+    const passList = Array.isArray(d.passives) ? d.passives : [];
+    const hasCarapaca = passList.some((p) => normalizeText(p.name).includes('CARAPACA DE DADOS'));
+    const hasArmaduraNatural = passList.some((p) => normalizeText(p.name).includes('ARMADURA NATURAL'));
+    const hasArmaduraChrome = passList.some((p) => normalizeText(p.name).includes('CHROME DIGIZOID'));
+    const passiveDefBonus = (hasArmaduraNatural ? 2 : 0) + (hasArmaduraChrome ? 2 : 0);
+    const defBonusNotes = [];
+    if (!isHumanForm && hasCarapaca) defBonusNotes.push('Carapaça de Dados (RES)');
+    if (!isHumanForm && hasArmaduraNatural) defBonusNotes.push('Armadura Natural (+2)');
+    if (!isHumanForm && hasArmaduraChrome) defBonusNotes.push('Chrome Digizoid (+2)');
+    if (!isHumanForm && permBonuses.def !== 0) defBonusNotes.push(`Bônus Fixo (${formatMod(permBonuses.def)})`);
+
     // b_spirit = pv_h_spirit + 20, a_spirit = pv_h_spirit + 40, z_spirit = pv_h_spirit + 60 (sem multiplicar res elevada * 5)
-    const hpMax = hpRookie + (stageObj.hpBonus || 0);
-    const hasCarapaca = (d.passives || []).some((p) => normalizeText(p.name).includes('CARAPACA DE DADOS'));
+    const hpMax = Math.max(1, hpRookie + (stageObj.hpBonus || 0) + permBonuses.hpMax);
     const def = isHumanForm
       ? (10 + cor + (Number(t.bonuses?.def) || 0))
-      : (10 + (hasCarapaca ? eff.resistencia : eff.agilidade));
-    const speed = (stageObj.speed || 9) + (isAtleta ? 3 : 0);
-    const cd = 8 + eff.espirito + prof;
+      : (10 + (hasCarapaca ? eff.resistencia : eff.agilidade) + passiveDefBonus + permBonuses.def);
+    const speed = Math.max(1.5, (stageObj.speed || 9) + (isAtleta ? 3 : 0) + permBonuses.speed);
+    const cd = 8 + eff.espirito + prof + permBonuses.cd;
 
     const activeForm = isHumanForm
       ? {
@@ -1823,9 +2061,12 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
       activeForm,
       isHumanForm,
       stageObj,
-      atkBonus: eff.forca + prof,
-      agiBonus: eff.agilidade + prof,
-      skillBonus: eff.espirito + prof,
+      passiveDefBonus,
+      defBonusNotes,
+      permBonuses,
+      atkBonus: eff.forca + prof + permBonuses.atk,
+      agiBonus: eff.agilidade + prof + permBonuses.atk,
+      skillBonus: eff.espirito + prof + permBonuses.atk,
       maxSkills: 2 + int,
       totalAttrPoints: baseFor + baseEsp + baseAgi + baseRes,
       expectedAttrPoints: 8 + getExtraAttrPoints(lvl),
@@ -1903,9 +2144,28 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     }
   }
 
-  const hasCarapaca = (d.passives || []).some((p) => normalizeText(p.name).includes('CARAPACA DE DADOS'));
-  const def = 10 + (hasCarapaca ? eff.resistencia : eff.agilidade);
-  const cd = 8 + eff.espirito + prof;
+  const permBonuses = {
+    def: Number(d.bonuses?.def) || 0,
+    speed: Number(d.bonuses?.speed) || 0,
+    atk: Number(d.bonuses?.atk) || 0,
+    cd: Number(d.bonuses?.cd) || 0,
+    hpMax: Number(d.bonuses?.hpMax) || 0
+  };
+  const passList = Array.isArray(d.passives) ? d.passives : [];
+  const hasCarapaca = passList.some((p) => normalizeText(p.name).includes('CARAPACA DE DADOS'));
+  const hasArmaduraNatural = passList.some((p) => normalizeText(p.name).includes('ARMADURA NATURAL'));
+  const hasArmaduraChrome = passList.some((p) => normalizeText(p.name).includes('CHROME DIGIZOID'));
+  const passiveDefBonus = (hasArmaduraNatural ? 2 : 0) + (hasArmaduraChrome ? 2 : 0);
+  const defBonusNotes = [];
+  if (hasCarapaca) defBonusNotes.push('Carapaça de Dados (RES)');
+  if (hasArmaduraNatural) defBonusNotes.push('Armadura Natural (+2)');
+  if (hasArmaduraChrome) defBonusNotes.push('Chrome Digizoid (+2)');
+  if (permBonuses.def !== 0) defBonusNotes.push(`Bônus Fixo (${formatMod(permBonuses.def)})`);
+
+  hpMax = Math.max(1, hpMax + permBonuses.hpMax);
+  const def = 10 + (hasCarapaca ? eff.resistencia : eff.agilidade) + passiveDefBonus + permBonuses.def;
+  const cd = 8 + eff.espirito + prof + permBonuses.cd;
+  speed = Math.max(1.5, speed + permBonuses.speed);
 
   return {
     eff,
@@ -1916,12 +2176,15 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     cd,
     speed,
     activeForm,
+    passiveDefBonus,
+    defBonusNotes,
+    permBonuses,
     isAnticorpoX: xState.ativo,
     anticorpoX: xState,
     xImmunities: xState.ativo ? ANTICORPO_X_IMMUNITIES : [],
-    atkBonus: eff.forca + prof,
-    agiBonus: eff.agilidade + prof,
-    skillBonus: eff.espirito + prof,
+    atkBonus: eff.forca + prof + permBonuses.atk,
+    agiBonus: eff.agilidade + prof + permBonuses.atk,
+    skillBonus: eff.espirito + prof + permBonuses.atk,
     maxSkills: 2 + int,
     totalAttrPoints: baseFor + baseEsp + baseAgi + baseRes,
     expectedAttrPoints: 8 + getExtraAttrPoints(lvl),
@@ -2731,20 +2994,61 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   };
 };
 
-// Helpers de conversão entre Ficha <-> Database do Digi-Blog da Comunidade
-const createEmptyCommunityDigimonData = () => ({
+// Helpers de conversão entre Ficha <-> Database do Digi-Blog da Comunidade (Livro 1 Base & Livro 2 Frontier)
+const getCommunitySlotsForSistema = (sistema = SISTEMA_LIVRO1) =>
+  sistema === SISTEMA_FRONTIER ? FRONTIER_TOKEN_SLOTS : DIGIMON_TOKEN_SLOTS;
+
+const getDefaultCommunitySelectedStages = (sistema = SISTEMA_LIVRO1, data = null) => {
+  const slots = getCommunitySlotsForSistema(sistema);
+  if (data && data.selectedStages && typeof data.selectedStages === 'object') {
+    const out = {};
+    let anyTrue = false;
+    slots.forEach((sl) => {
+      const val = Boolean(data.selectedStages[sl.key]);
+      out[sl.key] = val;
+      if (val) anyTrue = true;
+    });
+    if (anyTrue) return out;
+  }
+  if (data) {
+    const out = {};
+    let anyTrue = false;
+    slots.forEach((sl) => {
+      const f = sl.group === 'special' ? data[sl.key] : data.forms?.[sl.key];
+      const filled = sl.group === 'special'
+        ? Boolean(data.includeSpecials?.[sl.key] && f?.name?.trim())
+        : Boolean(f?.name?.trim() || (Array.isArray(f?.attacks) && f.attacks.length > 0));
+      out[sl.key] = filled;
+      if (filled) anyTrue = true;
+    });
+    if (anyTrue) return out;
+  }
+  const defaults = {};
+  slots.forEach((sl) => {
+    defaults[sl.key] = sistema === SISTEMA_FRONTIER ? sl.key === 'h_spirit' : sl.key === 'novato';
+  });
+  return defaults;
+};
+
+const createEmptyCommunityDigimonData = (sistema = SISTEMA_LIVRO1) => ({
   attrs: { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 },
   trainedSkills: [],
   passives: [],
   tokenPixelated: true,
   evolutionTokens: {},
   includeSpecials: { armor: false, jogress: false, burst: false },
+  selectedStages: getDefaultCommunitySelectedStages(sistema),
   forms: {
     bebe2: { name: '', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] },
     novato: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] },
     campeao: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] },
     perfeito: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] },
-    mega: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] }
+    mega: { name: '', type: 'Vacina', element: 'Fogo', element2: '', photo: '', attacks: [] },
+    h_spirit: { name: '', type: 'Livre', element: 'Fogo', element2: '', photo: '', attacks: [] },
+    b_spirit: { name: '', type: 'Livre', element: 'Fogo', element2: '', photo: '', attacks: [] },
+    a_spirit: { name: '', type: 'Livre', element: 'Fogo', element2: '', photo: '', attacks: [] },
+    z_spirit: { name: '', type: 'Livre', element: 'Fogo', element2: '', photo: '', attacks: [] },
+    ancestral: { name: '', type: 'Vacina', element: 'Luz', element2: '', photo: '', attacks: [] }
   },
   armor: {
     name: '', photo: '', digimental: 'Coragem', element: 'Fogo', element2: '', type: 'Livre',
@@ -2763,12 +3067,14 @@ const createEmptyCommunityDigimonData = () => ({
   }
 });
 
-const extractDigimonForCommunityPost = (digimonObj) => {
-  const base = createEmptyCommunityDigimonData();
+const extractDigimonForCommunityPost = (digimonObj, sistema = SISTEMA_LIVRO1) => {
+  const base = createEmptyCommunityDigimonData(sistema);
   if (!digimonObj) return base;
   const clone = JSON.parse(JSON.stringify(digimonObj));
   const evoTokens = { ...(clone.evolutionTokens || {}) };
-  if (!evoTokens.novato && isValidImageUrl(clone.tokenPhoto)) {
+  if (sistema === SISTEMA_FRONTIER) {
+    if (!evoTokens.h_spirit && isValidImageUrl(clone.tokenPhoto)) evoTokens.h_spirit = clone.tokenPhoto;
+  } else if (!evoTokens.novato && isValidImageUrl(clone.tokenPhoto)) {
     evoTokens.novato = clone.tokenPhoto;
   }
 
@@ -2798,6 +3104,15 @@ const extractDigimonForCommunityPost = (digimonObj) => {
   const hasCustomJogress = Boolean(clone.jogress?.name && clone.jogress.name !== FALLBACK_JOGRESS[0].name) || clone.mode === 'jogress';
   const hasCustomBurst = Boolean(clone.burst?.name && clone.burst.name !== FALLBACK_BURST[0].name) || clone.mode === 'burst';
 
+  const slots = getCommunitySlotsForSistema(sistema);
+  const selectedStages = {};
+  slots.forEach((sl) => {
+    selectedStages[sl.key] = isEvolutionEnabled(clone, sl.key, sistema);
+  });
+  if (!Object.values(selectedStages).some(Boolean)) {
+    selectedStages[sistema === SISTEMA_FRONTIER ? 'h_spirit' : 'novato'] = true;
+  }
+
   return {
     attrs: {
       forca: Number(clone.attrs?.forca) || 0,
@@ -2811,6 +3126,7 @@ const extractDigimonForCommunityPost = (digimonObj) => {
       : [],
     tokenPixelated: clone.tokenPixelated !== false,
     evolutionTokens: evoTokens,
+    selectedStages,
     includeSpecials: {
       armor: hasCustomArmor,
       jogress: hasCustomJogress,
@@ -2821,7 +3137,12 @@ const extractDigimonForCommunityPost = (digimonObj) => {
       novato: normalizeForm(clone.forms?.novato, base.forms.novato),
       campeao: normalizeForm(clone.forms?.campeao, base.forms.campeao),
       perfeito: normalizeForm(clone.forms?.perfeito, base.forms.perfeito),
-      mega: normalizeForm(clone.forms?.mega, base.forms.mega)
+      mega: normalizeForm(clone.forms?.mega, base.forms.mega),
+      h_spirit: normalizeForm(clone.forms?.h_spirit, base.forms.h_spirit),
+      b_spirit: normalizeForm(clone.forms?.b_spirit, base.forms.b_spirit),
+      a_spirit: normalizeForm(clone.forms?.a_spirit, base.forms.a_spirit),
+      z_spirit: normalizeForm(clone.forms?.z_spirit, base.forms.z_spirit),
+      ancestral: normalizeForm(clone.forms?.ancestral, base.forms.ancestral)
     },
     armor: normalizeForm(clone.armor, base.armor),
     jogress: normalizeForm(clone.jogress, base.jogress),
@@ -2830,8 +3151,9 @@ const extractDigimonForCommunityPost = (digimonObj) => {
 };
 
 const buildSheetDigimonFromCommunityPost = (post, tamerForCalc) => {
-  const data = post?.digimonData || createEmptyCommunityDigimonData();
-  const baseTemplate = createDigimonTemplate(false, 1);
+  const postSistema = getEntitySistema(post);
+  const data = post?.digimonData || createEmptyCommunityDigimonData(postSistema);
+  const selStages = getDefaultCommunitySelectedStages(postSistema, data);
 
   const reIdAttacks = (list, prefix) =>
     (Array.isArray(list) ? list : []).map((a, idx) => ({
@@ -2839,11 +3161,11 @@ const buildSheetDigimonFromCommunityPost = (post, tamerForCalc) => {
       id: `${prefix}-${Date.now()}-${idx}-${Math.floor(Math.random() * 999)}`
     }));
 
-  const mapNormalForm = (key, fallbackName) => {
+  const mapNormalForm = (key, fallbackName, defaultType = 'Vacina') => {
     const src = data.forms?.[key] || {};
     return {
       name: String(src.name || '').trim() || fallbackName,
-      type: src.type || 'Vacina',
+      type: src.type || defaultType,
       element: src.element || 'Neutro',
       element2: src.element2 || '',
       photo: src.photo ? normalizeImageUrl(src.photo) : '',
@@ -2851,24 +3173,76 @@ const buildSheetDigimonFromCommunityPost = (post, tamerForCalc) => {
     };
   };
 
-  const hasArmor = Boolean(data.includeSpecials?.armor && data.armor?.name?.trim());
-  const hasJogress = Boolean(data.includeSpecials?.jogress && data.jogress?.name?.trim());
-  const hasBurst = Boolean(data.includeSpecials?.burst && data.burst?.name?.trim());
+  if (postSistema === SISTEMA_FRONTIER) {
+    const baseFrontier = createFrontierDigispiritTemplate(false);
+    const initialStage = selStages.h_spirit
+      ? 'h_spirit'
+      : (FRONTIER_TOKEN_SLOTS.find((sl) => selStages[sl.key])?.key || 'h_spirit');
 
-  const initialStage = data.forms?.novato?.name?.trim()
+    const assembledFrontier = {
+      ...baseFrontier,
+      mode: 'normal',
+      stage: initialStage,
+      enabledEvolutions: {
+        forma_humana: true,
+        h_spirit: true,
+        b_spirit: Boolean(selStages.b_spirit),
+        a_spirit: Boolean(selStages.a_spirit),
+        z_spirit: Boolean(selStages.z_spirit),
+        ancestral: Boolean(selStages.ancestral)
+      },
+      attrs: {
+        forca: Number(data.attrs?.forca) || 2,
+        espirito: Number(data.attrs?.espirito) || 2,
+        agilidade: Number(data.attrs?.agilidade) || 2,
+        resistencia: Number(data.attrs?.resistencia) || 2
+      },
+      hpTemp: 0,
+      trainedSkills: Array.isArray(data.trainedSkills) ? [...data.trainedSkills] : [],
+      conditions: [],
+      passives: (Array.isArray(data.passives) ? data.passives : []).map((p, idx) => ({
+        id: `imp-pas-${Date.now()}-${idx}`,
+        name: p.name || 'Passiva',
+        desc: p.desc || ''
+      })),
+      tokenPhoto: '',
+      tokenPixelated: data.tokenPixelated !== false,
+      evolutionTokens: { ...(data.evolutionTokens || {}) },
+      forms: {
+        h_spirit: mapNormalForm('h_spirit', post?.title || 'Espírito Humano', 'Livre'),
+        b_spirit: mapNormalForm('b_spirit', 'Espírito Fera', 'Livre'),
+        a_spirit: mapNormalForm('a_spirit', 'Evolução Dupla', 'Livre'),
+        z_spirit: mapNormalForm('z_spirit', 'Hiper Evolução', 'Livre'),
+        ancestral: mapNormalForm('ancestral', 'Evolução Ancestral', 'Vacina')
+      }
+    };
+    if (post?.coverPhoto && !assembledFrontier.forms[initialStage].photo) {
+      assembledFrontier.forms[initialStage].photo = normalizeImageUrl(post.coverPhoto);
+    }
+    const calcF = computeDigimonCalc(assembledFrontier, tamerForCalc || {}, null, null, SISTEMA_FRONTIER);
+    assembledFrontier.hpCurrent = calcF.hpMax;
+    return assembledFrontier;
+  }
+
+  const baseTemplate = createDigimonTemplate(false, 1);
+  const hasArmor = Boolean((selStages.armor || data.includeSpecials?.armor) && data.armor?.name?.trim());
+  const hasJogress = Boolean((selStages.jogress || data.includeSpecials?.jogress) && data.jogress?.name?.trim());
+  const hasBurst = Boolean((selStages.burst || data.includeSpecials?.burst) && data.burst?.name?.trim());
+
+  const initialStage = selStages.novato && data.forms?.novato?.name?.trim()
     ? 'novato'
-    : (NORMAL_STAGES.find((st) => data.forms?.[st.id]?.name?.trim())?.id || 'novato');
+    : (NORMAL_STAGES.find((st) => selStages[st.id] && data.forms?.[st.id]?.name?.trim())?.id || 'novato');
 
   const assembled = {
     ...baseTemplate,
     mode: 'normal',
     stage: initialStage,
     enabledEvolutions: {
-      bebe2: Boolean(data.forms?.bebe2?.name?.trim()),
+      bebe2: Boolean(selStages.bebe2 && data.forms?.bebe2?.name?.trim()),
       novato: true,
-      campeao: Boolean(data.forms?.campeao?.name?.trim()),
-      perfeito: Boolean(data.forms?.perfeito?.name?.trim()),
-      mega: Boolean(data.forms?.mega?.name?.trim()),
+      campeao: Boolean(selStages.campeao && data.forms?.campeao?.name?.trim()),
+      perfeito: Boolean(selStages.perfeito && data.forms?.perfeito?.name?.trim()),
+      mega: Boolean(selStages.mega && data.forms?.mega?.name?.trim()),
       armor: hasArmor,
       jogress: hasJogress,
       burst: hasBurst
@@ -2891,7 +3265,7 @@ const buildSheetDigimonFromCommunityPost = (post, tamerForCalc) => {
     tokenPixelated: data.tokenPixelated !== false,
     evolutionTokens: { ...(data.evolutionTokens || {}) },
     forms: {
-      bebe2: mapNormalForm('bebe2', 'Bebê II'),
+      bebe2: mapNormalForm('bebe2', 'Bebê II', 'Livre'),
       novato: mapNormalForm('novato', post?.title || 'Parceiro Novato'),
       campeao: mapNormalForm('campeao', 'Forma Campeão'),
       perfeito: mapNormalForm('perfeito', 'Forma Perfeita'),
@@ -3456,6 +3830,7 @@ export default function App() {
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [catalogPicker, setCatalogPicker] = useState(null); // { type: 'digimons'|'armor'|'jogress'|'burst'|'poderes'|'itens'|'passivas', search: '' }
   const [damageRollModal, setDamageRollModal] = useState(null); // { atk, selectedMod }
+  const [hitRollModal, setHitRollModal] = useState(null); // { title, sourceLabel, attrLabel, baseBonus, mode, extraBonus, rollFormula }
   const [confirmModal, setConfirmModal] = useState(null);
   const [toast, setToast] = useState(null);
   const [newCsvUrlInput, setNewCsvUrlInput] = useState('');
@@ -5213,29 +5588,20 @@ export default function App() {
     }
   }, [activeCampaign, user, activeScene, boardInitiatives, currentActorName, addLog, showToast]);
 
-  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro (com Vantagem/Desvantagem!)
+  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro (abre modal de Acerto ou Dano!)
   const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit', creatureInfo = null) => {
     if (kind === 'hit') {
       const parsed = parseBestiaryRollFormula(atk.rollFormula || '1d20+2');
-      const mode = rollMode;
-      const count = mode === 'abs' ? 3 : (mode === 'adv' || mode === 'dis') ? 2 : parsed.count;
-      const rolls = Array.from({ length: count }, () => rollDie(parsed.sides));
-      const chosen = count > 1 && parsed.sides === 20
-        ? (mode === 'dis' ? Math.min(...rolls) : Math.max(...rolls))
-        : rolls.reduce((a, b) => a + b, 0);
-      const rawTotal = chosen + parsed.bonus;
-      const total = Math.max(1, rawTotal);
-      const isCrit = parsed.sides === 20 && chosen === 20;
-      const isFail = parsed.sides === 20 && chosen === 1;
-      const modeLabel = mode === 'adv' ? 'Vantagem 2d20' : mode === 'dis' ? 'Desvantagem 2d20' : mode === 'abs' ? 'Sobrecarga 3d20' : 'Normal';
-      addLog({
-        type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
+      setHitRollModal({
         title: `${monsterName}: ${atk.name} (Acerto)`,
-        total,
-        detail: `${modeLabel} (${atk.rollFormula}): [${rolls.join(', ')}] → ${chosen} ${parsed.bonus >= 0 ? `+ ${parsed.bonus}` : `- ${Math.abs(parsed.bonus)}`}${rawTotal < 1 ? ' (Mínimo 1)' : ''}`,
-        dice3d: { sides: parsed.sides, rolls, chosen, bonus: parsed.bonus, mode: count > 1 ? mode : 'quick' }
+        sourceLabel: `Bestiário • ${monsterName}`,
+        attrLabel: atk.rollFormula || `1d20${formatMod(parsed.bonus)}`,
+        baseBonus: parsed.bonus,
+        sides: parsed.sides || 20,
+        baseCount: parsed.count || 1,
+        mode: rollMode || 'normal',
+        extraBonus: 0
       });
-      if (window.innerWidth < 1024) setMobileRollerOpen(true);
     } else {
       const parsed = parseDamageFormulaParts(atk.damageFormula || '');
       const creatureType = creatureInfo?.type || 'Vírus';
@@ -5373,6 +5739,79 @@ export default function App() {
     showToast(`${pw.name} ativado!`, 'info');
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   }, [user, handleBoardQuickUpdateSheet, addLog, showToast]);
+
+  const handleBoardRollSheetHit = useCallback((targetSheet, digimonIdx, atk) => {
+    if (!targetSheet || !atk) return;
+    const sys = getEntitySistema(targetSheet);
+    const d = targetSheet.digimons?.[sys === SISTEMA_FRONTIER ? 0 : digimonIdx] || targetSheet.digimons?.[0];
+    const t = targetSheet.tamer || {};
+    const dc = computeDigimonCalc(d, t, null, null, sys);
+    const p = getProficiency(t.level);
+    const attrKey = atk.attr || 'forca';
+    const baseBonus = (Number(dc.eff[attrKey]) || 0) + p + (Number(dc.permBonuses?.atk) || 0);
+    setHitRollModal({
+      title: `Acerto (${dc.activeForm.name}): ${atk.name}`,
+      sourceLabel: dc.activeForm.name || 'Digimon',
+      attrLabel: `${attrKey.toUpperCase()} (${formatMod(dc.eff[attrKey])}) + Prof (+${p})${dc.permBonuses?.atk ? ` + Fixo (${formatMod(dc.permBonuses.atk)})` : ''}`,
+      baseBonus,
+      sides: 20,
+      baseCount: 1,
+      mode: rollMode || 'normal',
+      extraBonus: 0
+    });
+  }, [rollMode]);
+
+  const handleUseArchetypeAction = useCallback((action, targetSheetOverride = null) => {
+    if (!action) return;
+    const sh = targetSheetOverride || currentSheet;
+    if (!sh) return;
+    const t = sh.tamer || {};
+    const tc = computeTamerCalc(t);
+    const delta = Number(action.pvinDelta) || 0;
+    const curPvin = Number(t.pvinCurrent) || 0;
+    const canEdit = targetSheetOverride
+      ? (isGM || !sh.ownerId || sh.ownerId === user?.uid)
+      : !isReadOnly;
+
+    if (canEdit && delta < 0 && curPvin < Math.abs(delta)) {
+      showToast(`PVin insuficiente! Custo: ${Math.abs(delta)} PVin (você tem ${curPvin}).`, 'error');
+      return;
+    }
+
+    if (canEdit && delta !== 0) {
+      const applyPvin = (s) => {
+        const nextTc = computeTamerCalc(s.tamer);
+        const nextVal = Math.max(0, Math.min(nextTc.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + delta));
+        return { ...s, tamer: { ...s.tamer, pvinCurrent: nextVal } };
+      };
+      if (targetSheetOverride) {
+        handleBoardQuickUpdateSheet(sh, applyPvin);
+      } else {
+        updateSheet(applyPvin);
+      }
+    }
+
+    const pvinTag = delta < 0 ? ` | ${delta} PVin` : delta > 0 ? ` | +${delta} PVin` : '';
+    if (action.dice) {
+      const flat = Number(action.flatBonus) || 0;
+      const res = parseAndRollDice(action.dice, 0, flat);
+      addLog({
+        type: 'damage',
+        title: `Arquétipo (${t.name || 'Domador'}): ${action.label}`,
+        total: res.total,
+        detail: `${res.formula} → [${res.rolls.join(', ')}]${action.bonusLabel ? ` + ${action.bonusLabel}` : ''}${pvinTag} — ${action.desc}`,
+        dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: flat, mode: 'damage' }
+      });
+    } else {
+      addLog({
+        type: 'power',
+        title: `Arquétipo (${t.name || 'Domador'}): ${action.label}`,
+        detail: `${action.actionType || 'Arquétipo'}${pvinTag} — ${action.desc}`
+      });
+    }
+    showToast(`${action.label} ativado${delta !== 0 ? ` (${delta > 0 ? `+${delta}` : delta} PVin)` : ''}!`, 'success');
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
+  }, [currentSheet, isGM, user, isReadOnly, handleBoardQuickUpdateSheet, updateSheet, addLog, showToast]);
 
   const handleUpsertBoardToken = useCallback(async (tokenObj) => {
     if (!activeCampaign || !user || !db) return;
@@ -5747,13 +6186,24 @@ export default function App() {
       showToast('Você está visualizando a ficha de outro jogador (somente leitura). Volte para a sua ficha para importar.', 'error');
       return;
     }
-    const targetIdx = partnerIdx === 1 ? 1 : 0;
+    const postSys = getEntitySistema(post);
+    const sheetSys = getEntitySistema(currentSheet);
+    if (postSys !== sheetSys) {
+      showToast(
+        postSys === SISTEMA_FRONTIER
+          ? 'Este Digiespírito é do Livro 2 (Frontier). Abra ou crie uma ficha do Livro 2 para importar!'
+          : 'Este Digimon é do Livro 1 (Base). Abra ou crie uma ficha do Livro 1 para importar!',
+        'error'
+      );
+      return;
+    }
+    const targetIdx = sheetSys === SISTEMA_FRONTIER ? 0 : (partnerIdx === 1 ? 1 : 0);
     const importedDigi = buildSheetDigimonFromCommunityPost(post, currentSheet?.tamer);
 
     updateSheet((s) => {
       const nextDigis = [...(s.digimons || [])];
       while (nextDigis.length <= targetIdx) {
-        nextDigis.push(createDigimonTemplate(false, nextDigis.length + 1));
+        nextDigis.push(sheetSys === SISTEMA_FRONTIER ? createFrontierDigispiritTemplate(false) : createDigimonTemplate(false, nextDigis.length + 1));
       }
       nextDigis[targetIdx] = importedDigi;
       return { ...s, digimons: nextDigis };
@@ -5762,7 +6212,7 @@ export default function App() {
     setActiveDigimonIdx(targetIdx);
     setActiveTab('digimon');
     setCommunityShowcaseModalOpen(false);
-    showToast(`"${post.title}" importado com todas as evoluções, fotos e habilidades no Parceiro ${targetIdx + 1}!`, 'success');
+    showToast(`"${post.title}" importado com sucesso!`, 'success');
 
     if (user && db && communityDbStatus === 'live' && post.id) {
       updateDoc(doc(db, 'artifacts', appId, 'communityDigimons', post.id), {
@@ -5884,8 +6334,48 @@ export default function App() {
   }, [addLog, rollMode]);
 
   const handleRollAttackHit = (atk) => {
-    const attrVal = digiStats.eff[atk.attr] || 0;
-    rollD20(`Acerto: ${atk.name}`, attrVal + prof);
+    const attrKey = atk.attr || 'forca';
+    const attrVal = Number(digiStats.eff[attrKey]) || 0;
+    const permAtk = Number(digiStats.permBonuses?.atk) || 0;
+    setHitRollModal({
+      title: `Acerto: ${atk.name}`,
+      sourceLabel: digiStats.activeForm.name || 'Digimon',
+      attrLabel: `${attrKey.toUpperCase()} (${formatMod(attrVal)}) + Prof (+${prof})${permAtk ? ` + Fixo (${formatMod(permAtk)})` : ''}`,
+      baseBonus: attrVal + prof + permAtk,
+      sides: 20,
+      baseCount: 1,
+      mode: rollMode || 'normal',
+      extraBonus: 0
+    });
+  };
+
+  const executeHitRoll = (modalData) => {
+    if (!modalData) return;
+    const mode = modalData.mode || 'normal';
+    const extra = Number(modalData.extraBonus) || 0;
+    const totalBonus = (Number(modalData.baseBonus) || 0) + extra;
+    const sides = Number(modalData.sides) || 20;
+    const count = mode === 'abs' ? 3 : (mode === 'adv' || mode === 'dis') ? 2 : (Number(modalData.baseCount) || 1);
+    const rolls = Array.from({ length: count }, () => rollDie(sides));
+    const chosen = count > 1 && sides === 20
+      ? (mode === 'dis' ? Math.min(...rolls) : Math.max(...rolls))
+      : rolls.reduce((a, b) => a + b, 0);
+    const rawTotal = chosen + totalBonus;
+    const total = Math.max(1, rawTotal);
+    const isCrit = sides === 20 && chosen === 20;
+    const isFail = sides === 20 && chosen === 1;
+    const modeLabel = mode === 'adv' ? 'Vantagem 2d20' : mode === 'dis' ? 'Desvantagem 2d20' : mode === 'abs' ? 'Sobrecarga 3d20' : 'Normal';
+    const extraTag = extra !== 0 ? ` | Buff/Mod: ${formatMod(extra)}` : '';
+
+    addLog({
+      type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
+      title: modalData.title || 'Acerto',
+      total,
+      detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`}${extraTag}${rawTotal < 1 ? ' (Mínimo 1)' : ''}`,
+      dice3d: { sides, rolls, chosen, bonus: totalBonus, mode }
+    });
+    setHitRollModal(null);
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
   };
 
   const handleRollAttackDamage = (atk) => {
@@ -6967,8 +7457,10 @@ export default function App() {
               rollMode={rollMode}
               setRollMode={setRollMode}
               onBoardRollD20={(label, bonus) => rollD20(label, bonus)}
+              onBoardRollSheetHit={handleBoardRollSheetHit}
               onBoardRollSheetDamage={handleBoardRollSheetDamage}
               onBoardUseSheetPower={handleBoardUseSheetPower}
+              onBoardUseArchetypeAction={handleUseArchetypeAction}
               onBoardQuickUpdateSheet={handleBoardQuickUpdateSheet}
               onBoardOpenFullSheet={(sh) => {
                 if (sh?.campaignId === activeCampaign?.id) setActiveCampaignSheetId(sh.id);
@@ -7468,12 +7960,48 @@ export default function App() {
                   </div>
                 </div>
 
-                {expandedArchetype && selectedArchetypeObj && (
-                  <div className="bg-slate-950/70 border border-orange-500/20 rounded-xl p-3 text-xs text-slate-300">
-                    <span className="font-bold text-orange-400 uppercase mr-2">{selectedArchetypeObj.name}:</span>
-                    {selectedArchetypeObj.desc}
-                  </div>
-                )}
+                {expandedArchetype && selectedArchetypeObj && (() => {
+                  const arqActions = getArchetypeActions(selectedArchetypeObj.name, currentSistema, tamer, selectedArchetypeObj.desc);
+                  return (
+                    <div className="bg-slate-950/70 border border-orange-500/20 rounded-xl p-3 text-xs text-slate-300 space-y-2">
+                      <div>
+                        <span className="font-bold text-orange-400 uppercase mr-2">{selectedArchetypeObj.name}:</span>
+                        {selectedArchetypeObj.desc}
+                      </div>
+                      {arqActions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80">
+                          <span className="text-[10px] font-bold uppercase text-amber-300 mr-1 flex items-center gap-1">
+                            <Zap className="w-3 h-3" /> Ações do Arquétipo:
+                          </span>
+                          {arqActions.map((act) => (
+                            <button
+                              key={act.id}
+                              type="button"
+                              disabled={isReadOnly}
+                              onClick={() => handleUseArchetypeAction(act)}
+                              title={act.desc}
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-40 ${
+                                act.pvinDelta < 0
+                                  ? 'bg-orange-600/20 hover:bg-orange-600 border-orange-500/50 text-orange-200 hover:text-white'
+                                  : act.pvinDelta > 0
+                                    ? 'bg-emerald-600/20 hover:bg-emerald-600 border-emerald-500/50 text-emerald-200 hover:text-white'
+                                    : 'bg-cyan-600/20 hover:bg-cyan-600 border-cyan-500/50 text-cyan-200 hover:text-white'
+                              }`}
+                            >
+                              {act.dice ? <Dices className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />}
+                              <span>{act.label}</span>
+                              {act.pvinDelta !== 0 && (
+                                <span className="px-1 py-[1px] rounded bg-slate-950/70 font-mono text-[10px]">
+                                  {act.pvinDelta > 0 ? `+${act.pvinDelta}` : act.pvinDelta} PVin
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </section>
 
               {/* Atributos + PV / PVin */}
@@ -8591,17 +9119,66 @@ export default function App() {
                     {/* 5 Boxes de Combate */}
                     <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                       {[
-                        { label: 'Armadura', val: digiStats.def, color: 'text-cyan-300' },
+                        { label: 'Armadura', val: digiStats.def, color: 'text-cyan-300', hint: digiStats.defBonusNotes?.join(' • ') },
                         { label: 'CD Hab.', val: digiStats.cd, color: 'text-purple-300' },
                         { label: 'Bôn. For', val: formatMod(digiStats.atkBonus), color: 'text-orange-300' },
                         { label: 'Bôn. Esp', val: formatMod(digiStats.skillBonus), color: 'text-sky-300' },
                         { label: 'Desloc.', val: `${digiStats.speed}m`, color: 'text-emerald-300' }
                       ].map((b) => (
-                        <div key={b.label} className="bg-slate-950 border border-slate-800 rounded-xl p-2 text-center">
+                        <div key={b.label} title={b.hint || undefined} className="bg-slate-950 border border-slate-800 rounded-xl p-2 text-center">
                           <span className="text-[10px] uppercase text-slate-400 block">{b.label}</span>
                           <span className={`text-lg font-black ${b.color}`}>{b.val}</span>
                         </div>
                       ))}
+                    </div>
+
+                    {/* Passivas Auto-Aplicadas + Barra de Bônus Permanentes */}
+                    <div className="bg-slate-950/75 border border-slate-800/90 rounded-xl px-2.5 py-2 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+                          <Shield className="w-3 h-3 text-cyan-400" /> Bônus Permanentes (Passivas / Itens)
+                        </span>
+                        {digiStats.defBonusNotes && digiStats.defBonusNotes.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {digiStats.defBonusNotes.map((note) => (
+                              <span key={note} className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
+                                ✓ {note}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {[
+                          { key: 'def', label: 'Armad.' },
+                          { key: 'cd', label: 'CD' },
+                          { key: 'atk', label: 'Acerto' },
+                          { key: 'speed', label: 'Desl.(m)' },
+                          { key: 'hpMax', label: 'PV Máx' }
+                        ].map((bf) => (
+                          <label key={bf.key} className="flex flex-col items-center bg-slate-900/90 border border-slate-800 rounded-lg px-1 py-1">
+                            <span className="text-[9px] uppercase text-slate-400 font-semibold">{bf.label}</span>
+                            <input
+                              type="number"
+                              disabled={isReadOnly}
+                              value={digimon.bonuses?.[bf.key] ?? 0}
+                              onChange={(e) => {
+                                const val = Number(e.target.value) || 0;
+                                updateSheet((s) => {
+                                  const d = [...s.digimons];
+                                  const sys = getEntitySistema(s);
+                                  const idx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+                                  const cur = d[idx] || d[0];
+                                  if (!cur) return s;
+                                  d[idx] = { ...cur, bonuses: { ...(cur.bonuses || {}), [bf.key]: val } };
+                                  return { ...s, digimons: d };
+                                });
+                              }}
+                              className="w-full bg-transparent text-center text-xs font-black text-cyan-200 outline-none"
+                            />
+                          </label>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -10513,6 +11090,16 @@ export default function App() {
         </div>
       )}
 
+      {/* MODAL: SELETOR DE VANTAGEM / DESVANTAGEM & BÔNUS ANTES DE ROLAR ACERTO (d20) */}
+      {hitRollModal && (
+        <HitRollModal
+          modal={hitRollModal}
+          onChange={(patch) => setHitRollModal((prev) => (prev ? { ...prev, ...patch } : null))}
+          onConfirm={() => executeHitRoll(hitRollModal)}
+          onClose={() => setHitRollModal(null)}
+        />
+      )}
+
       {/* MODAL: SELETOR DE VANTAGEM / DESVANTAGEM ANTES DE ROLAR DANO */}
       {damageRollModal && (
         <DamageRollModal
@@ -11005,6 +11592,166 @@ function ConditionsSection({ title, activeConditions, allConditions, isLive, onT
 // ============================================================================
 // SUBCOMPONENTE: MODAL DE ROLAGEM DE DANO (SELETOR DE VANTAGEM / DESVANTAGEM)
 // ============================================================================
+function HitRollModal({ modal, onChange, onConfirm, onClose }) {
+  const mode = modal.mode || 'normal';
+  const baseBonus = Number(modal.baseBonus) || 0;
+  const extraBonus = Number(modal.extraBonus) || 0;
+  const totalBonus = baseBonus + extraBonus;
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'Enter' && document.activeElement?.tagName !== 'BUTTON') {
+        e.preventDefault();
+        onConfirm();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, onConfirm]);
+
+  const modeOptions = [
+    { id: 'normal', label: 'Normal', dice: '1d20', desc: 'Rolagem padrão sem modificador de dado', tone: 'slate' },
+    { id: 'adv', label: 'Vantagem', dice: '2d20 ↑', desc: 'Rola 2d20 e fica com o MAIOR resultado', tone: 'emerald' },
+    { id: 'dis', label: 'Desvantagem', dice: '2d20 ↓', desc: 'Rola 2d20 e fica com o MENOR resultado', tone: 'rose' },
+    { id: 'abs', label: 'Sobrecarga', dice: '3d20 ↑', desc: 'Rola 3d20 e fica com o MAIOR resultado', tone: 'amber' }
+  ];
+
+  const toneCls = (tone, active) => {
+    if (!active) return 'bg-slate-950/75 border-slate-800 hover:border-slate-600 text-slate-300';
+    if (tone === 'emerald') return 'bg-emerald-950/75 border-emerald-400 text-emerald-100 ring-1 ring-emerald-400/50';
+    if (tone === 'rose') return 'bg-rose-950/75 border-rose-400 text-rose-100 ring-1 ring-rose-400/50';
+    if (tone === 'amber') return 'bg-amber-950/75 border-amber-400 text-amber-100 ring-1 ring-amber-400/50';
+    return 'bg-cyan-950/70 border-cyan-400 text-cyan-100 ring-1 ring-cyan-400/40';
+  };
+
+  const diceLabel = mode === 'adv' ? '2d20 (maior)' : mode === 'dis' ? '2d20 (menor)' : mode === 'abs' ? '3d20 (maior)' : '1d20';
+
+  return (
+    <div className="fixed inset-0 z-[65] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-slate-900 border border-cyan-500/45 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Crosshair className="w-4 h-4 text-cyan-400 shrink-0" />
+              <h2 className="text-base font-black text-white truncate">{modal.title}</h2>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap mt-1 text-[11px]">
+              {modal.sourceLabel && (
+                <span className="px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200 font-bold">
+                  {modal.sourceLabel}
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono font-bold">
+                Base: {modal.attrLabel || formatMod(baseBonus)}
+              </span>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* 1. Vantagem / Desvantagem */}
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-bold uppercase text-slate-400">1. Condição da Rolagem (d20)</span>
+          <div className="grid grid-cols-2 gap-2">
+            {modeOptions.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChange({ mode: opt.id })}
+                className={`p-2.5 rounded-xl border text-left transition ${toneCls(opt.tone, mode === opt.id)}`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-black">{opt.label}</span>
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-950/60">{opt.dice}</span>
+                </div>
+                <p className="text-[10px] opacity-80 mt-0.5 leading-snug">{opt.desc}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 2. Buffs / Penalidades Situacionais */}
+        <div className="space-y-2 bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase text-slate-300">2. Bônus / Penalidade Extra</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onChange({ extraBonus: extraBonus - 1 })}
+                className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-black text-xs flex items-center justify-center"
+              >
+                -
+              </button>
+              <input
+                type="number"
+                value={extraBonus}
+                onChange={(e) => onChange({ extraBonus: Number(e.target.value) || 0 })}
+                className="w-14 bg-slate-900 border border-cyan-500/40 rounded-lg px-1.5 py-0.5 text-center text-sm font-black text-cyan-200 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => onChange({ extraBonus: extraBonus + 1 })}
+                className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-emerald-600 text-white font-black text-xs flex items-center justify-center"
+              >
+                +
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {[-5, -2, -1, 0, 1, 2, 3, 5].map((val) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => onChange({ extraBonus: val })}
+                className={`flex-1 min-w-[34px] py-1 rounded-lg text-[11px] font-mono font-bold border transition ${
+                  extraBonus === val
+                    ? 'bg-cyan-600 border-cyan-300 text-white'
+                    : val < 0
+                      ? 'bg-rose-950/40 hover:bg-rose-900/60 border-rose-500/30 text-rose-300'
+                      : val > 0
+                        ? 'bg-emerald-950/40 hover:bg-emerald-900/60 border-emerald-500/30 text-emerald-300'
+                        : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                }`}
+              >
+                {val > 0 ? `+${val}` : val}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Prévia + Botão Confirmar */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <div className="text-xs">
+            <span className="text-slate-400 block text-[10px] uppercase font-bold">Fórmula Final</span>
+            <span className="font-mono font-black text-sm text-cyan-300">
+              {diceLabel} {totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-black flex items-center gap-1.5 shadow-lg shadow-cyan-950/60"
+            >
+              <Dices className="w-4 h-4" /> Rolar Acerto
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DamageRollModal({
   atk, sourceLabel = '', selectedMod, onChangeMod, digimonType, digimonElement,
   attrBonus, ruinBonus, isAnticorpoX = false, xDiceBonus = 0, effectivePvinCost = undefined,
@@ -11555,6 +12302,7 @@ function CommunityDigiBlog({
   showToast
 }) {
   const [search, setSearch] = useState('');
+  const [sistemaFilter, setSistemaFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [elemFilter, setElemFilter] = useState('ALL');
   const [catFilter, setCatFilter] = useState('ALL');
@@ -11573,16 +12321,20 @@ function CommunityDigiBlog({
   const myUid = user?.uid || 'local-guest';
 
   const getPrimaryFormInfo = (post) => {
+    const postSys = getEntitySistema(post);
     const d = post?.digimonData || {};
-    const slotKey = post?.featuredStage || 'novato';
+    const defaultSlot = postSys === SISTEMA_FRONTIER ? 'h_spirit' : 'novato';
+    const slotKey = post?.featuredStage || defaultSlot;
     const featured = slotKey === 'armor'
       ? d.armor
       : slotKey === 'jogress'
         ? d.jogress
         : slotKey === 'burst'
           ? d.burst
-          : (d.forms?.[slotKey] || d.forms?.novato);
-    const fallback = d.forms?.novato?.name ? d.forms.novato : (Object.values(d.forms || {}).find((f) => f?.name) || {});
+          : (d.forms?.[slotKey] || d.forms?.[defaultSlot]);
+    const fallback = d.forms?.[defaultSlot]?.name
+      ? d.forms[defaultSlot]
+      : (Object.values(d.forms || {}).find((f) => f?.name) || {});
     const chosen = featured?.name ? featured : fallback;
     return {
       name: chosen?.name || post?.title || 'Digimon',
@@ -11594,22 +12346,34 @@ function CommunityDigiBlog({
   };
 
   const getEvoSummary = (post) => {
+    const postSys = getEntitySistema(post);
     const d = post?.digimonData || {};
+    const sel = getDefaultCommunitySelectedStages(postSys, d);
+    if (postSys === SISTEMA_FRONTIER) {
+      const chain = FRONTIER_TOKEN_SLOTS
+        .filter((sl) => sel[sl.key])
+        .map((sl) => ({ key: sl.key, label: sl.label, name: String(d.forms?.[sl.key]?.name || '').trim(), attacks: d.forms?.[sl.key]?.attacks?.length || 0 }))
+        .filter((x) => Boolean(x.name));
+      const totalAttacks = FRONTIER_TOKEN_SLOTS.reduce((acc, sl) => acc + (sel[sl.key] ? (d.forms?.[sl.key]?.attacks?.length || 0) : 0), 0);
+      const tokenCount = FRONTIER_TOKEN_SLOTS.filter((sl) => sel[sl.key] && isValidImageUrl(d.evolutionTokens?.[sl.key])).length;
+      return { chain, specials: [], totalAttacks, passiveCount: d.passives?.length || 0, tokenCount };
+    }
     const chain = NORMAL_STAGES
+      .filter((st) => sel[st.id])
       .map((st) => ({ key: st.id, label: st.short, name: String(d.forms?.[st.id]?.name || '').trim(), attacks: d.forms?.[st.id]?.attacks?.length || 0 }))
       .filter((x) => Boolean(x.name));
     const specials = [];
-    if (d.includeSpecials?.armor && d.armor?.name?.trim()) specials.push({ key: 'armor', label: 'Armor', name: d.armor.name.trim() });
-    if (d.includeSpecials?.jogress && d.jogress?.name?.trim()) specials.push({ key: 'jogress', label: 'Jogress', name: d.jogress.name.trim() });
-    if (d.includeSpecials?.burst && d.burst?.name?.trim()) specials.push({ key: 'burst', label: 'Burst', name: d.burst.name.trim() });
+    if ((sel.armor || d.includeSpecials?.armor) && d.armor?.name?.trim()) specials.push({ key: 'armor', label: 'Armor', name: d.armor.name.trim() });
+    if ((sel.jogress || d.includeSpecials?.jogress) && d.jogress?.name?.trim()) specials.push({ key: 'jogress', label: 'Jogress', name: d.jogress.name.trim() });
+    if ((sel.burst || d.includeSpecials?.burst) && d.burst?.name?.trim()) specials.push({ key: 'burst', label: 'Burst', name: d.burst.name.trim() });
 
     const totalAttacks =
-      NORMAL_STAGES.reduce((acc, st) => acc + (d.forms?.[st.id]?.attacks?.length || 0), 0) +
-      (d.includeSpecials?.armor ? (d.armor?.attacks?.length || 0) : 0) +
-      (d.includeSpecials?.jogress ? (d.jogress?.attacks?.length || 0) : 0) +
-      (d.includeSpecials?.burst ? (d.burst?.attacks?.length || 0) : 0);
+      NORMAL_STAGES.reduce((acc, st) => acc + (sel[st.id] ? (d.forms?.[st.id]?.attacks?.length || 0) : 0), 0) +
+      ((sel.armor || d.includeSpecials?.armor) ? (d.armor?.attacks?.length || 0) : 0) +
+      ((sel.jogress || d.includeSpecials?.jogress) ? (d.jogress?.attacks?.length || 0) : 0) +
+      ((sel.burst || d.includeSpecials?.burst) ? (d.burst?.attacks?.length || 0) : 0);
 
-    const tokenCount = Object.values(d.evolutionTokens || {}).filter((u) => isValidImageUrl(u)).length;
+    const tokenCount = Object.entries(d.evolutionTokens || {}).filter(([k, u]) => sel[k] !== false && isValidImageUrl(u)).length;
     return { chain, specials, totalAttacks, passiveCount: d.passives?.length || 0, tokenCount };
   };
 
@@ -11617,6 +12381,7 @@ function CommunityDigiBlog({
     const q = normalizeText(search);
     const list = posts.filter((post) => {
       if (onlyMine && post.authorId !== myUid) return false;
+      if (sistemaFilter !== 'ALL' && getEntitySistema(post) !== sistemaFilter) return false;
       const primary = getPrimaryFormInfo(post);
       if (typeFilter !== 'ALL' && normalizeText(primary.type) !== normalizeText(typeFilter)) return false;
       if (elemFilter !== 'ALL') {
@@ -11627,8 +12392,9 @@ function CommunityDigiBlog({
 
       if (q) {
         const d = post.digimonData || {};
-        const evoNames = NORMAL_STAGES.map((s) => d.forms?.[s.id]?.name || '').join(' ');
-        const atkNames = NORMAL_STAGES.flatMap((s) => (d.forms?.[s.id]?.attacks || []).map((a) => a.name)).join(' ');
+        const allFormKeys = [...NORMAL_STAGES.map((s) => s.id), ...FRONTIER_TOKEN_SLOTS.map((s) => s.key)];
+        const evoNames = allFormKeys.map((k) => d.forms?.[k]?.name || '').join(' ');
+        const atkNames = allFormKeys.flatMap((k) => (d.forms?.[k]?.attacks || []).map((a) => a.name)).join(' ');
         const pasNames = (d.passives || []).map((p) => p.name).join(' ');
         const specialsNames = [d.armor?.name, d.jogress?.name, d.burst?.name].filter(Boolean).join(' ');
         const haystack = normalizeText(
@@ -11648,7 +12414,7 @@ function CommunityDigiBlog({
       sorted.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     }
     return sorted;
-  }, [posts, search, typeFilter, elemFilter, catFilter, sortBy, onlyMine, myUid]);
+  }, [posts, search, sistemaFilter, typeFilter, elemFilter, catFilter, sortBy, onlyMine, myUid]);
 
   const openCreateEditor = (preloadSheetSlot = null) => {
     if (!user && dbStatus === 'live') {
@@ -11784,6 +12550,28 @@ function CommunityDigiBlog({
 
       {/* BARRA DE BUSCA & FILTROS DA DATABASE */}
       <section className="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'ALL', label: 'Todos os Livros' },
+            { id: SISTEMA_LIVRO1, label: '📘 Livro 1 — Base' },
+            { id: SISTEMA_FRONTIER, label: '🔥 Livro 2 — Frontier' }
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setSistemaFilter(opt.id)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                sistemaFilter === opt.id
+                  ? opt.id === SISTEMA_FRONTIER
+                    ? 'bg-orange-600/30 border-orange-400 text-orange-100'
+                    : 'bg-cyan-600/30 border-cyan-400 text-cyan-100'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
           <div className="md:col-span-4 relative">
             <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -11926,6 +12714,7 @@ function CommunityDigiBlog({
                   />
 
                   <div className="absolute top-2.5 left-2.5 z-20 flex flex-wrap gap-1">
+                    <SystemBadge sistema={getEntitySistema(post)} size="xs" />
                     <span className="px-2 py-0.5 rounded-lg bg-slate-950/90 border border-fuchsia-500/40 text-[10px] font-black text-fuchsia-200">
                       {post.category || 'Linha Completa'}
                     </span>
@@ -12170,32 +12959,48 @@ function CommunityPostDetailModal({
   onDelete,
   onExportJson
 }) {
-  const d = post?.digimonData || createEmptyCommunityDigimonData();
+  const postSistema = getEntitySistema(post);
+  const d = post?.digimonData || createEmptyCommunityDigimonData(postSistema);
   const availableSlots = useMemo(() => {
     const slots = [];
+    const sel = getDefaultCommunitySelectedStages(postSistema, d);
+    if (postSistema === SISTEMA_FRONTIER) {
+      FRONTIER_TOKEN_SLOTS.forEach((sl) => {
+        if (!sel[sl.key]) return;
+        const f = d.forms?.[sl.key];
+        if (f && (f.name?.trim() || (f.attacks && f.attacks.length > 0))) {
+          slots.push({ key: sl.key, label: sl.label, form: f, isSpecial: false });
+        }
+      });
+      if (slots.length === 0) {
+        slots.push({ key: 'h_spirit', label: 'H-Spirit', form: d.forms?.h_spirit || { name: post.title, type: 'Livre', element: 'Fogo', attacks: [] }, isSpecial: false });
+      }
+      return slots;
+    }
     NORMAL_STAGES.forEach((st) => {
+      if (!sel[st.id]) return;
       const f = d.forms?.[st.id];
       if (f && (f.name?.trim() || (f.attacks && f.attacks.length > 0))) {
         slots.push({ key: st.id, label: st.short, form: f, isSpecial: false });
       }
     });
-    if (d.includeSpecials?.armor && d.armor?.name?.trim()) {
+    if ((sel.armor || d.includeSpecials?.armor) && d.armor?.name?.trim()) {
       slots.push({ key: 'armor', label: 'Armor', form: d.armor, isSpecial: true });
     }
-    if (d.includeSpecials?.jogress && d.jogress?.name?.trim()) {
+    if ((sel.jogress || d.includeSpecials?.jogress) && d.jogress?.name?.trim()) {
       slots.push({ key: 'jogress', label: 'Jogress (DNA)', form: d.jogress, isSpecial: true });
     }
-    if (d.includeSpecials?.burst && d.burst?.name?.trim()) {
+    if ((sel.burst || d.includeSpecials?.burst) && d.burst?.name?.trim()) {
       slots.push({ key: 'burst', label: 'Burst Mode', form: d.burst, isSpecial: true });
     }
     if (slots.length === 0) {
       slots.push({ key: 'novato', label: 'Novato', form: d.forms?.novato || { name: post.title, type: 'Vacina', element: 'Neutro', attacks: [] }, isSpecial: false });
     }
     return slots;
-  }, [d, post.title]);
+  }, [d, post.title, postSistema]);
 
   const [selectedSlotKey, setSelectedSlotKey] = useState(() => {
-    const pref = post.featuredStage || 'novato';
+    const pref = post.featuredStage || (postSistema === SISTEMA_FRONTIER ? 'h_spirit' : 'novato');
     return availableSlots.some((s) => s.key === pref) ? pref : availableSlots[0].key;
   });
   const [commentText, setCommentText] = useState('');
@@ -12229,6 +13034,7 @@ function CommunityPostDetailModal({
         <div className="shrink-0 px-4 sm:px-6 py-4 bg-gradient-to-r from-slate-900 via-[#150e29] to-slate-900 border-b border-fuchsia-500/30 flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
+              <SystemBadge sistema={postSistema} size="xs" />
               <span className="px-2 py-0.5 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/40 text-[10px] font-black text-fuchsia-200 uppercase">
                 {post.category || 'Linha Completa'}
               </span>
@@ -12571,45 +13377,171 @@ function CommunityPostEditorModal({
 }) {
   const buildInitialDraft = () => {
     if (mode === 'edit' && initialPost) {
+      const sys = getEntitySistema(initialPost);
+      const baseEmpty = createEmptyCommunityDigimonData(sys);
+      const rawDd = JSON.parse(JSON.stringify(initialPost.digimonData || baseEmpty));
+      const mergedDd = {
+        ...baseEmpty,
+        ...rawDd,
+        forms: { ...baseEmpty.forms, ...(rawDd.forms || {}) },
+        selectedStages: getDefaultCommunitySelectedStages(sys, rawDd)
+      };
+      const defaultSt = sys === SISTEMA_FRONTIER ? 'h_spirit' : 'novato';
       return {
+        sistema: sys,
         title: initialPost.title || '',
         category: initialPost.category || COMMUNITY_CATEGORIES[0],
         description: initialPost.description || '',
         coverPhoto: initialPost.coverPhoto || '',
-        featuredStage: initialPost.featuredStage || 'novato',
+        featuredStage: initialPost.featuredStage || defaultSt,
         tagsText: Array.isArray(initialPost.tags) ? initialPost.tags.join(', ') : '',
-        digimonData: JSON.parse(JSON.stringify(initialPost.digimonData || createEmptyCommunityDigimonData()))
+        digimonData: mergedDd
       };
     }
     if (preloadSheetSlot !== null && currentSheet?.digimons?.[preloadSheetSlot]) {
+      const sys = getEntitySistema(currentSheet);
       const d = currentSheet.digimons[preloadSheetSlot];
-      const extracted = extractDigimonForCommunityPost(d);
-      const activeKey = getActiveDigimonTokenSlot(d);
-      const activeForm = getDigimonFormBySlot(d, activeKey) || extracted.forms.novato;
+      const extracted = extractDigimonForCommunityPost(d, sys);
+      const rawKey = getActiveDigimonTokenSlot(d, sys);
+      const activeKey = rawKey === 'forma_humana' ? 'h_spirit' : rawKey;
+      const fallbackKey = sys === SISTEMA_FRONTIER ? 'h_spirit' : 'novato';
+      const activeForm = getDigimonFormBySlot(d, activeKey) || extracted.forms[fallbackKey];
       return {
-        title: activeForm?.name || extracted.forms.novato?.name || 'Meu Digimon',
-        category: COMMUNITY_CATEGORIES[0],
+        sistema: sys,
+        title: activeForm?.name || extracted.forms[fallbackKey]?.name || 'Meu Digimon',
+        category: sys === SISTEMA_FRONTIER ? 'Armor / Espírito' : COMMUNITY_CATEGORIES[0],
         description: '',
-        coverPhoto: activeForm?.photo || extracted.forms.novato?.photo || '',
+        coverPhoto: activeForm?.photo || extracted.forms[fallbackKey]?.photo || '',
         featuredStage: activeKey,
         tagsText: '',
         digimonData: extracted
       };
     }
+    const defaultSys = getEntitySistema(currentSheet);
     return {
+      sistema: defaultSys,
       title: '',
-      category: COMMUNITY_CATEGORIES[0],
+      category: defaultSys === SISTEMA_FRONTIER ? 'Armor / Espírito' : COMMUNITY_CATEGORIES[0],
       description: '',
       coverPhoto: '',
-      featuredStage: 'novato',
+      featuredStage: defaultSys === SISTEMA_FRONTIER ? 'h_spirit' : 'novato',
       tagsText: '',
-      digimonData: createEmptyCommunityDigimonData()
+      digimonData: createEmptyCommunityDigimonData(defaultSys)
     };
   };
 
   const [draft, setDraft] = useState(buildInitialDraft);
-  const [editStage, setEditStage] = useState(() => (preloadSheetSlot !== null ? (draft.featuredStage || 'novato') : 'novato'));
+  const editorSistema = draft.sistema || SISTEMA_LIVRO1;
+  const editorSlots = getCommunitySlotsForSistema(editorSistema);
+  const selectedStagesMap = useMemo(
+    () => getDefaultCommunitySelectedStages(editorSistema, draft.digimonData),
+    [editorSistema, draft.digimonData]
+  );
+  const activeEditorSlots = useMemo(
+    () => editorSlots.filter((sl) => selectedStagesMap[sl.key]),
+    [editorSlots, selectedStagesMap]
+  );
+
+  const [editStage, setEditStage] = useState(() => {
+    const slots = getCommunitySlotsForSistema(draft.sistema || SISTEMA_LIVRO1);
+    const sel = getDefaultCommunitySelectedStages(draft.sistema || SISTEMA_LIVRO1, draft.digimonData);
+    if (draft.featuredStage && sel[draft.featuredStage]) return draft.featuredStage;
+    return slots.find((sl) => sel[sl.key])?.key || slots[0].key;
+  });
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!selectedStagesMap[editStage]) {
+      const firstActive = editorSlots.find((sl) => selectedStagesMap[sl.key])?.key || editorSlots[0].key;
+      setEditStage(firstActive);
+    }
+  }, [editStage, selectedStagesMap, editorSlots]);
+
+  const handleChangeEditorSistema = (nextSys) => {
+    if (nextSys === editorSistema) return;
+    const nextSlots = getCommunitySlotsForSistema(nextSys);
+    const nextSelected = getDefaultCommunitySelectedStages(nextSys);
+    const firstKey = nextSlots.find((sl) => nextSelected[sl.key])?.key || nextSlots[0].key;
+    setDraft((prev) => ({
+      ...prev,
+      sistema: nextSys,
+      featuredStage: firstKey,
+      digimonData: {
+        ...createEmptyCommunityDigimonData(nextSys),
+        ...prev.digimonData,
+        forms: { ...createEmptyCommunityDigimonData(nextSys).forms, ...(prev.digimonData.forms || {}) },
+        selectedStages: nextSelected
+      }
+    }));
+    setEditStage(firstKey);
+  };
+
+  const handleToggleEditorStage = (slotKey) => {
+    const currentlyOn = Boolean(selectedStagesMap[slotKey]);
+    const activeCount = editorSlots.filter((sl) => selectedStagesMap[sl.key]).length;
+    if (currentlyOn && activeCount <= 1) {
+      showToast('Mantenha pelo menos 1 estágio evolutivo selecionado!', 'info');
+      return;
+    }
+    const nextSelected = { ...selectedStagesMap, [slotKey]: !currentlyOn };
+    setDraft((prev) => {
+      const nextIncludeSpecials = { ...(prev.digimonData.includeSpecials || {}) };
+      if (slotKey === 'armor' || slotKey === 'jogress' || slotKey === 'burst') {
+        nextIncludeSpecials[slotKey] = !currentlyOn;
+      }
+      const nextFeatured = nextSelected[prev.featuredStage]
+        ? prev.featuredStage
+        : (editorSlots.find((sl) => nextSelected[sl.key])?.key || slotKey);
+      return {
+        ...prev,
+        featuredStage: nextFeatured,
+        digimonData: {
+          ...prev.digimonData,
+          selectedStages: nextSelected,
+          includeSpecials: nextIncludeSpecials
+        }
+      };
+    });
+    if (!currentlyOn) {
+      setEditStage(slotKey);
+    } else if (editStage === slotKey) {
+      const nextFirst = editorSlots.find((sl) => nextSelected[sl.key])?.key;
+      if (nextFirst) setEditStage(nextFirst);
+    }
+  };
+
+  const applyEditorStagesPreset = (preset) => {
+    const nextSelected = {};
+    if (editorSistema === SISTEMA_FRONTIER) {
+      editorSlots.forEach((sl) => {
+        if (preset === 'single') nextSelected[sl.key] = sl.key === 'h_spirit';
+        else if (preset === 'pair') nextSelected[sl.key] = sl.key === 'h_spirit' || sl.key === 'b_spirit';
+        else nextSelected[sl.key] = true;
+      });
+    } else {
+      editorSlots.forEach((sl) => {
+        if (preset === 'single') nextSelected[sl.key] = sl.key === 'novato';
+        else if (preset === 'pair') nextSelected[sl.key] = sl.key === 'novato' || sl.key === 'campeao';
+        else if (preset === 'standard') nextSelected[sl.key] = ['novato', 'campeao', 'perfeito', 'mega'].includes(sl.key);
+        else nextSelected[sl.key] = true;
+      });
+    }
+    const firstKey = editorSlots.find((sl) => nextSelected[sl.key])?.key || editorSlots[0].key;
+    setDraft((prev) => ({
+      ...prev,
+      featuredStage: nextSelected[prev.featuredStage] ? prev.featuredStage : firstKey,
+      digimonData: {
+        ...prev.digimonData,
+        selectedStages: nextSelected,
+        includeSpecials: {
+          armor: Boolean(nextSelected.armor),
+          jogress: Boolean(nextSelected.jogress),
+          burst: Boolean(nextSelected.burst)
+        }
+      }
+    }));
+    if (!nextSelected[editStage]) setEditStage(firstKey);
+  };
 
   const coverFileRef = useRef(null);
   const stagePhotoFileRef = useRef(null);
@@ -12619,13 +13551,17 @@ function CommunityPostEditorModal({
   const loadFromSheetPartner = (slotIdx) => {
     const srcDigi = currentSheet?.digimons?.[slotIdx];
     if (!srcDigi) return;
-    const extracted = extractDigimonForCommunityPost(srcDigi);
-    const activeKey = getActiveDigimonTokenSlot(srcDigi);
-    const activeForm = getDigimonFormBySlot(srcDigi, activeKey) || extracted.forms.novato;
+    const sys = getEntitySistema(currentSheet);
+    const extracted = extractDigimonForCommunityPost(srcDigi, sys);
+    const rawKey = getActiveDigimonTokenSlot(srcDigi, sys);
+    const activeKey = rawKey === 'forma_humana' ? 'h_spirit' : rawKey;
+    const fallbackKey = sys === SISTEMA_FRONTIER ? 'h_spirit' : 'novato';
+    const activeForm = getDigimonFormBySlot(srcDigi, activeKey) || extracted.forms[fallbackKey];
     setDraft((prev) => ({
       ...prev,
-      title: prev.title.trim() || activeForm?.name || extracted.forms.novato?.name || 'Meu Digimon',
-      coverPhoto: activeForm?.photo || extracted.forms.novato?.photo || prev.coverPhoto,
+      sistema: sys,
+      title: prev.title.trim() || activeForm?.name || extracted.forms[fallbackKey]?.name || 'Meu Digimon',
+      coverPhoto: activeForm?.photo || extracted.forms[fallbackKey]?.photo || prev.coverPhoto,
       featuredStage: activeKey,
       digimonData: extracted
     }));
@@ -12734,18 +13670,43 @@ function CommunityPostEditorModal({
     }
 
     const dd = JSON.parse(JSON.stringify(draft.digimonData));
-    const hasAnyFormName = DIGIMON_TOKEN_SLOTS.some((sl) => {
+    dd.selectedStages = { ...selectedStagesMap };
+    if (editorSistema === SISTEMA_LIVRO1) {
+      dd.includeSpecials = {
+        armor: Boolean(selectedStagesMap.armor),
+        jogress: Boolean(selectedStagesMap.jogress),
+        burst: Boolean(selectedStagesMap.burst)
+      };
+    } else {
+      dd.includeSpecials = { armor: false, jogress: false, burst: false };
+    }
+
+    const firstSelectedKey = editorSlots.find((sl) => selectedStagesMap[sl.key])?.key || editorSlots[0].key;
+    const hasAnyFormName = editorSlots.some((sl) => {
+      if (!selectedStagesMap[sl.key]) return false;
       const f = sl.group === 'special' ? dd[sl.key] : dd.forms?.[sl.key];
       return Boolean(f?.name?.trim());
     });
     if (!hasAnyFormName) {
-      dd.forms.novato.name = cleanTitle;
+      if (firstSelectedKey === 'armor' || firstSelectedKey === 'jogress' || firstSelectedKey === 'burst') {
+        dd[firstSelectedKey].name = cleanTitle;
+      } else {
+        dd.forms[firstSelectedKey].name = cleanTitle;
+      }
     }
 
-    const featForm = (draft.featuredStage === 'armor' || draft.featuredStage === 'jogress' || draft.featuredStage === 'burst')
-      ? dd[draft.featuredStage]
-      : (dd.forms?.[draft.featuredStage] || dd.forms.novato);
-    const fallbackForm = dd.forms?.novato?.name ? dd.forms.novato : (Object.values(dd.forms || {}).find((f) => f?.name) || dd.forms.novato);
+    const validFeaturedKey = selectedStagesMap[draft.featuredStage] ? draft.featuredStage : firstSelectedKey;
+    const featForm = (validFeaturedKey === 'armor' || validFeaturedKey === 'jogress' || validFeaturedKey === 'burst')
+      ? dd[validFeaturedKey]
+      : (dd.forms?.[validFeaturedKey] || dd.forms[firstSelectedKey]);
+    const fallbackSlot = editorSlots.find((sl) => {
+      if (!selectedStagesMap[sl.key]) return false;
+      const f = sl.group === 'special' ? dd[sl.key] : dd.forms?.[sl.key];
+      return Boolean(f?.name?.trim());
+    });
+    const fallbackForm = fallbackSlot
+      ? (fallbackSlot.group === 'special' ? dd[fallbackSlot.key] : dd.forms?.[fallbackSlot.key])
+      : dd.forms[firstSelectedKey];
     const mainForm = featForm?.name ? featForm : fallbackForm;
 
     const tags = draft.tagsText
@@ -12757,12 +13718,13 @@ function CommunityPostEditorModal({
     setSaving(true);
     await onSave(
       {
+        sistema: editorSistema,
         title: cleanTitle,
         category: draft.category,
         description: draft.description.trim(),
         coverPhoto: draft.coverPhoto ? normalizeImageUrl(draft.coverPhoto.trim()) : '',
-        featuredStage: draft.featuredStage || 'novato',
-        primaryType: mainForm?.type || 'Vacina',
+        featuredStage: validFeaturedKey,
+        primaryType: mainForm?.type || (editorSistema === SISTEMA_FRONTIER ? 'Livre' : 'Vacina'),
         primaryElement: mainForm?.element || 'Neutro',
         tags,
         digimonData: dd
@@ -12826,9 +13788,13 @@ function CommunityPostEditorModal({
             </div>
           </div>
 
-          {/* BLOCO 1: APRESENTAÇÃO & CAPA */}
+          {/* BLOCO 1: LIVRO DO SISTEMA, APRESENTAÇÃO & CAPA */}
           <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <h4 className="text-xs font-black uppercase text-fuchsia-300">1. Apresentação & Capa do Post</h4>
+            <h4 className="text-xs font-black uppercase text-fuchsia-300">1. Livro do Sistema, Apresentação & Capa</h4>
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase font-bold text-slate-400">Para qual livro você está criando este Homebrew?</label>
+              <SystemPickerCards value={editorSistema} onChange={handleChangeEditorSistema} compact />
+            </div>
             <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
               {/* CAPA */}
               <div className="flex flex-col items-center gap-1.5 shrink-0">
@@ -13046,15 +14012,79 @@ function CommunityPostEditorModal({
             </div>
           </div>
 
-          {/* BLOCO 3: EDITOR DE TODAS AS EVOLUÇÕES (FOTOS, TOKENS E HABILIDADES) */}
+          {/* BLOCO 3: SELETOR DE EVOLUÇÕES CRIADAS + EDITOR DE FOTOS, TOKENS E ATAQUES */}
           <div className="bg-slate-900/75 border border-orange-500/25 rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs font-black uppercase text-orange-300">3. Evoluções, Fotos, Tokens & Ataques</h4>
-              <span className="text-[10px] text-slate-400">Clique em cada estágio abaixo para editar</span>
+              <h4 className="text-xs font-black uppercase text-orange-300">
+                3. Evoluções, Fotos, Tokens & Ataques ({activeEditorSlots.length} {activeEditorSlots.length === 1 ? 'selecionada' : 'selecionadas'})
+              </h4>
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => applyEditorStagesPreset('single')}
+                  className="px-2 py-0.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300"
+                >
+                  {editorSistema === SISTEMA_FRONTIER ? 'Só H-Spirit' : 'Só Novato'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyEditorStagesPreset('pair')}
+                  className="px-2 py-0.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300"
+                >
+                  {editorSistema === SISTEMA_FRONTIER ? 'H + B-Spirit' : 'Novato + Campeão'}
+                </button>
+                {editorSistema !== SISTEMA_FRONTIER && (
+                  <button
+                    type="button"
+                    onClick={() => applyEditorStagesPreset('standard')}
+                    className="px-2 py-0.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-cyan-300"
+                  >
+                    Linha Novato → Mega
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => applyEditorStagesPreset('all')}
+                  className="px-2 py-0.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-amber-300"
+                >
+                  Todas
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {DIGIMON_TOKEN_SLOTS.map((sl) => {
+            {/* CHECKBOXES DE QUAIS ESTÁGIOS O JOGADOR ESTÁ CRIANDO */}
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+              <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                Marque quais evoluções fazem parte desta criação (desmarque as que não vai criar):
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {editorSlots.map((sl) => {
+                  const checked = Boolean(selectedStagesMap[sl.key]);
+                  return (
+                    <label
+                      key={`chk-${sl.key}`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer select-none transition ${
+                        checked
+                          ? 'bg-cyan-950/60 border-cyan-400/70 text-cyan-100'
+                          : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleEditorStage(sl.key)}
+                        className="accent-cyan-400"
+                      />
+                      <span>{sl.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ABAS APENAS DOS ESTÁGIOS MARCADOS */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeEditorSlots.map((sl) => {
                 const filled = stageFilledCheck(sl.key);
                 const selected = editStage === sl.key;
                 return (
@@ -16246,7 +17276,7 @@ function TokenMiniSheet({
   token, linkedSheet, bestiaryData, user, isGM, canControl,
   corner = 'left', onToggleCorner, onClose,
   rollMode = 'normal', setRollMode,
-  onRollD20, onRollSheetDamage, onUseSheetPower, onQuickUpdateSheet, onOpenFullSheet,
+  onRollD20, onRollSheetHit, onRollSheetDamage, onUseSheetPower, onUseArchetypeAction, onQuickUpdateSheet, onOpenFullSheet,
   onRollBestiaryAction, onUpsertToken, onAddLog, showToast
 }) {
   const initialView = token?.linkedKind === 'tamer' ? 'tamer' : 'digimon';
@@ -17087,7 +18117,7 @@ function TokenMiniSheet({
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => onRollD20?.(`Acerto (${dc.activeForm.name}): ${atk.name}`, (Number(dc.eff[atk.attr]) || 0) + prof)}
+                          onClick={() => onRollSheetHit ? onRollSheetHit(linkedSheet, digiIdx, atk) : onRollD20?.(`Acerto (${dc.activeForm.name}): ${atk.name}`, (Number(dc.eff[atk.attr]) || 0) + prof)}
                           className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
                         >
                           Acerto
@@ -17266,6 +18296,42 @@ function TokenMiniSheet({
                   <span className="text-sm font-black text-emerald-300">+{prof}</span>
                 </div>
               </div>
+
+              {(() => {
+                const miniArqActs = getArchetypeActions(t.archetype, shSistema, t);
+                if (!miniArqActs.length) return null;
+                return (
+                  <div className="bg-slate-950/90 border border-orange-500/30 rounded-xl p-2 space-y-1.5">
+                    <div className="text-[10px] font-black uppercase text-orange-300 truncate">
+                      Arquétipo: {t.archetype}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {miniArqActs.map((act) => (
+                        <button
+                          key={act.id}
+                          type="button"
+                          onClick={() => onUseArchetypeAction?.(act, linkedSheet)}
+                          title={act.desc}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition ${
+                            act.pvinDelta < 0
+                              ? 'bg-orange-600/20 hover:bg-orange-600 border-orange-500/50 text-orange-200 hover:text-white'
+                              : act.pvinDelta > 0
+                                ? 'bg-emerald-600/20 hover:bg-emerald-600 border-emerald-500/50 text-emerald-200 hover:text-white'
+                                : 'bg-cyan-600/20 hover:bg-cyan-600 border-cyan-500/50 text-cyan-200 hover:text-white'
+                          }`}
+                        >
+                          <span>{act.label}</span>
+                          {act.pvinDelta !== 0 && (
+                            <span className="font-mono text-[9px] opacity-90">
+                              ({act.pvinDelta > 0 ? `+${act.pvinDelta}` : act.pvinDelta})
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {renderRollModePills()}
 
@@ -17651,7 +18717,7 @@ function TacticalBoard({
   onSyncBestiary, onRollBestiaryAction,
   sceneInitiative, onUpdateInitiative, onAddBoardLog,
   rollMode = 'normal', setRollMode,
-  onBoardRollD20, onBoardRollSheetDamage, onBoardUseSheetPower, onBoardQuickUpdateSheet, onBoardOpenFullSheet,
+  onBoardRollD20, onBoardRollSheetHit, onBoardRollSheetDamage, onBoardUseSheetPower, onBoardUseArchetypeAction, onBoardQuickUpdateSheet, onBoardOpenFullSheet,
   onUpdateConfig, onUpdateFog, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
   onUpsertToken, onDeleteToken, onExitBoard, onCopyCode,
   sheetDrawerOpen, onToggleSheetDrawer, chatOpen, onToggleChat, onOpenMobileRoller, showToast
@@ -20986,8 +22052,10 @@ function TacticalBoard({
             rollMode={rollMode}
             setRollMode={setRollMode}
             onRollD20={onBoardRollD20}
+            onRollSheetHit={onBoardRollSheetHit}
             onRollSheetDamage={onBoardRollSheetDamage}
             onUseSheetPower={onBoardUseSheetPower}
+            onUseArchetypeAction={onBoardUseArchetypeAction}
             onQuickUpdateSheet={onBoardQuickUpdateSheet}
             onOpenFullSheet={(sh) => {
               setMiniSheetTokenId(null);
