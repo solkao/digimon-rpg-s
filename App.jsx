@@ -2797,11 +2797,88 @@ const getConditionVisual = (condName) => {
   };
 };
 
+// Automação de dano e efeitos de início de turno das Condições Oficiais
+const getConditionTurnEffect = (condName, stageHint = '') => {
+  const norm = normalizeText(condName);
+  const st = normalizeText(stageHint);
+  if (norm.includes('QUEIMADO')) {
+    const isMega = st.includes('MEGA') || st.includes('Z_SPIRIT') || st.includes('Z-SPIRIT') || st.includes('ANCESTRAL') || st.includes('BURST') || st.includes('JOGRESS');
+    const isUlt = st.includes('PERFEITO') || st.includes('ULTIMATE') || st.includes('A_SPIRIT') || st.includes('A-SPIRIT');
+    const sides = isMega ? 8 : isUlt ? 6 : 4;
+    return {
+      kind: 'damage',
+      sides,
+      dice: `1d${sides}`,
+      dmgType: 'Fogo',
+      pvinLoss: 0,
+      emoji: '🔥',
+      label: 'Queimado',
+      short: `1d${sides} Fogo`
+    };
+  }
+  if (norm.includes('ENVENENADO')) {
+    return {
+      kind: 'damage',
+      sides: 4,
+      dice: '1d4',
+      dmgType: 'Veneno',
+      pvinLoss: 0,
+      emoji: '☠️',
+      label: 'Envenenado',
+      short: '1d4 Veneno'
+    };
+  }
+  if (norm.includes('SANGRANDO')) {
+    return {
+      kind: 'damage',
+      sides: 4,
+      dice: '1d4',
+      dmgType: 'Físico',
+      pvinLoss: 0,
+      emoji: '🩸',
+      label: 'Sangrando',
+      short: '1d4 Físico'
+    };
+  }
+  if (norm.includes('CORROMPIDO')) {
+    return {
+      kind: 'damage',
+      sides: 6,
+      dice: '1d6',
+      dmgType: 'Trevas',
+      pvinLoss: 1,
+      emoji: '👾',
+      label: 'Corrompido',
+      short: '1d6 Trevas (-1 PVin)'
+    };
+  }
+  if (norm.includes('BUGADO') || norm.includes('CONFUSO')) {
+    return {
+      kind: 'confuse',
+      sides: 4,
+      dice: '1d4',
+      dmgType: '',
+      pvinLoss: 0,
+      emoji: '🌀',
+      label: 'Bugado / Confuso',
+      short: '1d4 Ação',
+      outcomes: {
+        1: 'Perde o turno balbuciando.',
+        2: 'Move-se em direção aleatória.',
+        3: 'Ataca o alvo mais próximo com Ataque Básico.',
+        4: 'Age normalmente neste turno!'
+      }
+    };
+  }
+  return null;
+};
+
 const createDefaultInitiative = (overrides = {}) => ({
   active: false,
   round: 1,
   currentIndex: 0,
   entries: [],
+  lockMoveToActiveTurn: true,
   updatedAt: 0,
   ...overrides
 });
@@ -4477,6 +4554,7 @@ export default function App() {
             round: Math.max(1, Number(ev?.round) || 1),
             currentIndex: Math.max(0, Number(ev?.currentIndex) || 0),
             entries: Array.isArray(ev?.entries) ? ev.entries : [],
+            lockMoveToActiveTurn: ev?.lockMoveToActiveTurn !== undefined ? Boolean(ev.lockMoveToActiveTurn) : true,
             updatedAt: ev?._ts || 0
           });
         });
@@ -5551,6 +5629,9 @@ export default function App() {
       round: Math.max(1, Number(initPatch.round ?? prevInit.round) || 1),
       currentIndex: clampedIdx,
       entries: nextEntries,
+      lockMoveToActiveTurn: initPatch.lockMoveToActiveTurn !== undefined
+        ? Boolean(initPatch.lockMoveToActiveTurn)
+        : (prevInit.lockMoveToActiveTurn !== undefined ? Boolean(prevInit.lockMoveToActiveTurn) : true),
       updatedAt: now
     });
 
@@ -18857,6 +18938,14 @@ function TacticalBoard({
   }, [selectedTokenId]);
 
   const activeInitiative = sceneInitiative || createDefaultInitiative();
+  const activeTurnEntry = useMemo(() => {
+    if (!activeInitiative.active || !activeInitiative.entries.length) return null;
+    const idx = Math.max(0, Math.min(activeInitiative.entries.length - 1, activeInitiative.currentIndex || 0));
+    return activeInitiative.entries[idx] || null;
+  }, [activeInitiative]);
+  const activeTurnTokenId = activeTurnEntry?.tokenId || null;
+  const turnLockActive = Boolean(activeInitiative.active && activeInitiative.lockMoveToActiveTurn !== false && activeTurnTokenId);
+
   useEffect(() => {
     if (activeInitiative.active) setShowInitiativeBar(true);
   }, [activeInitiative.active, activeScene?.id]);
@@ -19135,11 +19224,28 @@ function TacticalBoard({
     return tk.ownerId === user.uid;
   }, [isGM, user]);
 
+  const isTokenAllowedInTurn = useCallback((tk) => {
+    if (!tk) return false;
+    if (isGM || !turnLockActive) return true;
+    const tkKey = tk.tokenId || tk.id;
+    if (tkKey === activeTurnTokenId) return true;
+    // Se apenas 1 dos tokens do jogador (Domador ou Digimon) está na fila da iniciativa, libera o par da mesma ficha
+    const tkInQueue = (activeInitiative.entries || []).some((e) => e.tokenId === tkKey);
+    if (!tkInQueue && tk.linkedSheetId) {
+      const activeTk = tokens.find((t) => (t.tokenId || t.id) === activeTurnTokenId);
+      if (activeTk && activeTk.linkedSheetId === tk.linkedSheetId && activeTk.ownerId === user?.uid) {
+        return true;
+      }
+    }
+    return false;
+  }, [isGM, turnLockActive, activeTurnTokenId, activeInitiative.entries, tokens, user?.uid]);
+
   const canDragToken = useCallback((tk) => {
     if (!canControlToken(tk)) return false;
     if (!isGM && boardConfig.playersCanMove === false) return false;
+    if (!isGM && !isTokenAllowedInTurn(tk)) return false;
     return true;
-  }, [canControlToken, isGM, boardConfig.playersCanMove]);
+  }, [canControlToken, isGM, boardConfig.playersCanMove, isTokenAllowedInTurn]);
 
   const isAllyVisionToken = useCallback((tk) => {
     if (!tk) return false;
@@ -19606,13 +19712,7 @@ function TacticalBoard({
     };
   }, [resolveTokenLinkedSheet, resolveTokenBestiaryData]);
 
-  const activeTurnEntry = useMemo(() => {
-    if (!activeInitiative.active || !activeInitiative.entries.length) return null;
-    const idx = Math.max(0, Math.min(activeInitiative.entries.length - 1, activeInitiative.currentIndex || 0));
-    return activeInitiative.entries[idx] || null;
-  }, [activeInitiative]);
-
-  const activeTurnTokenId = activeTurnEntry?.tokenId || null;
+  // (activeTurnEntry e activeTurnTokenId já calculados no topo do TacticalBoard)
 
   const handleRollAllInitiative = useCallback(async () => {
     if (!isGM) return;
@@ -19694,11 +19794,14 @@ function TacticalBoard({
     const nextEntry = entries[nextIdx];
     const targetTk = tokens.find((t) => (t.tokenId || t.id) === nextEntry?.tokenId);
     const conds = targetTk ? getEffectiveTokenConditions(targetTk) : [];
+    const stageHint = targetTk ? (resolveTokenBestiaryData(targetTk)?.stage || targetTk.formKey || '') : '';
     const reminders = [];
-    if (conds.some((c) => normalizeText(c).includes('QUEIMADO'))) reminders.push('🔥 Queimado (1d4 fogo)');
-    if (conds.some((c) => normalizeText(c).includes('SANGRANDO'))) reminders.push('🩸 Sangrando (1d4 PV)');
-    if (conds.some((c) => normalizeText(c).includes('ATORDOADO'))) reminders.push('⚡ Atordoado');
-    if (conds.some((c) => normalizeText(c).includes('EXAUSTO'))) reminders.push('🪫 Exausto (sem evoluir)');
+    conds.forEach((c) => {
+      const eff = getConditionTurnEffect(c, stageHint);
+      if (eff) reminders.push(`${eff.emoji} ${eff.label} (${eff.short})`);
+      else if (normalizeText(c).includes('ATORDOADO')) reminders.push('⚡ Atordoado');
+      else if (normalizeText(c).includes('EXAUSTO')) reminders.push('🪫 Exausto (sem evoluir)');
+    });
 
     await onUpdateInitiative?.(
       { active: true, round: nextRound, currentIndex: nextIdx, entries },
@@ -19707,12 +19810,24 @@ function TacticalBoard({
         type: 'power',
         title: `⚔️ Turno de ${nextEntry?.name || 'Combatente'} — Rodada ${nextRound}`,
         detail: reminders.length > 0
-          ? `Iniciativa ${nextEntry?.value} • Lembretes: ${reminders.join(' | ')}`
+          ? `Iniciativa ${nextEntry?.value} • Início de Turno: ${reminders.join(' | ')}`
           : `Iniciativa ${nextEntry?.value} • Sua vez de agir no tabuleiro!`
       }
     );
     if (targetTk) focusTokenOnMap(targetTk);
-  }, [isGM, activeInitiative, tokens, getEffectiveTokenConditions, onUpdateInitiative, activeScene, focusTokenOnMap]);
+  }, [isGM, activeInitiative, tokens, getEffectiveTokenConditions, resolveTokenBestiaryData, onUpdateInitiative, activeScene, focusTokenOnMap]);
+
+  const handleToggleTurnLock = useCallback(async () => {
+    if (!isGM) return;
+    const nextLock = activeInitiative.lockMoveToActiveTurn === false;
+    await onUpdateInitiative?.({ lockMoveToActiveTurn: nextLock }, activeScene?.id);
+    showToast(
+      nextLock
+        ? '🔒 Trava de Turno ATIVA: somente o token da vez pode ser movido pelos jogadores.'
+        : '🔓 Trava de Turno DESATIVADA: jogadores podem mover seus tokens livremente.',
+      'info'
+    );
+  }, [isGM, activeInitiative.lockMoveToActiveTurn, onUpdateInitiative, activeScene, showToast]);
 
   const handleUpdateInitValue = useCallback(async (tokenId, newVal) => {
     if (!isGM) return;
@@ -19975,6 +20090,76 @@ function TacticalBoard({
 
     onUpsertToken(nextTkPayload);
   }, [getLiveTokenView, resolveTokenLinkedSheet, user, onBoardQuickUpdateSheet, onUpsertToken, showToast]);
+
+  // Automação de dano e efeitos de condições no VTT (Queimado, Envenenado, Sangrando, Corrompido, Bugado/Confuso)
+  const handleRollConditionEffect = useCallback((rawTk, condName) => {
+    if (!rawTk || !condName) return;
+    if (!canControlToken(rawTk)) {
+      showToast('Apenas o Mestre ou o dono deste token pode aplicar dano de condição.', 'info');
+      return;
+    }
+    const liveTk = getLiveTokenView(rawTk);
+    const linked = resolveTokenLinkedSheet(rawTk);
+    const bestData = resolveTokenBestiaryData(rawTk);
+    const stageHint = bestData?.stage || liveTk.formKey || linked?.digimons?.[rawTk.linkedDigimonIdx || 0]?.stage || '';
+    const effect = getConditionTurnEffect(condName, stageHint);
+    if (!effect) return;
+
+    const rolled = rollDie(effect.sides || 4);
+
+    if (effect.kind === 'confuse') {
+      const outcomeText = effect.outcomes?.[rolled] || 'Age normalmente.';
+      onAddBoardLog?.({
+        type: 'roll',
+        title: `${effect.emoji} ${liveTk.name} — ${effect.label} (1d4)`,
+        total: rolled,
+        detail: `1d4 [${rolled}] → ${outcomeText}`,
+        dice3d: { sides: 4, rolls: [rolled], chosen: rolled, bonus: 0, mode: 'quick' }
+      });
+      showToast(`${liveTk.name} (${effect.label}): [${rolled}] ${outcomeText}`, 'info');
+      return;
+    }
+
+    // Aplica dano contínuo no token (PVT absorve primeiro, depois PV real — sincronizando bidirecionalmente com a ficha!)
+    const curHp = Math.max(0, Number(liveTk.hp ?? liveTk.hpMax ?? 0));
+    const curTemp = Math.max(0, Number(liveTk.hpTemp || 0));
+    let remDmg = rolled;
+    let nextTemp = curTemp;
+    if (nextTemp > 0) {
+      const absorbed = Math.min(nextTemp, remDmg);
+      nextTemp -= absorbed;
+      remDmg -= absorbed;
+    }
+    const nextHp = Math.max(0, curHp - remDmg);
+
+    const vitalsPatch = { hp: nextHp };
+    if (curTemp !== nextTemp) vitalsPatch.hpTemp = nextTemp;
+
+    let pvinNote = '';
+    if (effect.pvinLoss > 0) {
+      if (liveTk.showPvin && Number(liveTk.pvinMax) > 0) {
+        vitalsPatch.pvin = Math.max(0, (Number(liveTk.pvin) || 0) - effect.pvinLoss);
+        pvinNote = ` | Domador -${effect.pvinLoss} PVin`;
+      } else if (linked && (isGM || !linked.ownerId || linked.ownerId === user?.uid)) {
+        onBoardQuickUpdateSheet?.(linked, (s) => ({
+          ...s,
+          tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - effect.pvinLoss) }
+        }));
+        pvinNote = ` | Domador (${linked.tamer?.name || 'Ficha'}) -${effect.pvinLoss} PVin`;
+      }
+    }
+
+    handleUpdateTokenVitals(rawTk, vitalsPatch);
+
+    onAddBoardLog?.({
+      type: 'damage',
+      title: `${effect.emoji} Condição ${effect.label}: ${liveTk.name}`,
+      total: rolled,
+      detail: `${effect.dice} [${rolled}] de dano ${effect.dmgType} aplicado • PV ${curHp} → ${nextHp}${curTemp !== nextTemp ? ` (PVT ${curTemp} → ${nextTemp})` : ''}${pvinNote}`,
+      dice3d: { sides: effect.sides || 4, rolls: [rolled], bonus: 0, mode: 'damage' }
+    });
+    showToast(`${effect.emoji} ${liveTk.name} sofreu ${rolled} de dano (${effect.label})! PV: ${nextHp}${pvinNote}`, 'info');
+  }, [canControlToken, getLiveTokenView, resolveTokenLinkedSheet, resolveTokenBestiaryData, handleUpdateTokenVitals, isGM, user, onBoardQuickUpdateSheet, onAddBoardLog, showToast]);
 
   const handleResyncInitiative = useCallback(async () => {
     if (!isGM) return;
@@ -20576,230 +20761,352 @@ function TacticalBoard({
         </div>
       </div>
 
-      {/* RASTREADOR DE INICIATIVA — ORDEM DE TURNOS DA CENA (SINCRONIZADO EM TEMPO REAL) */}
-      {(showInitiativeBar || activeInitiative.active) && (() => {
-        const visibleEntries = (activeInitiative.entries || []).filter((entry) => {
-          if (isGM) return true;
-          const tk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
-          if (!tk) return !entry.isEnemy;
-          return isTokenRevealedInFog(tk);
-        });
-        const mySceneTokens = tokens.filter((tk) => tk.ownerId === user?.uid);
+      {/* CORPO DO VTT: PAINEL LATERAL DE INICIATIVA (VERTICAL) + ÁREA DO MAPA */}
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        {/* PAINEL LATERAL VERTICAL DE INICIATIVA (LISTINHA AO LADO, RECOLHÍVEL) */}
+        {showInitiativeBar && (() => {
+          const visibleEntries = (activeInitiative.entries || []).filter((entry) => {
+            if (isGM) return true;
+            const tk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
+            if (!tk) return !entry.isEnemy;
+            return isTokenRevealedInFog(tk);
+          });
+          const mySceneTokens = tokens.filter((tk) => tk.ownerId === user?.uid);
+          const isTurnLockOn = activeInitiative.lockMoveToActiveTurn !== false;
 
-        return (
-          <div className="shrink-0 z-20 bg-[#080d1a]/95 border-b border-amber-500/35 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-lg">
-            {/* Esquerda: Status da Rodada + Controles de Turno */}
-            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/45 text-amber-200 text-xs font-black">
-                <Swords className="w-3.5 h-3.5 text-amber-400" />
-                <span>{activeInitiative.active ? `Rodada ${activeInitiative.round}` : 'Iniciativa'}</span>
-              </div>
-
-              {isGM && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleRollAllInitiative}
-                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-[11px] font-black flex items-center gap-1 shadow transition"
-                    title="Rola 1d20 + Iniciativa para todos os tokens na cena e ordena os turnos"
-                  >
-                    <Dices className="w-3.5 h-3.5" />
-                    <span>{activeInitiative.entries.length > 0 ? 'Rerolar Todos' : 'Rolar Todos'}</span>
-                  </button>
-
-                  {activeInitiative.entries.length > 0 && (
-                    <div className="inline-flex items-center bg-slate-950 rounded-lg border border-slate-700 p-0.5">
+          return (
+            <aside className="absolute sm:relative inset-y-0 left-0 z-30 w-64 sm:w-72 shrink-0 bg-[#080d1a]/95 backdrop-blur-xl border-r border-amber-500/35 flex flex-col shadow-2xl">
+              {/* Cabeçalho da Iniciativa */}
+              <div className="shrink-0 p-2.5 border-b border-amber-500/25 space-y-2 bg-slate-950/70">
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/45 text-amber-200 text-xs font-black">
+                    <Swords className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{activeInitiative.active ? `Rodada ${activeInitiative.round}` : 'Iniciativa'}</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {isGM && (
                       <button
                         type="button"
-                        onClick={() => handleStepTurn(-1)}
-                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-bold flex items-center"
-                        title="Turno Anterior"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStepTurn(1)}
-                        className="px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 transition"
-                        title="Avançar para o Próximo Turno (anuncia no chat da mesa)"
-                      >
-                        <span>Próximo Turno</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-
-                  {selectedToken && !activeInitiative.entries.some((e) => e.tokenId === (selectedToken.tokenId || selectedToken.id)) && (
-                    <button
-                      type="button"
-                      onClick={() => handleRollSingleInitiative(selectedToken)}
-                      className="px-2 py-1 rounded-lg bg-cyan-950/75 hover:bg-cyan-900 border border-cyan-500/45 text-cyan-200 text-[11px] font-bold flex items-center gap-1"
-                      title={`Rolar iniciativa e adicionar ${selectedToken.name} à ordem`}
-                    >
-                      <Plus className="w-3 h-3" /> {selectedToken.name}
-                    </button>
-                  )}
-
-                  {activeInitiative.entries.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleResyncInitiative}
-                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold flex items-center gap-1"
-                      title="Sincronizar nomes, sprites e bônus de iniciativa após evoluções"
-                    >
-                      <RefreshCw className="w-3 h-3" /> <span className="hidden lg:inline">Sinc.</span>
-                    </button>
-                  )}
-
-                  {activeInitiative.entries.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleEndCombat}
-                      className="px-2 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1"
-                      title="Encerrar combate e limpar ordem de iniciativa"
-                    >
-                      <RotateCcw className="w-3 h-3" /> <span className="hidden md:inline">Encerrar</span>
-                    </button>
-                  )}
-                </>
-              )}
-
-              {!isGM && mySceneTokens.length > 0 && (
-                <div className="flex items-center gap-1 flex-wrap">
-                  {mySceneTokens.map((mt) => {
-                    const mtKey = mt.tokenId || mt.id;
-                    const alreadyRolled = (activeInitiative.entries || []).some((e) => e.tokenId === mtKey);
-                    return (
-                      <button
-                        key={mtKey}
-                        type="button"
-                        onClick={() => handleRollSingleInitiative(mt)}
-                        className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
-                          alreadyRolled
-                            ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
-                            : 'bg-amber-500/20 hover:bg-amber-500/35 border-amber-400/60 text-amber-200'
+                        onClick={handleToggleTurnLock}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-extrabold flex items-center gap-1 transition ${
+                          isTurnLockOn
+                            ? 'bg-amber-600/25 border-amber-400/70 text-amber-200 hover:bg-amber-600/40'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
                         }`}
-                        title={`Rolar iniciativa para ${mt.name}`}
+                        title={
+                          isTurnLockOn
+                            ? 'Trava de Turno ATIVA: apenas o token do turno atual pode ser movido pelos jogadores (clique para liberar)'
+                            : 'Trava de Turno DESATIVADA: qualquer jogador pode mover seu token a qualquer hora (clique para travar)'
+                        }
                       >
-                        <Dices className="w-3 h-3" />
-                        <span>{alreadyRolled ? `Rerolar ${mt.name}` : `Rolar ${mt.name}`}</span>
+                        {isTurnLockOn ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                        <span>{isTurnLockOn ? 'Trava' : 'Livre'}</span>
                       </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Centro: Lista Horizontal de Combatentes */}
-            <div className="flex-1 min-w-[200px] flex items-center gap-1.5 overflow-x-auto py-0.5">
-              {visibleEntries.length === 0 ? (
-                <span className="text-[11px] text-slate-400 italic px-1">
-                  {isGM
-                    ? 'Nenhum combatente na fila ainda — clique em "Rolar Todos" ou selecione um token para adicionar.'
-                    : 'Aguardando o Mestre iniciar a ordem de iniciativa ou role a iniciativa do seu token.'}
-                </span>
-              ) : (
-                visibleEntries.map((entry) => {
-                  const isCurrent = activeInitiative.active && entry.tokenId === activeTurnTokenId;
-                  const rawLiveTk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
-                  const liveTk = rawLiveTk ? getLiveTokenView(rawLiveTk) : null;
-                  const liveHp = liveTk ? Math.max(0, Number(liveTk.hp ?? liveTk.hpMax ?? 0)) : null;
-                  const liveHpMax = liveTk ? Math.max(1, Number(liveTk.hpMax) || 1) : null;
-                  const liveConds = liveTk ? getEffectiveTokenConditions(rawLiveTk) : [];
-
-                  return (
-                    <div
-                      key={entry.tokenId}
-                      onClick={() => { if (liveTk) focusTokenOnMap(liveTk); }}
-                      className={`group shrink-0 flex items-center gap-1.5 px-2 py-1 rounded-xl border cursor-pointer transition ${
-                        isCurrent
-                          ? 'bg-amber-500/25 border-amber-300 text-white shadow-md shadow-amber-950/60 ring-1 ring-amber-300/60'
-                          : 'bg-slate-950/85 border-slate-800 hover:border-cyan-500/50 text-slate-200'
-                      } ${liveHp === 0 ? 'opacity-50 grayscale' : ''}`}
-                      title={`${entry.name} • Iniciativa ${entry.value} (${entry.bonusDetail || '+0'}) — Clique para focar no mapa`}
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowInitiativeBar(false)}
+                      className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-400 hover:text-white"
+                      title="Recolher painel de iniciativa"
                     >
-                      {isGM ? (
-                        <input
-                          type="number"
-                          value={entry.value}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => handleUpdateInitValue(entry.tokenId, e.target.value)}
-                          className={`w-9 rounded-md px-1 py-0.5 text-center font-mono text-[11px] font-black outline-none border ${
-                            isCurrent
-                              ? 'bg-amber-400 text-slate-950 border-amber-200'
-                              : 'bg-slate-900 text-amber-300 border-slate-700 focus:border-amber-400'
-                          }`}
-                          title="Editar valor de iniciativa manualmente"
-                        />
-                      ) : (
-                        <span className={`min-w-[24px] px-1.5 py-0.5 rounded-md text-center font-mono text-[11px] font-black ${
-                          isCurrent ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-amber-300'
-                        }`}>
-                          {entry.value}
-                        </span>
-                      )}
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
 
-                      <div
-                        className="w-6 h-6 rounded-full overflow-hidden bg-slate-900 flex items-center justify-center shrink-0"
-                        style={{ border: `2px solid ${liveTk?.color || entry.color || '#22d3ee'}` }}
-                      >
-                        <TokenAvatar
-                          name={liveTk?.name || entry.name}
-                          photo={liveTk?.photo || entry.photo}
-                          isDigimon={Boolean(liveTk?.isDigimon ?? entry.isDigimon)}
-                          pixelated={Boolean(liveTk?.isPixelToken ?? entry.isPixelToken)}
-                        />
-                      </div>
-
-                      <div className="min-w-0 max-w-[110px]">
-                        <div className="text-[11px] font-extrabold truncate leading-tight flex items-center gap-1">
-                          {isCurrent && <span className="text-amber-300">▶</span>}
-                          <span className="truncate">{liveTk?.name || entry.name}</span>
-                        </div>
-                        <div className="flex items-center gap-1 text-[9px] text-slate-400 leading-tight">
-                          {liveHp !== null && (
-                            <span className={liveHp === 0 ? 'text-rose-400 font-bold' : 'text-emerald-300'}>
-                              PV {liveHp}/{liveHpMax}
-                            </span>
-                          )}
-                          {liveConds.slice(0, 2).map((c) => (
-                            <span key={c} title={c}>{getConditionVisual(c).emoji}</span>
-                          ))}
-                        </div>
-                      </div>
-
-                      {isGM && (
+                {/* Controles do Mestre */}
+                {isGM && (
+                  <div className="space-y-1.5">
+                    {activeInitiative.entries.length > 0 && (
+                      <div className="grid grid-cols-12 gap-1">
                         <button
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); handleRemoveInitEntry(entry.tokenId); }}
-                          className="p-0.5 rounded text-slate-500 hover:text-rose-400 opacity-60 group-hover:opacity-100"
-                          title="Remover da iniciativa"
+                          onClick={() => handleStepTurn(-1)}
+                          className="col-span-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center"
+                          title="Turno Anterior"
                         >
-                          <X className="w-3 h-3" />
+                          <ChevronLeft className="w-4 h-4" />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStepTurn(1)}
+                          className="col-span-9 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black flex items-center justify-center gap-1 shadow transition"
+                          title="Avançar para o Próximo Turno (anuncia no chat)"
+                        >
+                          <span>Próximo Turno</span>
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={handleRollAllInitiative}
+                        className="flex-1 px-2 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1 shadow transition"
+                        title="Rola 1d20 + Iniciativa para todos os tokens na cena"
+                      >
+                        <Dices className="w-3.5 h-3.5" />
+                        <span>{activeInitiative.entries.length > 0 ? 'Rerolar' : 'Rolar Todos'}</span>
+                      </button>
+                      {activeInitiative.entries.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleResyncInitiative}
+                            className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-200 text-[11px] font-bold flex items-center gap-1"
+                            title="Sincronizar nomes, sprites e bônus após evoluções"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleEndCombat}
+                            className="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1"
+                            title="Encerrar combate e limpar fila"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </button>
+                        </>
                       )}
                     </div>
-                  );
-                })
-              )}
-            </div>
 
-            {!activeInitiative.active && (
-              <button
-                type="button"
-                onClick={() => setShowInitiativeBar(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white shrink-0"
-                title="Fechar barra de iniciativa"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        );
-      })()}
+                    {selectedToken && !activeInitiative.entries.some((e) => e.tokenId === (selectedToken.tokenId || selectedToken.id)) && (
+                      <button
+                        type="button"
+                        onClick={() => handleRollSingleInitiative(selectedToken)}
+                        className="w-full px-2 py-1 rounded-lg bg-cyan-950/75 hover:bg-cyan-900 border border-cyan-500/45 text-cyan-200 text-[11px] font-bold flex items-center justify-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" /> Adicionar {selectedToken.name}
+                      </button>
+                    )}
+                  </div>
+                )}
 
-      {/* ÁREA DO MAPA EM TELA CHEIA */}
-      <div className="flex-1 relative min-h-0 overflow-hidden">
+                {/* Controles dos Jogadores */}
+                {!isGM && mySceneTokens.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {mySceneTokens.map((mt) => {
+                      const mtKey = mt.tokenId || mt.id;
+                      const alreadyRolled = (activeInitiative.entries || []).some((e) => e.tokenId === mtKey);
+                      return (
+                        <button
+                          key={mtKey}
+                          type="button"
+                          onClick={() => handleRollSingleInitiative(mt)}
+                          className={`flex-1 min-w-[110px] px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-center gap-1 transition ${
+                            alreadyRolled
+                              ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                              : 'bg-amber-500/20 hover:bg-amber-500/35 border-amber-400/60 text-amber-200'
+                          }`}
+                        >
+                          <Dices className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{alreadyRolled ? `Rerolar ${mt.name}` : `Rolar ${mt.name}`}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {activeInitiative.active && isTurnLockOn && (
+                  <div className="text-[10px] px-2 py-1 rounded-lg bg-amber-950/45 border border-amber-500/35 text-amber-200/90 flex items-center gap-1.5">
+                    <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+                    <span className="leading-tight">Movimento travado: só quem está no turno atual se move.</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Lista Vertical de Combatentes */}
+              <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+                {visibleEntries.length === 0 ? (
+                  <div className="text-center py-8 px-3 text-[11px] text-slate-400 space-y-1">
+                    <Swords className="w-6 h-6 text-amber-500/40 mx-auto" />
+                    <p>
+                      {isGM
+                        ? 'Clique em "Rolar Todos" ou selecione um token no mapa para montar a fila.'
+                        : 'Aguardando o Mestre iniciar o combate ou role a iniciativa do seu token acima.'}
+                    </p>
+                  </div>
+                ) : (
+                  visibleEntries.map((entry, idx) => {
+                    const isCurrent = activeInitiative.active && entry.tokenId === activeTurnTokenId;
+                    const rawLiveTk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
+                    const liveTk = rawLiveTk ? getLiveTokenView(rawLiveTk) : null;
+                    const liveHp = liveTk ? Math.max(0, Number(liveTk.hp ?? liveTk.hpMax ?? 0)) : null;
+                    const liveHpMax = liveTk ? Math.max(1, Number(liveTk.hpMax) || 1) : null;
+                    const hpPctCard = liveHp !== null ? Math.min(100, (liveHp / liveHpMax) * 100) : 0;
+                    const liveConds = rawLiveTk ? getEffectiveTokenConditions(rawLiveTk) : [];
+                    const stageHint = rawLiveTk ? (resolveTokenBestiaryData(rawLiveTk)?.stage || liveTk?.formKey || '') : '';
+                    const rollableConds = liveConds
+                      .map((c) => ({ cond: c, eff: getConditionTurnEffect(c, stageHint) }))
+                      .filter((x) => Boolean(x.eff));
+                    const canTriggerCond = rawLiveTk && canControlToken(rawLiveTk);
+
+                    return (
+                      <div
+                        key={entry.tokenId}
+                        onClick={() => { if (liveTk) focusTokenOnMap(liveTk); }}
+                        className={`group rounded-xl border p-2 cursor-pointer transition space-y-1.5 ${
+                          isCurrent
+                            ? 'bg-gradient-to-r from-amber-500/25 via-orange-500/20 to-amber-500/15 border-amber-300 text-white shadow-lg shadow-amber-950/60 ring-1 ring-amber-300/60'
+                            : 'bg-slate-950/80 border-slate-800 hover:border-cyan-500/50 text-slate-200'
+                        } ${liveHp === 0 ? 'opacity-50 grayscale' : ''}`}
+                        title={`${entry.name} • Iniciativa ${entry.value} (${entry.bonusDetail || '+0'}) — Clique para focar no mapa`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className={`text-[10px] font-black w-4 text-center shrink-0 ${isCurrent ? 'text-amber-300' : 'text-slate-500'}`}>
+                            {isCurrent ? '▶' : `${idx + 1}º`}
+                          </span>
+
+                          {isGM ? (
+                            <input
+                              type="number"
+                              value={entry.value}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => handleUpdateInitValue(entry.tokenId, e.target.value)}
+                              className={`w-10 rounded-md px-1 py-0.5 text-center font-mono text-[11px] font-black outline-none border shrink-0 ${
+                                isCurrent
+                                  ? 'bg-amber-400 text-slate-950 border-amber-200'
+                                  : 'bg-slate-900 text-amber-300 border-slate-700 focus:border-amber-400'
+                              }`}
+                              title="Editar valor de iniciativa"
+                            />
+                          ) : (
+                            <span className={`min-w-[28px] px-1.5 py-0.5 rounded-md text-center font-mono text-[11px] font-black shrink-0 ${
+                              isCurrent ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-amber-300'
+                            }`}>
+                              {entry.value}
+                            </span>
+                          )}
+
+                          <div
+                            className="w-7 h-7 rounded-full overflow-hidden bg-slate-900 flex items-center justify-center shrink-0"
+                            style={{ border: `2px solid ${liveTk?.color || entry.color || '#22d3ee'}` }}
+                          >
+                            <TokenAvatar
+                              name={liveTk?.name || entry.name}
+                              photo={liveTk?.photo || entry.photo}
+                              isDigimon={Boolean(liveTk?.isDigimon ?? entry.isDigimon)}
+                              pixelated={Boolean(liveTk?.isPixelToken ?? entry.isPixelToken)}
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-extrabold truncate leading-tight flex items-center gap-1">
+                              <span className="truncate">{liveTk?.name || entry.name}</span>
+                            </div>
+                            {liveHp !== null && (
+                              <div className="mt-0.5 space-y-0.5">
+                                <div className="flex items-center justify-between text-[9px] font-bold">
+                                  <span className={liveHp === 0 ? 'text-rose-400' : 'text-emerald-300'}>
+                                    PV {liveHp}/{liveHpMax}{Number(liveTk?.hpTemp) > 0 ? `+${liveTk.hpTemp}` : ''}
+                                  </span>
+                                  {isCurrent && (
+                                    <span className="text-[9px] font-black uppercase text-amber-300">TURNO</span>
+                                  )}
+                                </div>
+                                <div className="w-full h-1 bg-slate-900 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full ${hpPctCard > 50 ? 'bg-emerald-500' : hpPctCard > 25 ? 'bg-amber-400' : 'bg-rose-500'}`}
+                                    style={{ width: `${hpPctCard}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {isGM && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); handleRemoveInitEntry(entry.tokenId); }}
+                              className="p-0.5 rounded text-slate-500 hover:text-rose-400 opacity-60 group-hover:opacity-100 shrink-0"
+                              title="Remover da iniciativa"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Condições do combatente */}
+                        {liveConds.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-800/70">
+                            {liveConds.map((c) => {
+                              const vis = getConditionVisual(c);
+                              return (
+                                <span
+                                  key={c}
+                                  title={getConditionDesc(c) || c}
+                                  className={`inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded-full border text-[9px] font-bold ${vis.cls}`}
+                                >
+                                  <span>{vis.emoji}</span>
+                                  <span>{vis.short}</span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Botões 1-clique de Dano / Efeito de Condição no Turno Atual */}
+                        {isCurrent && canTriggerCond && rollableConds.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1 border-t border-amber-400/30">
+                            {rollableConds.map(({ cond, eff }) => (
+                              <button
+                                key={`turn-cond-${cond}`}
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleRollConditionEffect(rawLiveTk, cond); }}
+                                className="flex-1 min-w-[100px] px-2 py-1 rounded-lg bg-rose-600/85 hover:bg-rose-500 border border-rose-300/70 text-white text-[10px] font-black flex items-center justify-center gap-1 shadow transition"
+                                title={`Rolar e aplicar ${eff.label} (${eff.short}) em ${liveTk?.name || entry.name}`}
+                              >
+                                <Dices className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{eff.emoji} {eff.short}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </aside>
+          );
+        })()}
+
+        {/* ÁREA DO MAPA EM TELA CHEIA */}
+        <div className="flex-1 relative min-h-0 overflow-hidden">
+          {/* AVISO FLUTUANTE DE CONDIÇÕES DE INÍCIO DE TURNO (1-CLIQUE PARA O DONO / MESTRE) */}
+          {activeInitiative.active && activeTurnTokenId && (() => {
+            const turnRawTk = tokens.find((t) => (t.tokenId || t.id) === activeTurnTokenId);
+            if (!turnRawTk || !canControlToken(turnRawTk)) return null;
+            const turnLiveTk = getLiveTokenView(turnRawTk);
+            const turnConds = getEffectiveTokenConditions(turnRawTk);
+            const stHint = resolveTokenBestiaryData(turnRawTk)?.stage || turnLiveTk.formKey || '';
+            const rollables = turnConds
+              .map((c) => ({ cond: c, eff: getConditionTurnEffect(c, stHint) }))
+              .filter((x) => Boolean(x.eff));
+            if (rollables.length === 0) return null;
+            return (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-1.5rem)] bg-slate-950/95 backdrop-blur-md border border-rose-500/60 rounded-2xl px-3 py-2 shadow-2xl flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-black text-rose-300 flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  Turno de {turnLiveTk.name}:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {rollables.map(({ cond, eff }) => (
+                    <button
+                      key={`banner-cond-${cond}`}
+                      type="button"
+                      onClick={() => handleRollConditionEffect(turnRawTk, cond)}
+                      className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white text-[11px] font-black flex items-center gap-1 shadow transition"
+                    >
+                      <Dices className="w-3.5 h-3.5" />
+                      <span>{eff.emoji} Rolar {eff.label} ({eff.short})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         {/* POPOVER FLUTUANTE DE CENAS */}
         {isGM && showScenesPanel && (
           <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-purple-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[82%] flex flex-col">
@@ -21619,90 +21926,30 @@ function TacticalBoard({
               })()
             )}
 
-            {/* DESTAQUE DE DESTINO + MEDIDOR AO ARRASTAR TOKEN */}
+            {/* DESTAQUE DE DESTINO NO CHÃO AO ARRASTAR TOKEN */}
             {dragState && dragState.moved && (() => {
-              const origC = getCellCenter(dragState.origX, dragState.origY, dragState.size);
               const curC = getCellCenter(dragState.curX, dragState.curY, dragState.size);
-              const sq = getGridDistance(dragState.origX, dragState.origY, dragState.curX, dragState.curY);
               const dHalfW = isoHalfW * dragState.size;
               const dHalfH = isoHalfH * dragState.size;
-              return (
-                <>
-                  {gridType === 'isometric' ? (
-                    <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-10 overflow-visible">
-                      <polygon
-                        points={`${curC.cx},${curC.cy - dHalfH} ${curC.cx + dHalfW},${curC.cy} ${curC.cx},${curC.cy + dHalfH} ${curC.cx - dHalfW},${curC.cy}`}
-                        fill="rgba(34,211,238,0.22)"
-                        stroke="#22d3ee"
-                        strokeWidth={2}
-                      />
-                    </svg>
-                  ) : (
-                    <div
-                      className="absolute pointer-events-none rounded-lg border-2 border-cyan-400 bg-cyan-400/20 shadow-[0_0_16px_rgba(34,211,238,0.4)] z-10"
-                      style={{
-                        left: `${ox + dragState.curX * cellW}px`,
-                        top: `${oy + dragState.curY * cellH}px`,
-                        width: `${dragState.size * cellW}px`,
-                        height: `${dragState.size * cellH}px`
-                      }}
-                    />
-                  )}
-                  <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-20 overflow-visible">
-                    <line
-                      x1={origC.cx}
-                      y1={origC.cy}
-                      x2={curC.cx}
-                      y2={curC.cy}
-                      stroke="#22d3ee"
-                      strokeWidth="2.5"
-                      strokeDasharray="6 4"
-                    />
-                  </svg>
-                  {sq > 0 && (
-                    <div
-                      className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-lg bg-slate-950/95 border border-cyan-400 text-[11px] font-black text-cyan-200 shadow-lg whitespace-nowrap"
-                      style={{
-                        left: `${curC.cx}px`,
-                        top: `${curC.cy - (gridType === 'isometric' ? dHalfH : (dragState.size * cellH) / 2) - 8}px`
-                      }}
-                    >
-                      {formatMeters(sq, cellMeters)} ({sq} qd)
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-
-            {/* RÉGUA TÁTICA ATIVA */}
-            {rulerState && (() => {
-              const sC = getCellCenter(rulerState.startX, rulerState.startY, 1);
-              const eC = getCellCenter(rulerState.endX, rulerState.endY, 1);
-              return (
-                <>
-                  <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-30 overflow-visible">
-                    <line
-                      x1={sC.cx}
-                      y1={sC.cy}
-                      x2={eC.cx}
-                      y2={eC.cy}
-                      stroke="#fb923c"
-                      strokeWidth="3"
-                      strokeDasharray="7 5"
-                    />
-                    <circle cx={sC.cx} cy={sC.cy} r="5" fill="#22d3ee" />
-                    <circle cx={eC.cx} cy={eC.cy} r="5" fill="#fb923c" />
-                  </svg>
-                  <div
-                    className="absolute z-30 pointer-events-none -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-xl bg-slate-950/95 border border-orange-400 text-xs font-black text-orange-200 shadow-xl whitespace-nowrap"
-                    style={{
-                      left: `${(sC.cx + eC.cx) / 2}px`,
-                      top: `${(sC.cy + eC.cy) / 2}px`
-                    }}
-                  >
-                    {formatMeters(rulerSquares, cellMeters)} • {rulerSquares} qd
-                  </div>
-                </>
+              return gridType === 'isometric' ? (
+                <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-10 overflow-visible">
+                  <polygon
+                    points={`${curC.cx},${curC.cy - dHalfH} ${curC.cx + dHalfW},${curC.cy} ${curC.cx},${curC.cy + dHalfH} ${curC.cx - dHalfW},${curC.cy}`}
+                    fill="rgba(34,211,238,0.24)"
+                    stroke="#22d3ee"
+                    strokeWidth={2}
+                  />
+                </svg>
+              ) : (
+                <div
+                  className="absolute pointer-events-none rounded-lg border-2 border-cyan-400 bg-cyan-400/20 shadow-[0_0_16px_rgba(34,211,238,0.4)] z-10"
+                  style={{
+                    left: `${ox + dragState.curX * cellW}px`,
+                    top: `${oy + dragState.curY * cellH}px`,
+                    width: `${dragState.size * cellW}px`,
+                    height: `${dragState.size * cellH}px`
+                  }}
+                />
               );
             })()}
 
@@ -21846,8 +22093,12 @@ function TacticalBoard({
                     e.stopPropagation();
                     if (!canDragToken(tk)) {
                       handleTokenTapSelection(tkKey);
-                      if (!isGM && tk.ownerId === user?.uid && boardConfig.playersCanMove === false) {
-                        showToast('O Mestre travou o movimento dos jogadores temporariamente.', 'info');
+                      if (!isGM && tk.ownerId === user?.uid) {
+                        if (boardConfig.playersCanMove === false) {
+                          showToast('O Mestre travou o movimento dos jogadores temporariamente.', 'info');
+                        } else if (turnLockActive && !isTokenAllowedInTurn(tk)) {
+                          showToast(`🔒 Trava de Turno ativa: aguarde o turno de ${tk.name} (vez de ${activeTurnEntry?.name || 'outro combatente'}).`, 'info');
+                        }
                       }
                       return;
                     }
@@ -21873,7 +22124,7 @@ function TacticalBoard({
                     width: `${tokenW}px`,
                     height: `${tokenH}px`,
                     touchAction: 'none',
-                    zIndex: (isDragging || isResizingThis) ? 40 : isActiveTurn ? 32 : isSelected ? 28 : (20 + Math.min(18, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
+                    zIndex: (isDragging || isResizingThis) ? 50 : isActiveTurn ? 45 : (turnLockActive && !isGM && !isTokenAllowedInTurn(tk)) ? (12 + Math.min(10, Math.max(0, Math.round((Number(tk.y) || 0) / 3)))) : isSelected ? 32 : (20 + Math.min(16, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
                   }}
                   className={`group absolute overflow-visible flex flex-col items-center justify-end ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
@@ -22034,6 +22285,104 @@ function TacticalBoard({
                 </div>
               );
             })}
+
+            {/* MEDIDOR DE MOVIMENTO SEMPRE NA FRENTE DOS TOKENS (z-[60]) */}
+            {dragState && dragState.moved && (() => {
+              const origC = getCellCenter(dragState.origX, dragState.origY, dragState.size);
+              const curC = getCellCenter(dragState.curX, dragState.curY, dragState.size);
+              const sq = getGridDistance(dragState.origX, dragState.origY, dragState.curX, dragState.curY);
+              const draggedTk = tokens.find((t) => (t.tokenId || t.id) === dragState.tokenId);
+              const tkScale = draggedTk ? getTokenScale(draggedTk) : 1;
+              const baseH = gridType === 'isometric' ? cellW * 1.05 : gridType === 'horizontal' ? cellW * 0.92 : cellH;
+              const approxTokenH = baseH * tkScale;
+              const badgeTop = Math.max(12, Math.min(curC.cy - approxTokenH * 0.85, dragState.py - approxTokenH * 0.88));
+              return (
+                <>
+                  <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-[60] overflow-visible">
+                    <line
+                      x1={origC.cx}
+                      y1={origC.cy}
+                      x2={curC.cx}
+                      y2={curC.cy}
+                      stroke="rgba(2,6,23,0.85)"
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={origC.cx}
+                      y1={origC.cy}
+                      x2={curC.cx}
+                      y2={curC.cy}
+                      stroke="#22d3ee"
+                      strokeWidth="3"
+                      strokeDasharray="7 5"
+                      strokeLinecap="round"
+                    />
+                    <circle cx={origC.cx} cy={origC.cy} r="5" fill="#0891b2" stroke="#ffffff" strokeWidth="1.5" />
+                    <circle cx={curC.cx} cy={curC.cy} r="5.5" fill="#22d3ee" stroke="#020617" strokeWidth="1.5" />
+                  </svg>
+                  <div
+                    className="absolute z-[65] pointer-events-none -translate-x-1/2 -translate-y-full px-2.5 py-1 rounded-xl bg-slate-950/95 border-2 border-cyan-400 text-xs font-black text-cyan-200 shadow-2xl whitespace-nowrap"
+                    style={{
+                      left: `${curC.cx}px`,
+                      top: `${badgeTop}px`
+                    }}
+                  >
+                    {sq === 0 ? 'Origem (0 qd)' : `${sq} qd • ${formatMeters(sq, cellMeters)}`}
+                  </div>
+                </>
+              );
+            })()}
+
+            {/* RÉGUA TÁTICA SEMPRE NA FRENTE DOS TOKENS (z-[60]) */}
+            {rulerState && (() => {
+              const sC = getCellCenter(rulerState.startX, rulerState.startY, 1);
+              const eC = getCellCenter(rulerState.endX, rulerState.endY, 1);
+              const dx = eC.cx - sC.cx;
+              const dy = eC.cy - sC.cy;
+              const len = Math.hypot(dx, dy) || 1;
+              // Desloca o selo perpendicularmente à linha para nunca ficar tampado por tokens ou pelo ponteiro
+              const perpX = (-dy / len) * 20;
+              const perpY = (dx / len) * 20;
+              const midX = (sC.cx + eC.cx) / 2 + (len > 20 ? perpX : 0);
+              const midY = (sC.cy + eC.cy) / 2 + (len > 20 ? perpY : -24);
+              return (
+                <>
+                  <svg width={boardWidth} height={boardHeight} className="absolute inset-0 pointer-events-none z-[60] overflow-visible">
+                    <line
+                      x1={sC.cx}
+                      y1={sC.cy}
+                      x2={eC.cx}
+                      y2={eC.cy}
+                      stroke="rgba(2,6,23,0.9)"
+                      strokeWidth="6.5"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={sC.cx}
+                      y1={sC.cy}
+                      x2={eC.cx}
+                      y2={eC.cy}
+                      stroke="#fb923c"
+                      strokeWidth="3.5"
+                      strokeDasharray="8 5"
+                      strokeLinecap="round"
+                    />
+                    <circle cx={sC.cx} cy={sC.cy} r="6" fill="#22d3ee" stroke="#020617" strokeWidth="2" />
+                    <circle cx={eC.cx} cy={eC.cy} r="6" fill="#fb923c" stroke="#020617" strokeWidth="2" />
+                  </svg>
+                  <div
+                    className="absolute z-[65] pointer-events-none -translate-x-1/2 -translate-y-1/2 px-3 py-1 rounded-xl bg-slate-950/95 border-2 border-orange-400 text-xs font-black text-orange-200 shadow-2xl whitespace-nowrap"
+                    style={{
+                      left: `${midX}px`,
+                      top: `${midY}px`
+                    }}
+                  >
+                    {rulerSquares} qd • {formatMeters(rulerSquares, cellMeters)}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
 
@@ -22337,19 +22686,33 @@ function TacticalBoard({
                       {selConds.map((cond) => {
                         const vis = getConditionVisual(cond);
                         const desc = getConditionDesc(cond);
+                        const stHint = selectedTokenBestiary?.stage || liveSelectedToken.formKey || '';
+                        const turnEff = getConditionTurnEffect(cond, stHint);
                         return (
-                          <button
-                            key={cond}
-                            type="button"
-                            disabled={!editable}
-                            onClick={() => editable && handleToggleTokenCondition(selectedToken, cond)}
-                            title={desc ? `${cond}: ${desc} (clique para remover)` : `${cond} (clique para remover)`}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold transition ${vis.cls} ${editable ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}`}
-                          >
-                            <span>{vis.emoji}</span>
-                            <span>{cond}</span>
-                            {editable && <X className="w-2.5 h-2.5 opacity-85" />}
-                          </button>
+                          <div key={cond} className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={!editable}
+                              onClick={() => editable && handleToggleTokenCondition(selectedToken, cond)}
+                              title={desc ? `${cond}: ${desc} (clique para remover)` : `${cond} (clique para remover)`}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold transition ${vis.cls} ${editable ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}`}
+                            >
+                              <span>{vis.emoji}</span>
+                              <span>{cond}</span>
+                              {editable && <X className="w-2.5 h-2.5 opacity-85" />}
+                            </button>
+                            {editable && turnEff && (
+                              <button
+                                type="button"
+                                onClick={() => handleRollConditionEffect(selectedToken, cond)}
+                                title={`Rolar e aplicar ${turnEff.label} (${turnEff.short}) agora`}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-500 border border-rose-300/70 text-white text-[9px] font-black shadow transition"
+                              >
+                                <Dices className="w-2.5 h-2.5" />
+                                <span>{turnEff.dice}</span>
+                              </button>
+                            )}
+                          </div>
                         );
                       })}
                     </div>
@@ -22635,6 +22998,7 @@ function TacticalBoard({
           </div>
           );
         })()}
+        </div>
       </div>
 
       {/* ================================================================== */}
