@@ -20379,6 +20379,36 @@ function TacticalBoard({
             touchAction: 'none'
           }}
         >
+          {/* CAMADA DO MAPA EM RESOLUÇÃO NATIVA (SEM transform: scale nem will-change-transform -> NÍTIDO EM QUALQUER ZOOM!) */}
+          {boardConfig.mapImage && !mapImgError && (
+            <div
+              className="absolute rounded-xl overflow-hidden pointer-events-none select-none shadow-2xl"
+              style={{
+                left: `${pan.x}px`,
+                top: `${pan.y}px`,
+                width: `${boardWidth * zoom}px`,
+                height: `${boardHeight * zoom}px`,
+                backgroundColor: '#050811'
+              }}
+            >
+              <img
+                src={boardConfig.mapImage}
+                alt={activeScene?.name || 'Mapa Tático'}
+                draggable={false}
+                onLoad={(e) => {
+                  const nw = e.currentTarget.naturalWidth;
+                  const nh = e.currentTarget.naturalHeight;
+                  if (nw > 0 && nh > 0) setDetectedAspect(Number((nw / nh).toFixed(4)));
+                }}
+                onError={() => {
+                  setMapImgError(true);
+                  showToast('A URL do mapa bloqueou exibição. Use "Enviar Imagem do PC".', 'error');
+                }}
+                className="w-full h-full object-contain pointer-events-none select-none"
+              />
+            </div>
+          )}
+
           <div
             ref={gridRef}
             onPointerDown={(e) => {
@@ -20419,7 +20449,9 @@ function TacticalBoard({
                 });
               }
             }}
-            className={`absolute top-0 left-0 rounded-xl overflow-visible border border-slate-700/80 shadow-2xl select-none will-change-transform ${
+            className={`absolute rounded-xl overflow-visible border border-slate-700/80 select-none ${
+              !hasMapImage ? 'shadow-2xl' : ''
+            } ${
               (panState || spacePressed || tool === 'pan')
                 ? (panState ? 'cursor-grabbing' : 'cursor-grab')
                 : tool === 'move'
@@ -20427,35 +20459,18 @@ function TacticalBoard({
                   : 'cursor-crosshair'
             }`}
             style={{
+              left: `${pan.x}px`,
+              top: `${pan.y}px`,
               width: `${boardWidth}px`,
               height: `${boardHeight}px`,
-              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+              transform: zoom === 1 ? 'none' : `scale(${zoom})`,
               transformOrigin: '0 0',
               background: hasMapImage
-                ? '#050811'
+                ? 'transparent'
                 : 'radial-gradient(circle at center, #0e1a30 0%, #060a14 100%)',
               touchAction: 'none'
             }}
           >
-            {/* IMAGEM DO MAPA (PROPORÇÃO ORIGINAL TRAVADA) */}
-            {boardConfig.mapImage && !mapImgError && (
-              <img
-                src={boardConfig.mapImage}
-                alt={activeScene?.name || 'Mapa Tático'}
-                data-board-bg="true"
-                draggable={false}
-                onLoad={(e) => {
-                  const nw = e.currentTarget.naturalWidth;
-                  const nh = e.currentTarget.naturalHeight;
-                  if (nw > 0 && nh > 0) setDetectedAspect(Number((nw / nh).toFixed(4)));
-                }}
-                onError={() => {
-                  setMapImgError(true);
-                  showToast('A URL do mapa bloqueou exibição. Use "Enviar Imagem do PC".', 'error');
-                }}
-                className="absolute inset-0 w-full h-full object-contain rounded-xl pointer-events-none select-none"
-              />
-            )}
 
             {/* GRADE GPU-PATTERN (ISOMÉTRICO LOSANGO 2:1 | HORIZONTAL 2.5D | QUADRADO 1:1) */}
             {boardConfig.showGrid && (
@@ -20794,7 +20809,7 @@ function TacticalBoard({
                     touchAction: 'none',
                     zIndex: (isDragging || isResizingThis) ? 40 : isActiveTurn ? 32 : isSelected ? 28 : (20 + Math.min(18, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
                   }}
-                  className={`group absolute overflow-visible flex flex-col items-center justify-end transition-transform ${
+                  className={`group absolute overflow-visible flex flex-col items-center justify-end ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                   } ${isDragging ? 'scale-105 opacity-95' : ''} ${isGM && fogEnabled && !revealed ? 'opacity-65' : ''}`}
                 >
