@@ -1983,40 +1983,31 @@ const getFrontierEvolutionCost = (currentStageId, targetStageId, tamerPowers = [
 // ============================================================================
 // COMPRESSÃO DE IMAGEM (RETRATO DO DOMADOR / DIGIMON) & DIGI-API
 // ============================================================================
-const compressImageFile = (file, maxDim = 250) =>
-  new Promise((resolve, reject) => {
+const encodeCanvasBest = (canvas, quality = 0.88, allowAlpha = false) => {
+  const webp = canvas.toDataURL('image/webp', quality);
+  if (webp.startsWith('data:image/webp')) return webp;
+  return allowAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', quality);
+};
+
+// Detecta se a imagem enviada é realmente um sprite pixel-art pequeno (<= 160px)
+const detectIsPixelArtFile = (file) =>
+  new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onerror = reject;
+    reader.onerror = () => resolve(false);
     reader.onload = (e) => {
       const img = new Image();
-      img.onerror = reject;
-      img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      };
-      img.src = e.target.result;
+      img.onerror = () => resolve(false);
+      img.onload = () => resolve(Math.max(img.width, img.height) <= 160);
+      img.src = e.target?.result || '';
     };
     reader.readAsDataURL(file);
   });
 
-// Compressão especial para Tokens do Tabuleiro (preserva transparência PNG e nitidez de Pixel Art!)
-const compressTokenImageFile = (file, maxDim = 256, maxBytes = 130000) =>
+const compressImageFile = (file, maxDim = 512) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = reject;
     reader.onload = (e) => {
-      const rawDataUrl = String(e.target?.result || '');
-      const isAlphaFormat = /image\/(png|webp|gif)/i.test(file.type || '') || /^data:image\/(png|webp|gif)/i.test(rawDataUrl);
-      // Sprites pixelizados pequenos em PNG/WebP/GIF são preservados 100% intactos!
-      if (isAlphaFormat && rawDataUrl.length <= maxBytes) {
-        resolve(rawDataUrl);
-        return;
-      }
       const img = new Image();
       img.onerror = reject;
       img.onload = () => {
@@ -2025,21 +2016,70 @@ const compressTokenImageFile = (file, maxDim = 256, maxBytes = 130000) =>
         canvas.width = Math.max(1, Math.round(img.width * scale));
         canvas.height = Math.max(1, Math.round(img.height * scale));
         const ctx = canvas.getContext('2d');
-        if (isAlphaFormat && Math.max(img.width, img.height) <= 256) {
-          ctx.imageSmoothingEnabled = false;
-        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        if (isAlphaFormat) {
-          const pngUrl = canvas.toDataURL('image/png');
-          if (pngUrl.length <= Math.round(maxBytes * 1.15)) {
-            resolve(pngUrl);
-            return;
-          }
-          const webpUrl = canvas.toDataURL('image/webp', 0.85);
-          resolve(webpUrl.length <= Math.round(maxBytes * 1.25) ? webpUrl : canvas.toDataURL('image/webp', 0.72));
-        } else {
-          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        resolve(encodeCanvasBest(canvas, 0.88, false));
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+// Compressão HD para Tokens do Tabuleiro (preserva transparência, Pixel Art <=160px intacto e ilustrações nítidas em WebP HD)
+const compressTokenImageFile = (file, maxDim = 512, maxBytes = 185000) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = (e) => {
+      const rawDataUrl = String(e.target?.result || '');
+      const isAlphaFormat = /image\/(png|webp|gif)/i.test(file.type || '') || /^data:image\/(png|webp|gif)/i.test(rawDataUrl);
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const maxSide = Math.max(img.width, img.height);
+        const isSmallSprite = isAlphaFormat && maxSide <= 160;
+        // Sprites pixel-art pequenos são preservados 100% intactos sem recompressão!
+        if (isSmallSprite && rawDataUrl.length <= maxBytes) {
+          resolve(rawDataUrl);
+          return;
         }
+        if (isAlphaFormat && maxSide <= maxDim && rawDataUrl.length <= maxBytes) {
+          resolve(rawDataUrl);
+          return;
+        }
+        const renderToken = (targetDim, q) => {
+          const scale = Math.min(1, targetDim / Math.max(1, maxSide));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (isSmallSprite) {
+            ctx.imageSmoothingEnabled = false;
+          } else {
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          if (isSmallSprite) {
+            const pngUrl = canvas.toDataURL('image/png');
+            if (pngUrl.length <= Math.round(maxBytes * 1.15)) return pngUrl;
+          }
+          return encodeCanvasBest(canvas, q, isAlphaFormat);
+        };
+
+        const steps = [
+          [maxDim, 0.92],
+          [maxDim, 0.85],
+          [Math.round(maxDim * 0.8), 0.82],
+          [Math.round(maxDim * 0.65), 0.78]
+        ];
+        let bestUrl = '';
+        for (const [dim, q] of steps) {
+          bestUrl = renderToken(dim, q);
+          if (bestUrl.length <= maxBytes) break;
+        }
+        resolve(bestUrl);
       };
       img.src = rawDataUrl;
     };
@@ -2236,7 +2276,7 @@ const resolveDigimonImage = async (rawName) => {
   }
 };
 
-// Compressão garantida < 450KB para sincronizar instantaneamente no Firestore sem estourar o limite de 1MB
+// Compressão HD em WebP (até ~820KB, dentro do limite de 1MB do Firestore, mantendo nitidez 2K!)
 const compressMapImageFile = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -2251,21 +2291,25 @@ const compressMapImageFile = (file) =>
           canvas.width = Math.max(1, Math.round(img.width * scale));
           canvas.height = Math.max(1, Math.round(img.height * scale));
           const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          return canvas.toDataURL('image/jpeg', q);
+          return encodeCanvasBest(canvas, q, false);
         };
         const presets = [
-          [1400, 0.78],
-          [1200, 0.70],
-          [1000, 0.62],
-          [850, 0.54],
-          [700, 0.46],
-          [560, 0.40]
+          [2400, 0.90],
+          [2048, 0.86],
+          [1920, 0.82],
+          [1680, 0.78],
+          [1440, 0.74],
+          [1280, 0.68],
+          [1080, 0.62],
+          [900, 0.55]
         ];
         let dataUrl = '';
         for (const [dim, q] of presets) {
           dataUrl = renderAt(dim, q);
-          if (dataUrl.length <= 450000) break;
+          if (dataUrl.length <= 820000) break;
         }
         resolve({ dataUrl, width: img.width, height: img.height });
       };
@@ -2586,7 +2630,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
         formKey: 'forma_humana',
         name: t.name || 'Guerreiro Escolhido',
         photo: hasCustomToken ? normalizeImageUrl(t.tokenPhoto) : normalizeImageUrl(t.photo || ''),
-        isPixelToken: hasCustomToken ? (t.tokenPixelated !== false) : false,
+        isPixelToken: hasCustomToken ? Boolean(t.tokenPixelated === true) : false,
         hp: Number(t.hpCurrent ?? tc.hpMax),
         hpMax: tc.hpMax,
         hpTemp: Number(t.hpTemp || 0),
@@ -2628,7 +2672,7 @@ const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
       formKey: 'tamer',
       name: t.name || 'Domador',
       photo: hasCustomToken ? normalizeImageUrl(t.tokenPhoto) : normalizeImageUrl(t.photo || ''),
-      isPixelToken: hasCustomToken ? (t.tokenPixelated !== false) : false,
+      isPixelToken: hasCustomToken ? Boolean(t.tokenPixelated === true) : false,
       hp: Number(t.hpCurrent ?? tc.hpMax),
       hpMax: tc.hpMax,
       hpTemp: Number(t.hpTemp || 0),
@@ -3249,7 +3293,7 @@ function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange, disableApiL
           const f = e.target.files?.[0];
           if (!f) return;
           try {
-            const compressed = await compressImageFile(f, 250);
+            const compressed = await compressImageFile(f, 512);
             onUpload(compressed);
           } catch (err) {
             console.error(err);
@@ -7296,7 +7340,7 @@ export default function App() {
                         const f = e.target.files?.[0];
                         if (!f) return;
                         try {
-                          const dataUrl = await compressImageFile(f, 250);
+                          const dataUrl = await compressImageFile(f, 512);
                           updateSheet((s) => ({ ...s, tamer: { ...s.tamer, photo: dataUrl } }));
                           showToast('Retrato do Domador atualizado!', 'success');
                         } catch {
@@ -8107,7 +8151,7 @@ export default function App() {
                                   const f = e.target.files?.[0];
                                   if (!f) return;
                                   try {
-                                    const compressed = await compressImageFile(f, 250);
+                                    const compressed = await compressImageFile(f, 512);
                                     patchStageX({ foto_url: compressed });
                                     showToast(`Foto da Forma X (${curStageLabel}) importada!`, 'success');
                                   } catch {
@@ -8125,7 +8169,7 @@ export default function App() {
                                   const f = e.target.files?.[0];
                                   if (!f) return;
                                   try {
-                                    const dataUrl = await compressTokenImageFile(f, 256, 85000);
+                                    const dataUrl = await compressTokenImageFile(f, 512, 145000);
                                     patchStageX({ token_url: dataUrl });
                                     showToast(`Token Pixel-Art X (${curStageLabel}) importado!`, 'success');
                                   } catch {
@@ -9343,8 +9387,8 @@ export default function App() {
                         <img
                           src={normalizeImageUrl(tamer.tokenPhoto)}
                           alt="Token do Domador"
-                          className={`w-full h-full ${tamer.tokenPixelated !== false ? 'object-contain object-bottom p-1' : 'object-cover'}`}
-                          style={tamer.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
+                          className="w-full h-full object-contain object-bottom p-1"
+                          style={tamer.tokenPixelated === true ? { imageRendering: 'pixelated' } : undefined}
                         />
                       ) : tamer.photo ? (
                         <img src={tamer.photo} alt={tamer.name} className="w-full h-full object-cover opacity-60" />
@@ -9408,7 +9452,7 @@ export default function App() {
                           <input
                             type="checkbox"
                             disabled={isReadOnly}
-                            checked={tamer.tokenPixelated !== false}
+                            checked={tamer.tokenPixelated === true}
                             onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPixelated: e.target.checked } }))}
                             className="accent-cyan-400"
                           />
@@ -9427,16 +9471,19 @@ export default function App() {
                       const f = e.target.files?.[0];
                       if (!f) return;
                       try {
-                        const dataUrl = await compressTokenImageFile(f, 256, 95000);
+                        const [dataUrl, isSmallSprite] = await Promise.all([
+                          compressTokenImageFile(f, 512, 165000),
+                          detectIsPixelArtFile(f)
+                        ]);
                         updateSheet((s) => ({
                           ...s,
                           tamer: {
                             ...s.tamer,
                             tokenPhoto: dataUrl,
-                            tokenPixelated: s.tamer.tokenPixelated !== undefined ? s.tamer.tokenPixelated : true
+                            tokenPixelated: isSmallSprite
                           }
                         }));
-                        showToast('Token do Domador importado e pronto para o tabuleiro!', 'success');
+                        showToast(`Token do Domador importado em HD (${isSmallSprite ? 'Pixel Art' : 'Suave'})!`, 'success');
                       } catch {
                         showToast('Erro ao processar a imagem do token.', 'error');
                       }
@@ -9461,7 +9508,7 @@ export default function App() {
                             showToast('Cole um link válido (http:// ou https://).', 'error');
                             return;
                           }
-                          updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPhoto: clean, tokenPixelated: s.tamer.tokenPixelated !== false } }));
+                          updateSheet((s) => ({ ...s, tamer: { ...s.tamer, tokenPhoto: clean, tokenPixelated: s.tamer.tokenPixelated === true } }));
                           setShowTamerTokenUrlBox(false);
                           showToast('Token do Domador atualizado por URL!', 'success');
                         }}
@@ -9535,7 +9582,10 @@ export default function App() {
                           const targetSlot = digiTokenUploadSlotRef.current || (isFrontier ? 'h_spirit' : 'novato');
                           if (!f) return;
                           try {
-                            const dataUrl = await compressTokenImageFile(f, 256, 85000);
+                            const [dataUrl, isSmallSprite] = await Promise.all([
+                              compressTokenImageFile(f, 512, 145000),
+                              detectIsPixelArtFile(f)
+                            ]);
                             const slotInfo = activeSlotsList.find((x) => x.key === targetSlot);
                             updateSheet((s) => {
                               const d = [...s.digimons];
@@ -9545,11 +9595,11 @@ export default function App() {
                                 ...cur,
                                 tokenPhoto: (targetSlot === 'novato' || targetSlot === 'h_spirit') ? '' : (cur.tokenPhoto || ''),
                                 evolutionTokens: nextMap,
-                                tokenPixelated: cur.tokenPixelated !== undefined ? cur.tokenPixelated : true
+                                tokenPixelated: isSmallSprite
                               };
                               return { ...s, digimons: d };
                             });
-                            showToast(`Token da evolução ${slotInfo?.label || targetSlot} importado!`, 'success');
+                            showToast(`Token de ${slotInfo?.label || targetSlot} importado em HD (${isSmallSprite ? 'Pixel Art' : 'Suave'})!`, 'success');
                           } catch {
                             showToast('Erro ao processar a imagem do token.', 'error');
                           }
@@ -9608,7 +9658,7 @@ export default function App() {
                                     <img
                                       src={customToken}
                                       alt={`Token ${formName}`}
-                                      className={`w-full h-full ${digimon.tokenPixelated !== false ? 'object-contain object-bottom p-1' : 'object-cover'}`}
+                                      className="w-full h-full object-contain object-bottom p-1" 
                                       style={digimon.tokenPixelated !== false ? { imageRendering: 'pixelated' } : undefined}
                                     />
                                   ) : isValidImageUrl(formObj?.photo) ? (
@@ -16616,9 +16666,9 @@ function TokenMiniSheet({
                 isDigimon={view === 'digimon' && !(shIsFrontier && dc?.isHumanForm)}
                 pixelated={view === 'digimon'
                   ? ((shIsFrontier && dc?.isHumanForm)
-                      ? Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated !== false)
+                      ? Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated === true)
                       : Boolean(getDigimonEvolutionToken(d, null, shSistema) && d?.tokenPixelated !== false))
-                  : Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated !== false)}
+                  : Boolean(isValidImageUrl(t.tokenPhoto) && t.tokenPixelated === true)}
               />
             </div>
             <div className="min-w-0">
@@ -19893,8 +19943,9 @@ function TacticalBoard({
                   type="button"
                   onClick={async () => {
                     if (!mapUrlDraft.trim()) return;
-                    const ok = await onUpdateConfig({ mapImage: mapUrlDraft.trim(), mapAspect: 0 });
-                    if (ok) showToast('URL do mapa aplicada!', 'success');
+                    const cleanMapUrl = normalizeImageUrl(mapUrlDraft.trim());
+                    const ok = await onUpdateConfig({ mapImage: cleanMapUrl, mapAspect: 0 });
+                    if (ok) showToast('URL do mapa aplicada em qualidade original!', 'success');
                   }}
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-cyan-200 hover:text-white text-xs font-bold shrink-0"
                 >
@@ -21136,6 +21187,19 @@ function TacticalBoard({
 
                     <button
                       type="button"
+                      onClick={() => onUpsertToken({ ...selectedToken, isPixelToken: !selectedToken.isPixelToken })}
+                      title="Alternar renderização entre Suave (HD para ilustrações) e Pixel Art (para sprites 8/16-bit)"
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 ${
+                        selectedToken.isPixelToken
+                          ? 'bg-purple-600/25 border-purple-400/60 text-purple-200'
+                          : 'bg-cyan-600/20 border-cyan-400/50 text-cyan-200'
+                      }`}
+                    >
+                      {selectedToken.isPixelToken ? 'Pixel Art' : 'Suave HD'}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => tokenPhotoRef.current?.click()}
                       className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold flex items-center gap-1"
                     >
@@ -21150,9 +21214,11 @@ function TacticalBoard({
                         const f = e.target.files?.[0];
                         if (!f) return;
                         try {
-                          const compressed = await compressTokenImageFile(f, 256);
-                          const isAlpha = /image\/(png|webp|gif)/i.test(f.type || '');
-                          onUpsertToken({ ...selectedToken, photo: compressed, isPixelToken: isAlpha });
+                          const [compressed, isSmallSprite] = await Promise.all([
+                            compressTokenImageFile(f, 512, 185000),
+                            detectIsPixelArtFile(f)
+                          ]);
+                          onUpsertToken({ ...selectedToken, photo: compressed, isPixelToken: isSmallSprite });
                         } catch {
                           showToast('Erro ao carregar foto do token.', 'error');
                         }
@@ -22070,9 +22136,11 @@ function TacticalBoard({
                         const f = e.target.files?.[0];
                         if (!f) return;
                         try {
-                          const dataUrl = await compressTokenImageFile(f, 256);
-                          const isAlpha = /image\/(png|webp|gif)/i.test(f.type || '');
-                          setCustomToken((prev) => ({ ...prev, photo: dataUrl, isPixelToken: isAlpha }));
+                          const [dataUrl, isSmallSprite] = await Promise.all([
+                            compressTokenImageFile(f, 512, 185000),
+                            detectIsPixelArtFile(f)
+                          ]);
+                          setCustomToken((prev) => ({ ...prev, photo: dataUrl, isPixelToken: isSmallSprite }));
                         } catch {
                           showToast('Erro ao carregar imagem.', 'error');
                         }
