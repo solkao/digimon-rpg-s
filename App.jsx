@@ -1914,43 +1914,31 @@ const getArchetypeActions = (archetypeName, sistema = SISTEMA_LIVRO1, tamer = nu
     const unarmed = getTamerUnarmedCombatInfo(tamer, digimon, sistema);
     actions.push({
       id: 'arq-brigao-unarmed',
-      label: unarmed.comboActive ? `Ataque Desarmado (${unarmed.dice} • Pulso)` : 'Ataque Desarmado (1d6)',
+      label: `Ataque Desarmado (${unarmed.formula})`,
       pvinDelta: 0,
       actionType: 'Padrão',
       dice: unarmed.dice,
       flatBonus: cor,
       elementChoice: 'Neutro',
       useDamageModal: true,
+      unarmedInfo: unarmed,
+      allowBondPunch: !isF,
       bonusLabel: `Coragem (${formatMod(cor)})`,
       desc: unarmed.comboActive
-        ? `Combo O Brigão + Pulso de Combate (+1 dado): ${unarmed.dice} + Coragem de dano físico (atinge Digimons normalmente).`
-        : 'Seus ataques desarmados atingem Digimons causando 1d6 + Coragem de dano físico.'
+        ? `O Brigão + Pulso de Combate (${unarmed.formula}). Clique para escolher Físico/${unarmed.partnerElem}${!isF ? ' e ativar Soco de Vínculo (+2d6, -2 PVin)' : ''}.`
+        : `Ataque desarmado que atinge Digimons (${unarmed.formula}).${!isF ? ' Permite ativar Soco de Vínculo (+2d6, -2 PVin) na rolagem.' : ''}`
     });
-    if (unarmed.comboActive && unarmed.hasDistinctElem) {
+    if (isF) {
       actions.push({
-        id: 'arq-brigao-unarmed-elem',
-        label: `Desarmado ${unarmed.partnerElem} (${unarmed.dice})`,
-        pvinDelta: 0,
-        actionType: 'Padrão',
-        dice: unarmed.dice,
-        flatBonus: cor,
-        elementChoice: unarmed.partnerElem,
-        useDamageModal: true,
-        bonusLabel: `Coragem (${formatMod(cor)}) • ${unarmed.partnerElem}`,
-        desc: `Combo O Brigão + Pulso de Combate (+1 dado): ${unarmed.dice} + Coragem de dano elemental (${unarmed.partnerElem}).`
+        id: 'arq-brigao-soco',
+        label: 'Golpe Espiritual (+2d6)',
+        pvinDelta: -2,
+        actionType: '1x/Combate',
+        dice: '2d6',
+        flatBonus: 0,
+        desc: 'Ao acertar corpo a corpo na Forma Espiritual: +2d6 de dano extra e o próximo ataque corpo a corpo contra o alvo tem Vantagem.'
       });
     }
-    actions.push({
-      id: 'arq-brigao-soco',
-      label: isF ? 'Golpe Espiritual (+2d6)' : 'Soco de Vínculo (+2d6)',
-      pvinDelta: -2,
-      actionType: isF ? '1x/Combate' : 'Livre',
-      dice: '2d6',
-      flatBonus: 0,
-      desc: isF
-        ? 'Ao acertar corpo a corpo na Forma Espiritual: +2d6 de dano extra e o próximo ataque corpo a corpo contra o alvo tem Vantagem.'
-        : 'Canaliza vínculo no soco: adiciona +2d6 de dano extra ao ataque desarmado.'
-    });
   } else if (n.includes('LIDER')) {
     actions.push({
       id: 'arq-lider-transfer',
@@ -5917,11 +5905,15 @@ export default function App() {
 
     if (normalizeText(pw.name).includes('PULSO DE COMBATE')) {
       const sys = getEntitySistema(targetSheet);
+      const isF = sys === SISTEMA_FRONTIER;
       const d = targetSheet.digimons?.[0] || null;
       const info = getTamerUnarmedCombatInfo(targetSheet.tamer, d, sys);
       const chosenElem = elementOverride === 'Físico' ? 'Neutro' : (elementOverride || 'Neutro');
       setDamageRollModal({
         source: 'tamer_unarmed',
+        targetSheetId: targetSheet.id,
+        isCampaignSheet: Boolean(targetSheet.campaignId),
+        canSpendPvin: canEdit,
         sourceLabel: targetSheet.tamer?.name || 'Domador',
         digimonType: 'Livre',
         digimonElement: chosenElem,
@@ -5932,8 +5924,11 @@ export default function App() {
         effectivePvinCost: 0,
         pvinCurrent: curPvin,
         isCritical: false,
+        bondPunchAvailable: Boolean(info.isBrigao && !isF),
+        bondPunchActive: false,
+        elementOptions: info.hasDistinctElem ? ['Neutro', info.partnerElem] : null,
         atk: {
-          name: info.comboActive ? 'Pulso de Combate (O Brigão +1d)' : 'Pulso de Combate',
+          name: info.comboActive ? 'Ataque Desarmado (O Brigão + Pulso)' : 'Ataque Desarmado (Pulso de Combate)',
           dice: info.dice,
           attr: 'coragem',
           pvin: 0,
@@ -6010,8 +6005,12 @@ export default function App() {
     if (action.useDamageModal && action.dice) {
       const flat = Number(action.flatBonus) || 0;
       const elem = action.elementChoice || 'Neutro';
+      const uInfo = action.unarmedInfo || null;
       setDamageRollModal({
         source: 'tamer_unarmed',
+        targetSheetId: targetSheetOverride ? sh.id : null,
+        isCampaignSheet: Boolean(targetSheetOverride && sh.campaignId),
+        canSpendPvin: canEdit,
         sourceLabel: t.name || 'Domador',
         digimonType: 'Livre',
         digimonElement: elem,
@@ -6022,14 +6021,17 @@ export default function App() {
         effectivePvinCost: 0,
         pvinCurrent: curPvin,
         isCritical: false,
+        bondPunchAvailable: Boolean(action.allowBondPunch),
+        bondPunchActive: false,
+        elementOptions: uInfo?.hasDistinctElem ? ['Neutro', uInfo.partnerElem] : null,
         atk: {
-          name: action.label,
+          name: uInfo?.comboActive ? 'Ataque Desarmado (O Brigão + Pulso)' : 'Ataque Desarmado (O Brigão)',
           dice: action.dice,
           attr: 'coragem',
           pvin: 0,
           element: elem,
           action: action.actionType || 'Padrão',
-          desc: action.desc || ''
+          desc: uInfo?.note || action.desc || ''
         },
         selectedMod: 0
       });
@@ -6744,14 +6746,17 @@ export default function App() {
     const { atk, selectedMod = 0, source = 'main_sheet' } = modalData;
     const isX = Boolean(modalData.isAnticorpoX);
     const xDiceBonus = Number(modalData.xDiceBonus) || 0;
-    const cost = modalData.effectivePvinCost !== undefined
+    const bondPunchOn = Boolean(modalData.bondPunchAvailable && modalData.bondPunchActive);
+    const bondDiceBonus = bondPunchOn ? 2 : 0;
+    const baseCost = modalData.effectivePvinCost !== undefined
       ? (Number(modalData.effectivePvinCost) || 0)
       : (Number(atk.pvin) || 0);
+    const cost = baseCost + (bondPunchOn ? 2 : 0);
 
-    if (source === 'board_sheet') {
+    if (source === 'board_sheet' || (source === 'tamer_unarmed' && modalData.targetSheetId)) {
       const pool = modalData.isCampaignSheet ? campaignSheets : sheets;
       const targetSheet = pool.find((s) => s.id === modalData.targetSheetId);
-      if (cost > 0 && modalData.canSpendPvin && targetSheet) {
+      if (cost > 0 && modalData.canSpendPvin !== false && targetSheet) {
         const curPvin = Number(targetSheet.tamer?.pvinCurrent) || 0;
         if (curPvin < cost) {
           showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
@@ -6762,7 +6767,7 @@ export default function App() {
           tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - cost) }
         }));
       }
-    } else if (source === 'main_sheet') {
+    } else if (source === 'main_sheet' || source === 'tamer_unarmed') {
       if (cost > 0 && tamer.pvinCurrent < cost) {
         showToast(`PVin insuficiente! Custo: ${cost} PVin.`, 'error');
         return;
@@ -6794,21 +6799,22 @@ export default function App() {
     }
 
     const isCrit = Boolean(modalData.isCritical);
-    const res = parseAndRollDice(atk.dice, mod + ruinBonus + xDiceBonus, attrBonus, isCrit);
+    const res = parseAndRollDice(atk.dice, mod + ruinBonus + xDiceBonus + bondDiceBonus, attrBonus, isCrit);
+    const bondTag = bondPunchOn ? ' | 🥊 Soco de Vínculo (+2d6)' : '';
 
     if (res.isMinDamage) {
       addLog({
         type: 'damage',
         title: `Dano (Raspão): ${titlePrefix} (${atkElem})`,
         total: res.total,
-        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
+        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${bondTag}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
       });
     } else {
       addLog({
         type: isCrit ? 'crit' : 'damage',
-        title: `${isCrit ? '⚡ DANO CRÍTICO (2× dados)' : 'Dano'}: ${titlePrefix} (${atkElem})`,
+        title: `${isCrit ? '⚡ DANO CRÍTICO (2× dados)' : 'Dano'}: ${titlePrefix}${bondPunchOn ? ' + Soco de Vínculo' : ''} (${atkElem})`,
         total: res.total,
-        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${isCrit ? ' | ⚡ CRÍTICO (2× dados)' : ''}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${isCrit ? ' | ⚡ CRÍTICO (2× dados)' : ''}${bondTag}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
         dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: attrBonus, mode: 'damage' }
       });
     }
@@ -8593,14 +8599,13 @@ export default function App() {
                       ) : tamer.powers.map((pw, idx) => {
                         const isPulso = normalizeText(pw.name).includes('PULSO DE COMBATE');
                         const pulsoInfo = isPulso ? getTamerUnarmedCombatInfo(tamer, digimon, currentSistema) : null;
-                        const openPulsoDamage = (elemChoice) => {
+                        const openPulsoDamage = () => {
                           if (!pulsoInfo) return;
-                          const elem = elemChoice === 'Físico' ? 'Neutro' : elemChoice;
                           setDamageRollModal({
                             source: 'tamer_unarmed',
                             sourceLabel: tamer.name || 'Domador',
                             digimonType: 'Livre',
-                            digimonElement: elem,
+                            digimonElement: 'Neutro',
                             attrBonus: pulsoInfo.flatBonus,
                             ruinBonus: 0,
                             isAnticorpoX: false,
@@ -8608,12 +8613,15 @@ export default function App() {
                             effectivePvinCost: 0,
                             pvinCurrent: Number(tamer.pvinCurrent) || 0,
                             isCritical: false,
+                            bondPunchAvailable: Boolean(pulsoInfo.isBrigao && !isFrontier),
+                            bondPunchActive: false,
+                            elementOptions: pulsoInfo.hasDistinctElem ? ['Neutro', pulsoInfo.partnerElem] : null,
                             atk: {
-                              name: pulsoInfo.comboActive ? 'Pulso de Combate (O Brigão +1d)' : 'Pulso de Combate',
+                              name: pulsoInfo.comboActive ? 'Ataque Desarmado (O Brigão + Pulso)' : 'Ataque Desarmado (Pulso de Combate)',
                               dice: pulsoInfo.dice,
                               attr: 'coragem',
                               pvin: 0,
-                              element: elem,
+                              element: 'Neutro',
                               action: 'Padrão',
                               desc: pulsoInfo.note
                             },
@@ -8641,26 +8649,14 @@ export default function App() {
                             </div>
                             <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
                               {pulsoInfo ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => openPulsoDamage('Físico')}
-                                    title={`Rolar dano desarmado físico (${pulsoInfo.formula})`}
-                                    className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold flex items-center gap-1"
-                                  >
-                                    <Dices className="w-3 h-3" /> {pulsoInfo.dice} Físico
-                                  </button>
-                                  {pulsoInfo.hasDistinctElem && (
-                                    <button
-                                      type="button"
-                                      onClick={() => openPulsoDamage(pulsoInfo.partnerElem)}
-                                      title={`Rolar dano desarmado elemental de ${pulsoInfo.partnerElem} (${pulsoInfo.formula})`}
-                                      className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold flex items-center gap-1"
-                                    >
-                                      <Dices className="w-3 h-3" /> {pulsoInfo.partnerElem}
-                                    </button>
-                                  )}
-                                </>
+                                <button
+                                  type="button"
+                                  onClick={openPulsoDamage}
+                                  title={`Abrir rolagem de Ataque Desarmado (${pulsoInfo.formula})${pulsoInfo.hasDistinctElem ? ` — Físico ou ${pulsoInfo.partnerElem}` : ''}`}
+                                  className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                >
+                                  <Dices className="w-3 h-3" /> Atacar ({pulsoInfo.formula})
+                                </button>
                               ) : (
                                 <button
                                   type="button"
@@ -11516,6 +11512,11 @@ export default function App() {
           selectedMod={damageRollModal.selectedMod}
           isCritical={Boolean(damageRollModal.isCritical)}
           onToggleCritical={() => setDamageRollModal((prev) => (prev ? { ...prev, isCritical: !prev.isCritical } : null))}
+          bondPunchAvailable={Boolean(damageRollModal.bondPunchAvailable)}
+          bondPunchActive={Boolean(damageRollModal.bondPunchActive)}
+          onToggleBondPunch={() => setDamageRollModal((prev) => (prev ? { ...prev, bondPunchActive: !prev.bondPunchActive } : null))}
+          elementOptions={damageRollModal.elementOptions || null}
+          onChangeElement={(el) => setDamageRollModal((prev) => (prev ? { ...prev, digimonElement: el, atk: { ...prev.atk, element: el } } : null))}
           onChangeMod={(mod) => setDamageRollModal((prev) => (prev ? { ...prev, selectedMod: mod } : null))}
           digimonType={damageRollModal.digimonType ?? digiStats.activeForm.type}
           digimonElement={damageRollModal.digimonElement ?? digiStats.activeForm.element}
@@ -12163,17 +12164,22 @@ function HitRollModal({ modal, onChange, onConfirm, onClose }) {
 }
 
 function DamageRollModal({
-  atk, sourceLabel = '', selectedMod, isCritical = false, onToggleCritical, onChangeMod, digimonType, digimonElement,
+  atk, sourceLabel = '', selectedMod, isCritical = false, onToggleCritical,
+  bondPunchAvailable = false, bondPunchActive = false, onToggleBondPunch,
+  elementOptions = null, onChangeElement,
+  onChangeMod, digimonType, digimonElement,
   attrBonus, ruinBonus, isAnticorpoX = false, xDiceBonus = 0, effectivePvinCost = undefined,
   pvinCurrent, onConfirm, onClose
 }) {
   const atkElem = atk.element || digimonElement || 'Neutro';
   const canonicalElem = matchCanonicalElement(atkElem) || atkElem || 'Neutro';
   const isNeutralAttack = canonicalElem === 'Neutro';
-  const cost = effectivePvinCost !== undefined ? (Number(effectivePvinCost) || 0) : (Number(atk.pvin) || 0);
+  const bondDice = bondPunchAvailable && bondPunchActive ? 2 : 0;
+  const baseCost = effectivePvinCost !== undefined ? (Number(effectivePvinCost) || 0) : (Number(atk.pvin) || 0);
+  const cost = baseCost + (bondPunchAvailable && bondPunchActive ? 2 : 0);
   const insufficientPvin = cost > 0 && pvinCurrent < cost;
-  const basePreview = previewDamageRoll(atk.dice, xDiceBonus, attrBonus, false);
-  const selectedPreview = previewDamageRoll(atk.dice, selectedMod + ruinBonus + xDiceBonus, attrBonus, isCritical);
+  const basePreview = previewDamageRoll(atk.dice, xDiceBonus + bondDice, attrBonus, false);
+  const selectedPreview = previewDamageRoll(atk.dice, selectedMod + ruinBonus + xDiceBonus + bondDice, attrBonus, isCritical);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -12276,6 +12282,64 @@ function DamageRollModal({
               </div>
             )}
 
+            {/* SELETOR DE ELEMENTO DO GOLPE (PULSO DE COMBATE: FÍSICO OU ELEMENTO DO PARCEIRO) */}
+            {Array.isArray(elementOptions) && elementOptions.length > 1 && (
+              <div className="p-2.5 rounded-xl bg-slate-950/85 border border-cyan-500/35 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-bold text-cyan-200">Tipo de Dano (Pulso de Combate):</span>
+                <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800">
+                  {elementOptions.map((el) => {
+                    const isSelectedEl = (atkElem || 'Neutro') === el;
+                    return (
+                      <button
+                        key={el}
+                        type="button"
+                        onClick={() => onChangeElement?.(el)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-black transition ${
+                          isSelectedEl
+                            ? 'bg-cyan-600 text-white shadow'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {el === 'Neutro' ? 'Físico' : el}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* TOGGLE DE SOCO DE VÍNCULO (O BRIGÃO: +2d6 NO MESMO GOLPE POR 2 PVin) */}
+            {bondPunchAvailable && (
+              <button
+                type="button"
+                onClick={onToggleBondPunch}
+                className={`w-full px-3.5 py-2.5 rounded-xl border transition flex items-center justify-between gap-3 ${
+                  bondPunchActive
+                    ? 'bg-gradient-to-r from-orange-950/90 via-rose-950/75 to-orange-950/85 border-orange-400 text-orange-100 shadow-lg shadow-orange-500/20 ring-1 ring-orange-400/60'
+                    : 'bg-slate-950/80 border-slate-800 hover:border-orange-500/50 text-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-left">
+                  <Flame className={`w-4 h-4 shrink-0 ${bondPunchActive ? 'text-orange-400' : 'text-slate-500'}`} />
+                  <div>
+                    <div className="text-xs sm:text-sm font-black flex items-center gap-1.5 flex-wrap">
+                      <span>Soco de Vínculo (+2d6)</span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-500/35">-2 PVin</span>
+                      <span className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-black ${
+                        bondPunchActive ? 'bg-orange-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                      }`}>
+                        {bondPunchActive ? 'ATIVO' : 'OFF'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">Soma +2d6 direto neste soco (1x por turno) e já desconta 2 PVin.</p>
+                  </div>
+                </div>
+                <span className={`text-xs font-mono font-black shrink-0 ${bondPunchActive ? 'text-orange-300' : 'text-slate-500'}`}>
+                  {bondPunchActive ? basePreview.formula : '+2d6'}
+                </span>
+              </button>
+            )}
+
             {/* TOGGLE DE DADO CRÍTICO (2× DADOS DE DANO — FÓRMULA DO LIVRO) */}
             <button
               type="button"
@@ -12308,7 +12372,7 @@ function DamageRollModal({
             <div className="space-y-1.5">
               {DAMAGE_ADV_OPTIONS.map((opt) => {
                 const active = selectedMod === opt.mod;
-                const optPreview = previewDamageRoll(atk.dice, opt.mod + ruinBonus + xDiceBonus, attrBonus, isCritical);
+                const optPreview = previewDamageRoll(atk.dice, opt.mod + ruinBonus + xDiceBonus + bondDice, attrBonus, isCritical);
                 return (
                   <button
                     key={opt.mod}
@@ -18876,24 +18940,13 @@ function TokenMiniSheet({
                           </div>
                         </div>
                         {pulsoInfo ? (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => onUseSheetPower?.(linkedSheet, pw, 'Físico')}
-                              className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
-                            >
-                              {pulsoInfo.dice} Fís.
-                            </button>
-                            {pulsoInfo.hasDistinctElem && (
-                              <button
-                                type="button"
-                                onClick={() => onUseSheetPower?.(linkedSheet, pw, pulsoInfo.partnerElem)}
-                                className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
-                              >
-                                {pulsoInfo.partnerElem}
-                              </button>
-                            )}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onUseSheetPower?.(linkedSheet, pw)}
+                            className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold shrink-0"
+                          >
+                            Atacar ({pulsoInfo.dice})
+                          </button>
                         ) : (
                           <button
                             type="button"
@@ -21556,107 +21609,110 @@ function TacticalBoard({
             );
           })()}
 
-          {/* BARRA FLUTUANTE DA FERRAMENTA DE ÁREA TÁTICA (CONE, LINHA, CÍRCULO, QUADRADO) */}
-          {(tool === 'area' || boardAreas.length > 0 || areaDraft) && (
-            <div className="absolute top-3 left-3 z-25 max-w-[calc(100%-1.5rem)] bg-slate-950/92 backdrop-blur-md border border-fuchsia-500/45 rounded-2xl px-2.5 py-1.5 shadow-2xl flex flex-wrap items-center gap-1.5">
-              {tool === 'area' ? (
-                <>
-                  <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800">
-                    {[
-                      { id: 'cone', label: 'Cone' },
-                      { id: 'line', label: 'Linha' },
-                      { id: 'circle', label: 'Círculo' },
-                      { id: 'square', label: 'Quadrado' }
-                    ].map((sh) => (
+          {/* BARRAS FLUTUANTES DE ÁREA TÁTICA (CONE, LINHA, CÍRCULO, QUADRADO) E PING — SEMPRE ACIMA DO MAPA (z-30) */}
+          {(tool === 'area' || tool === 'ping' || boardAreas.length > 0 || areaDraft) && (
+            <div className="absolute top-3 left-3 z-30 max-w-[calc(100%-1.5rem)] flex flex-col items-start gap-2 pointer-events-none">
+              {(tool === 'area' || boardAreas.length > 0 || areaDraft) && (
+                <div className="pointer-events-auto bg-slate-950/95 backdrop-blur-md border border-fuchsia-500/60 rounded-2xl px-2.5 py-1.5 shadow-2xl flex flex-wrap items-center gap-1.5">
+                  {tool === 'area' ? (
+                    <>
+                      <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800">
+                        {[
+                          { id: 'cone', label: '🔺 Cone' },
+                          { id: 'line', label: '➖ Linha' },
+                          { id: 'circle', label: '⭕ Círculo' },
+                          { id: 'square', label: '⬜ Quadrado' }
+                        ].map((sh) => (
+                          <button
+                            key={sh.id}
+                            type="button"
+                            onClick={() => setAreaShape(sh.id)}
+                            className={`px-2 py-1 rounded-md text-[11px] font-bold transition ${
+                              areaShape === sh.id
+                                ? 'bg-fuchsia-600 text-white shadow'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {sh.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="inline-flex items-center gap-1 px-1">
+                        {['#f97316', '#22d3ee', '#e879f9', '#facc15', '#22c55e', '#f43f5e'].map((col) => (
+                          <button
+                            key={col}
+                            type="button"
+                            onClick={() => setAreaColor(col)}
+                            className={`w-4 h-4 rounded-full border-2 transition ${
+                              areaColor === col ? 'border-white scale-110' : 'border-slate-700 opacity-75 hover:opacity-100'
+                            }`}
+                            style={{ backgroundColor: col }}
+                            title="Cor da área tática"
+                          />
+                        ))}
+                      </div>
                       <button
-                        key={sh.id}
                         type="button"
-                        onClick={() => setAreaShape(sh.id)}
-                        className={`px-2 py-1 rounded-md text-[11px] font-bold transition ${
-                          areaShape === sh.id
-                            ? 'bg-fuchsia-600 text-white shadow'
-                            : 'text-slate-400 hover:text-white'
+                        onClick={() => setAreaKeepSynced((p) => !p)}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition ${
+                          areaKeepSynced
+                            ? 'bg-emerald-950/75 border-emerald-400/60 text-emerald-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-400'
                         }`}
+                        title={areaKeepSynced ? 'Salva a área no mapa para todos verem' : 'Apenas prévia local enquanto desenha'}
                       >
-                        {sh.label}
+                        {areaKeepSynced ? 'Fixar p/ Todos' : 'Só Prévia'}
                       </button>
-                    ))}
-                  </div>
-                  <div className="inline-flex items-center gap-1 px-1">
-                    {['#f97316', '#22d3ee', '#e879f9', '#facc15', '#22c55e', '#f43f5e'].map((col) => (
-                      <button
-                        key={col}
-                        type="button"
-                        onClick={() => setAreaColor(col)}
-                        className={`w-4 h-4 rounded-full border-2 transition ${
-                          areaColor === col ? 'border-white scale-110' : 'border-slate-700 opacity-75 hover:opacity-100'
-                        }`}
-                        style={{ backgroundColor: col }}
-                        title="Cor da área tática"
-                      />
-                    ))}
-                  </div>
+                    </>
+                  ) : (
+                    <span className="text-[11px] font-bold text-fuchsia-300 px-1 flex items-center gap-1">
+                      <Crosshair className="w-3.5 h-3.5" /> {boardAreas.length} área{boardAreas.length !== 1 ? 's' : ''} no mapa
+                    </span>
+                  )}
+                  {(boardAreas.length > 0 || areaDraft) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAreaDraft(null);
+                        boardAreas.forEach((ar) => {
+                          if (isGM || !ar.ownerId || ar.ownerId === user?.uid) {
+                            onDeleteBoardArea?.(ar);
+                          }
+                        });
+                      }}
+                      className="px-2 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-800 border border-rose-500/50 text-rose-200 text-[10px] font-bold flex items-center gap-1"
+                      title={isGM ? 'Remover todas as áreas da cena' : 'Remover suas áreas da cena'}
+                    >
+                      <Trash2 className="w-3 h-3" /> Limpar
+                    </button>
+                  )}
+                  {tool === 'area' && (
+                    <button
+                      type="button"
+                      onClick={() => setTool('move')}
+                      className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white"
+                      title="Voltar para ferramenta Mover"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {tool === 'ping' && (
+                <div className="pointer-events-auto bg-slate-950/95 backdrop-blur-md border border-rose-500/60 rounded-2xl px-3 py-1.5 shadow-2xl flex items-center gap-2 text-[11px] font-bold text-rose-200">
+                  <Radio className="w-3.5 h-3.5 text-rose-400 animate-pulse shrink-0" />
+                  <span>Toque ou clique em qualquer ponto do mapa para enviar um Ping! <span className="hidden sm:inline text-slate-400">(No PC: Shift + Clique também pinga)</span></span>
                   <button
                     type="button"
-                    onClick={() => setAreaKeepSynced((p) => !p)}
-                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition ${
-                      areaKeepSynced
-                        ? 'bg-emerald-950/70 border-emerald-400/60 text-emerald-200'
-                        : 'bg-slate-900 border-slate-700 text-slate-400'
-                    }`}
-                    title={areaKeepSynced ? 'Salva a área no mapa para todos verem' : 'Apenas prévia local enquanto desenha'}
+                    onClick={() => setTool('move')}
+                    className="p-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                    title="Voltar para Mover"
                   >
-                    {areaKeepSynced ? 'Fixar p/ Todos' : 'Só Prévia'}
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                </>
-              ) : (
-                <span className="text-[11px] font-bold text-fuchsia-300 px-1 flex items-center gap-1">
-                  <Crosshair className="w-3.5 h-3.5" /> {boardAreas.length} área{boardAreas.length !== 1 ? 's' : ''} no mapa
-                </span>
+                </div>
               )}
-              {(boardAreas.length > 0 || areaDraft) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAreaDraft(null);
-                    boardAreas.forEach((ar) => {
-                      if (isGM || !ar.ownerId || ar.ownerId === user?.uid) {
-                        onDeleteBoardArea?.(ar);
-                      }
-                    });
-                  }}
-                  className="px-2 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-800 border border-rose-500/50 text-rose-200 text-[10px] font-bold flex items-center gap-1"
-                  title={isGM ? 'Remover todas as áreas da cena' : 'Remover suas áreas da cena'}
-                >
-                  <Trash2 className="w-3 h-3" /> Limpar
-                </button>
-              )}
-              {tool === 'area' && (
-                <button
-                  type="button"
-                  onClick={() => setTool('move')}
-                  className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white"
-                  title="Voltar para ferramenta Mover"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* AVISO RÁPIDO DO MODO PING (IDEAL PARA TABLET E PC) */}
-          {tool === 'ping' && (
-            <div className="absolute top-3 left-3 z-25 bg-slate-950/92 backdrop-blur-md border border-rose-500/50 rounded-2xl px-3 py-1.5 shadow-2xl flex items-center gap-2 text-[11px] font-bold text-rose-200">
-              <Radio className="w-3.5 h-3.5 text-rose-400 animate-pulse shrink-0" />
-              <span>Toque ou clique em qualquer ponto do mapa para enviar um Ping! <span className="hidden sm:inline text-slate-400">(No PC: Shift + Clique também pinga)</span></span>
-              <button
-                type="button"
-                onClick={() => setTool('move')}
-                className="p-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                title="Voltar para Mover"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
             </div>
           )}
 
