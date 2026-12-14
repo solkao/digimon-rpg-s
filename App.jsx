@@ -1361,25 +1361,25 @@ const getUnlockedMilestone = (level, sistema = SISTEMA_LIVRO1) => {
 };
 
 const FALLBACK_ARCHETYPES = [
-  { id: 'genio', name: 'O Gênio da Rede', desc: '+1 Intelecto | Prof: Computação/Hackear. Vantagem em portas digitais, terminais da cidade e interceptar sinais.' },
-  { id: 'atleta', name: 'O Atleta', desc: '+1 Coragem | Prof: Atletismo. +3m deslocamento base (12m); Vantagem contra exaustão física.' },
-  { id: 'rebelde', name: 'O Rebelde', desc: '+1 Coragem ou Coração | Prof: Furtividade. Lábia natural nas ruas para extrair rumores sem levantar suspeitas.' },
-  { id: 'invisivel', name: 'O Invisível', desc: '+1 Intelecto ou Coração | Prof: Furtividade. Vantagem para se esconder/despistar usando distrações urbanas.' },
-  { id: 'lider', name: 'O Líder Nato', desc: '+1 Coração ou Coragem | Prof: Diplomacia. 1x/combate, Ação Livre: transfere 1 PVin seu para o Digivice de um aliado.' },
-  { id: 'herdeiro', name: 'O Herdeiro Corporativo', desc: '+1 Intelecto ou Coração | Prof: Diplomacia ou Enganação. Dobro do dinheiro inicial (2.000 B$) e Acesso VIP.' },
-  { id: 'escolhido', name: 'O Escolhido Precoce', desc: '+1 Intelecto ou Coração | Prof: Instinto Ancestral. 1x/combate, Ação Livre: concede Vantagem no próximo ataque ou resistência do Digimon.' },
-  { id: 'prodigio', name: 'O Prodígio Arruinado', desc: '+1 Intelecto ou Coragem | Prof: Vontade. Quando aliado cai a 0 PV ou sofre crítico: recupera 2 PVin e dá Vantagem ao parceiro.' },
-  { id: 'veterano', name: 'O Veterano Assombrado', desc: '+1 Coração ou Coragem | Prof: Sobrevivência. Se você ou Digimon < 50% PV: +3 Armadura e imune a Amedrontado até o fim do combate.' },
-  { id: 'pesquisador', name: 'O Pesquisador Proibido', desc: '+1 Intelecto ou Coração | Prof: Conhecimento. Ação de Movimento + 1 PVin: lê aura descobrindo Elemento, Tipo e vulnerabilidade.' },
-  { id: 'endividado', name: 'O Combatente Endividado', desc: '+1 Coragem | Prof: Atletismo. 1x/cena: rerrola um teste crítico falho seu ou do parceiro.' },
-  { id: 'brigao', name: 'O Brigão', desc: '+1 Coragem | Prof: Atletismo. Ataques desarmados atingem Digimons (1d6+Coragem); Soco de Vínculo (2 PVin): +2d6 dano.' },
-  { id: 'cartas', name: 'O Domador de Cartas', desc: '+1 Intelecto | Prof: Computação/Hackear. 1x/combate ao ativar Plug-in: +1 rodada de duração OU +1 no bônus.' },
-  { id: 'pacificador', name: 'O Pacificador', desc: '+1 Coração | Prof: Diplomacia. 1º teste social com Vantagem; evitar combate por diálogo recupera 1 PVin de todos aliados.' },
-  { id: 'impulsivo', name: 'O Impulsivo', desc: '+1 Coragem | Prof: Vontade. 1x/cena quando Digimon < 50% PV: +1 em Ataque e Resistência até o fim do combate.' },
-  { id: 'estrategista', name: 'O Estrategista', desc: '+1 Intelecto | Prof: Investigação/Percepção. 1x/combate, Ação Livre: próximo ataque do Digimon contra inimigo escolhido tem Vantagem.' },
-  { id: 'mecanico', name: 'O Mecânico', desc: '+1 Intelecto | Prof: Mecânica/Ofício. Descanso Curto repara equipamento ou restaura Plug-in; Vantagem com eletrônicos.' },
-  { id: 'cuidador', name: 'O Cuidador', desc: '+1 Coração | Prof: Medicina. Ao usar Medicina ou Consumível para curar aliado, soma Coração à cura.' },
-  { id: 'contadora', name: 'A Contadora de Histórias', desc: '+1 Coração ou Intelecto | Prof: Conhecimento/Diplomacia. 1x/cena ao falhar em situação já enfrentada, ganha Vantagem nos próximos testes.' }
+  { id: "genio", name: "O Gênio da Rede", desc: "Você recebe proficiência em Computação/Hackear. Além disso, tem Vantagem em qualquer teste para acessar portas digitais, procurar informações em terminais da cidade ou interceptar sinais de comunicação. → Aumento de Atributo: +1 em INTELECTO" },
+  { id: "atleta", name: "O Atleta", desc: "Você ganha proficiência em Atletismo. Seu deslocamento base no tabuleiro aumenta em +3 metros e você tem Vantagem em testes de resistência contra exaustão física. → Aumento de Atributo: +1 em CORAGEM" },
+  { id: "rebelde", name: "O Rebelde", desc: "Você recebe proficiência em Furtividade. Sua vivência nas ruas te deu uma lábia natural, garantindo grande facilidade em abordar pessoas estranhas pela cidade para extrair rumores, segredos ou informações úteis através de conversas informais, sem levantar suspeitas.  → Aumento de Atributo: +1 em CORAGEM ou CORAÇÃO" },
+  { id: "invisivel", name: "O Invisível", desc: "Você recebe proficiência em Furtividade. Sua habilidade de passar despercebido é quase sobrenatural: você rola com Vantagem qualquer teste para se esconder ou despistar perseguidores. Além disso, você pode tentar se esconder mesmo sem ter cobertura total, desde que use distrações da cidade (como se misturar em uma multidão ou ficar atrás do brilho de um painel holográfico). → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO." },
+  { id: "lider", name: "O Líder Nato", desc: "Você recebe proficiência em Diplomacia. Uma vez por combate, como uma Ação Livre, você pode discursar ou gritar para o grupo e transferir 1 Ponto de Vínculo (PVin) seu diretamente para o Digivice de um aliado. → Aumento de Atributo: +1 em CORAÇÃO ou +1 em CORAGEM." },
+  { id: "herdeiro", name: "O Herdeiro Corporativo", desc: "Você ganha proficiência em Diplomacia ou Enganação. Você começa a campanha com o dobro do dinheiro inicial do grupo e tem \"Acesso VIP\", podendo entrar em prédios corporativos ou áreas de luxo da cidade sem ser questionado pelos guardas. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO." },
+  { id: "escolhido", name: "O Escolhido Precoce", desc: "Você recebe proficiência em Instinto Ancestral. Sua mente guarda memórias subconscientes de como lutar lado a lado com o seu parceiro. Uma vez por combate, como uma Ação Livre, você pode ter um \"flash de memória\" e orientar seu Digimon instintivamente, concedendo Vantagem no próximo teste de ataque ou teste de resistência dele naquele turno. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO." },
+  { id: "prodigio", name: "O Prodígio Arruinado", desc: "Você recebe proficiência em Vontade. Seus traumas e sua mente analítica se unem no calor da batalha. Uma vez por combate, quando as coisas dão errado (um aliado cai a 0 PV ou você/seu Digimon sofrem um Acerto Crítico), sua carga emocional entra em colapso e se transforma em foco. Como uma Ação Livre, você recupera 2 PVin instantaneamente e seu Digimon rola com Vantagem o próximo teste de ataque, alimentado pela sua vontade desesperada de sobreviver. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAGEM." },
+  { id: "veterano", name: "O Veterano Assombrado", desc: "Você recebe proficiência em Sobrevivência. O seu estado de alerta emocional permite que você reaja ao perigo extremo. Uma vez por cena, quando o seu Digimon ou você estiverem com menos da metade dos Pontos de Vida, você pode usar uma Ação Livre para canalizar esse instinto protetor, concedendo ao seu parceiro +3 de Armadura e tornando-o imune à condição Amedrontado até o final do combate. → Aumento de Atributo: +1 em CORAÇÃO ou +1 em CORAGEM." },
+  { id: "pesquisador", name: "O Pesquisador Proibido", desc: "Você recebe proficiência em Conhecimento . Sua compreensão do ocultismo digital permite manipular as leis do campo de batalha. Como uma Ação de Movimento e gastando 1 PVin, você pode \"ler a aura de dados\" de um inimigo para descobrir instantaneamente seu Elemento, seu Tipo (Vacina, Data, Vírus) e a sua principal vulnerabilidade. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO." },
+  { id: "endividado", name: "O Combatente Endividado", desc: "Você recebe proficiência em Atletismo. Acostumado a lutar pela própria pele em situações sem saída, uma vez por cena, se você ou seu parceiro falharem em um teste que possa custar a missão (ou a sua vida), você pode invocar sua determinação mercenária para rolar o dado novamente, devendo aceitar o novo resultado. → Aumento de Atributo: +1 em CORAGEM ou +1 em FORÇA." },
+  { id: "brigao", name: "O Brigão", desc: "Você recebe proficiência em Atletismo. Seus ataques desarmados podem atingir Digimons normalmente e causam 1d6 + CORAGEM de dano físico. Além disso, uma vez por combate, quando acertar um Digimon com um ataque corpo a corpo, você pode realizar um Soco de Vínculo gastando 2 PVin. O ataque causa +2d6 de dano e, até o início do seu próximo turno, o primeiro ataque realizado pelo seu Digimon contra esse mesmo alvo recebe Vantagem. → Aumento de Atributo: +1 em CORAGEM." },
+  { id: "cartas", name: "O Domador de Cartas", desc: "Você recebe proficiência em Computação/Hackear. Sempre que ativar um Plug-in, escolha um dos efeitos abaixo: • Aumentar sua duração em 1 rodada; • Aumentar em +1 qualquer bônus numérico concedido pelo Plug-in. Você só pode aplicar esse benefício uma vez por combate. → Aumento de Atributo: +1 em INTELECTO." },
+  { id: "pacificador", name: "O Pacificador", desc: "Você recebe proficiência em Diplomacia. Sempre que iniciar uma interação com um NPC ou Digimon inteligente, realiza o primeiro teste social com Vantagem. Além disso, uma vez por cena, quando evitar um combate através do diálogo, todos os Domadores aliados recuperam 1 PVin. → Aumento de Atributo: +1 em CORAÇÃO." },
+  { id: "impulsivo", name: "O Impulsivo", desc: "Você recebe proficiência em Vontade. Quando o seu Digimon estiver com menos da metade dos Pontos de Vida, ele recebe +1 em testes de Ataque e Resistência até o final do combate. Esse benefício é ativado apenas uma vez por cena. → Aumento de Atributo: +1 em CORAGEM." },
+  { id: "estrategista", name: "O Estrategista", desc: "Você recebe proficiência em Investigação ou Percepção (à sua escolha). Uma vez por combate, como uma Ação Livre, escolha um inimigo que você possa ver. Até o início do seu próximo turno, o primeiro ataque realizado pelo seu Digimon contra esse alvo recebe Vantagem. → Aumento de Atributo: +1 em INTELECTO." },
+  { id: "mecanico", name: "O Mecânico", desc: "Você recebe proficiência em Mecânica/Ofício. Durante um Descanso Curto, você pode reparar um equipamento danificado ou restaurar um Plug-in inutilizado. Além disso, recebe Vantagem em qualquer teste envolvendo equipamentos eletrônicos. → Aumento de Atributo: +1 em INTELECTO." },
+  { id: "cuidador", name: "O Cuidador", desc: "Você recebe proficiência em Medicina. Sempre que utilizar Medicina ou um Item Consumível para recuperar PV de um aliado (seja humano ou Digimon), ele recupera PV adicionais iguais ao seu atributo Coração.  →Aumento de Atributo: +1 em CORAÇÃO." },
+  { id: "contadora", name: "A Contadora de Histórias", desc: "Você recebe proficiência em Conhecimento ou Diplomacia. Uma vez por cena, quando você ou seu Digimon falhar em um teste relacionado a uma situação que já tenha sido enfrentada anteriormente, você pode reinterpretar a situação e conceder Vantagem nos próximos testes realizados por você para resolver aquele mesmo problema. → Aumento de Atributo: +1 em CORAÇÃO ou +1 em INTELECTO." }
 ];
 
 const FALLBACK_POWERS = [
@@ -1816,134 +1816,421 @@ const NORMAL_STAGES = [
   { id: 'mega', short: 'Mega', cost: 6, reqLevel: 15, attrMod: 6, hpBonus: 60, healOnEvo: 60, speed: 9 }
 ];
 
-// Motor oficial de cálculo do Domador (Especificação Digimon RPG S v1.1)
-const computeTamerCalc = (tamer) => {
+// ============================================================================
+// ESPECIFICAÇÃO ESTRUTURADA DOS 19 ARQUÉTIPOS (DIGIMON RPG S v1.4)
+// ============================================================================
+const ARCHETYPE_AUTOMATION_SPEC = [
+  {
+    id: 'genio_da_rede', match: 'GENIO', nome: 'O Gênio da Rede',
+    attrOptions: ['intelecto'], skillOptions: ['computacao'], skillTarget: 'tamer',
+    skillBadges: { computacao: 'Vantagem: portas digitais, terminais e sinais de comunicação' }
+  },
+  {
+    id: 'atleta', match: 'ATLETA', nome: 'O Atleta',
+    attrOptions: ['coragem'], skillOptions: ['atletismo'], skillTarget: 'tamer',
+    skillBadges: { fortitude: 'Vantagem em Testes de Resistência contra exaustão física' },
+    passiveBadgeL1: '+3m deslocamento (Domador)',
+    passiveBadgeF: '+3m deslocamento (Forma Humana e Espiritual)'
+  },
+  {
+    id: 'rebelde', match: 'REBELDE', nome: 'O Rebelde',
+    attrOptions: ['coragem', 'coracao'], skillOptions: ['furtividade'], skillTarget: 'tamer',
+    passiveBadgeL1: 'Lábia urbana: extrai rumores e segredos em conversas informais',
+    passiveBadgeF: 'Lábia urbana: extrai rumores e segredos sem levantar suspeitas'
+  },
+  {
+    id: 'invisivel', match: 'INVISIVEL', nome: 'O Invisível',
+    attrOptions: ['intelecto', 'coracao'], skillOptions: ['furtividade'], skillTarget: 'tamer',
+    skillBadges: { furtividade: 'Vantagem para se esconder/despistar (mesmo sem cobertura total)' }
+  },
+  {
+    id: 'lider_nato', match: 'LIDER', nome: 'O Líder Nato',
+    attrOptions: ['coracao', 'coragem'], skillOptions: ['diplomacia'], skillTarget: 'tamer'
+  },
+  {
+    id: 'herdeiro_corporativo', match: 'HERDEIRO', nome: 'O Herdeiro Corporativo',
+    attrOptions: ['intelecto', 'coracao'], skillOptions: ['diplomacia', 'enganacao'], skillTarget: 'tamer',
+    initialBits: 2000,
+    passiveBadgeL1: 'Acesso VIP (áreas corporativas/luxo) • 2.000 Bits iniciais',
+    passiveBadgeF: 'Credibilidade Mercantil (Vantagem ao negociar) • 2.000 Bits iniciais'
+  },
+  {
+    id: 'escolhido_precoce', match: 'ESCOLHIDO', nome: 'O Escolhido Precoce',
+    attrOptions: ['intelecto', 'coracao'], skillOptions: ['instinto'], skillTarget: 'digimon',
+    passiveBadgeL1: 'Proficiência gratuita: Instinto Ancestral no Digimon',
+    passiveBadgeF: 'Proficiência gratuita: Instinto Ancestral no Corpo Digital'
+  },
+  {
+    id: 'prodigio_arruinado', match: 'PRODIGIO', nome: 'O Prodígio Arruinado',
+    attrOptions: ['intelecto', 'coragem'], skillOptions: ['vontade'], skillTarget: 'tamer'
+  },
+  {
+    id: 'veterano_assombrado', match: 'VETERANO', nome: 'O Veterano Assombrado',
+    attrOptions: ['coracao', 'coragem'], skillOptions: ['sobrevivencia'], skillTarget: 'tamer'
+  },
+  {
+    id: 'pesquisador_proibido', match: 'PESQUISADOR', nome: 'O Pesquisador Proibido',
+    attrOptions: ['intelecto', 'coracao'], skillOptions: ['conhecimento'], skillTarget: 'tamer'
+  },
+  {
+    id: 'combatente_endividado', match: 'ENDIVIDADO', nome: 'O Combatente Endividado',
+    attrOptions: ['coragem', 'forca'], attrTargets: { forca: 'digimon' },
+    skillOptions: ['atletismo'], skillTarget: 'tamer'
+  },
+  {
+    id: 'brigao', match: 'BRIGAO', nome: 'O Brigão',
+    attrOptions: ['coragem'], skillOptions: ['atletismo'], skillTarget: 'tamer',
+    passiveBadgeL1: 'Desarmado 1d6+COR (atinge Digimons) • Soco de Vínculo (+2d6, 2 PVin)',
+    passiveBadgeF: 'Humana 1d6+COR • Espiritual: Golpe Espiritual (+2d6, 2 PVin, 1x/combate)'
+  },
+  {
+    id: 'domador_de_cartas', match: 'CARTAS', nome: 'O Domador de Cartas',
+    attrOptions: ['intelecto'], skillOptions: ['computacao'], skillTarget: 'tamer'
+  },
+  {
+    id: 'pacificador', match: 'PACIFICADOR', nome: 'O Pacificador',
+    attrOptions: ['coracao'], skillOptions: ['diplomacia'], skillTarget: 'tamer',
+    skillBadges: { diplomacia: 'Vantagem no 1º teste social com NPC ou Digimon inteligente' }
+  },
+  {
+    id: 'impulsivo', match: 'IMPULSIVO', nome: 'O Impulsivo',
+    attrOptions: ['coragem'], skillOptions: ['vontade'], skillTarget: 'tamer'
+  },
+  {
+    id: 'estrategista', match: 'ESTRATEGISTA', nome: 'O Estrategista',
+    attrOptions: ['intelecto'], skillOptions: ['investigacao', 'percepcao'], skillTarget: 'tamer'
+  },
+  {
+    id: 'mecanico', match: 'MECANICO', nome: 'O Mecânico',
+    attrOptions: ['intelecto'], skillOptions: ['mecanica'], skillTarget: 'tamer',
+    skillBadges: { mecanica: 'Vantagem em qualquer teste envolvendo equipamentos eletrônicos' }
+  },
+  {
+    id: 'cuidador', match: 'CUIDADOR', nome: 'O Cuidador',
+    attrOptions: ['coracao'], skillOptions: ['medicina'], skillTarget: 'tamer',
+    skillBadges: { medicina: '+Coração em cura via Medicina e Consumíveis' },
+    passiveBadgeL1: 'Medicina e Consumíveis somam +Coração à cura de aliados',
+    passiveBadgeF: 'Medicina e Consumíveis somam +Coração à cura (aliados ou si mesmo)'
+  },
+  {
+    id: 'contadora_de_historias', match: 'CONTADORA', nome: 'A Contadora de Histórias',
+    attrOptions: ['coracao', 'intelecto'], skillOptions: ['conhecimento', 'diplomacia'], skillTarget: 'tamer'
+  }
+];
+
+const ARCHETYPE_ATTR_LABELS = {
+  coragem: 'Coragem',
+  intelecto: 'Intelecto',
+  coracao: 'Coração',
+  forca: 'Força (Digimon)'
+};
+
+const getArchetypeSpec = (archetypeName) => {
+  const n = normalizeText(archetypeName);
+  if (!n) return null;
+  return ARCHETYPE_AUTOMATION_SPEC.find((s) => n.includes(s.match)) || null;
+};
+
+const resolveArchetypeConfig = (tamer, sistema = SISTEMA_LIVRO1) => {
+  const t = tamer || {};
+  const spec = getArchetypeSpec(t.archetype);
+  const applyAttrBonus = Boolean(t.applyArchetypeAttrBonus);
+  const selectedAttr = spec
+    ? (spec.attrOptions.includes(t.archetypeAttr) ? t.archetypeAttr : spec.attrOptions[0])
+    : null;
+  const attrTarget = (spec && selectedAttr && spec.attrTargets?.[selectedAttr]) || 'tamer';
+  const selectedSkill = spec
+    ? (spec.skillOptions.includes(t.archetypeSkill) ? t.archetypeSkill : spec.skillOptions[0])
+    : null;
+  const skillTarget = spec?.skillTarget || 'tamer';
+
+  const tamerAttrBonus = { coragem: 0, intelecto: 0, coracao: 0 };
+  const digimonAttrBonus = { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
+  if (applyAttrBonus && selectedAttr) {
+    if (attrTarget === 'digimon') digimonAttrBonus[selectedAttr] = 1;
+    else if (Object.prototype.hasOwnProperty.call(tamerAttrBonus, selectedAttr)) tamerAttrBonus[selectedAttr] = 1;
+  }
+
+  const buffs = t.archetypeBuffs || {};
+  const uses = t.archetypeUses || {};
+  const isF = sistema === SISTEMA_FRONTIER;
+
+  return {
+    spec,
+    id: spec?.id || null,
+    applyAttrBonus,
+    selectedAttr,
+    attrTarget,
+    selectedSkill,
+    skillTarget,
+    freeTamerSkill: skillTarget === 'tamer' ? selectedSkill : null,
+    freeDigimonSkill: skillTarget === 'digimon' ? selectedSkill : null,
+    tamerAttrBonus,
+    digimonAttrBonus,
+    skillBadges: spec?.skillBadges || {},
+    passiveBadge: isF ? (spec?.passiveBadgeF || spec?.passiveBadgeL1 || '') : (spec?.passiveBadgeL1 || ''),
+    veteranoActive: Boolean(spec?.id === 'veterano_assombrado' && buffs.veteranoActive),
+    impulsivoActive: Boolean(spec?.id === 'impulsivo' && buffs.impulsivoActive),
+    advFlag: buffs.advFlag || null,
+    uses,
+    reDataSceneRecovered: Math.max(0, Number(t.reDataSceneRecovered) || 0)
+  };
+};
+
+// Reseta rastreadores de uso de Arquétipos, Buffs de Combate e Re-Data Marcial
+const resetSheetTrackers = (sheet, scope = 'combat') => {
+  if (!sheet) return sheet;
+  const t = sheet.tamer || {};
+  const prevUses = t.archetypeUses || {};
+  const nextUses = { ...prevUses };
+  const combatKeys = [
+    'arq-brigao-soco', 'arq-lider-transfer', 'arq-escolhido-flash',
+    'arq-prodigio-foco', 'arq-cartas-plugin', 'arq-estrategista-marcar'
+  ];
+  const sceneKeys = [
+    'arq-veterano-guarda', 'arq-endividado-reroll', 'arq-pacificador-acordo',
+    'arq-impulsivo-furia', 'arq-contadora-reinterp'
+  ];
+  const shortRestKeys = ['arq-mecanico-reparo'];
+
+  combatKeys.forEach((k) => { delete nextUses[k]; });
+  if (scope === 'scene' || scope === 'short_rest' || scope === 'long_rest') {
+    sceneKeys.forEach((k) => { delete nextUses[k]; });
+  }
+  if (scope === 'short_rest' || scope === 'long_rest') {
+    shortRestKeys.forEach((k) => { delete nextUses[k]; });
+  }
+
+  const nextReData = (scope === 'scene' || scope === 'short_rest' || scope === 'long_rest')
+    ? 0
+    : (Number(t.reDataSceneRecovered) || 0);
+
+  return {
+    ...sheet,
+    tamer: {
+      ...t,
+      archetypeUses: nextUses,
+      archetypeBuffs: {
+        veteranoActive: false,
+        impulsivoActive: false,
+        advFlag: null
+      },
+      reDataSceneRecovered: nextReData
+    },
+    digimons: Array.isArray(sheet.digimons)
+      ? sheet.digimons.map((d) => ({ ...d, combatHealedStages: [] }))
+      : sheet.digimons
+  };
+};
+
+// Motor oficial de cálculo do Domador (Especificação Digimon RPG S v1.4)
+const computeTamerCalc = (tamer, sistema = SISTEMA_LIVRO1) => {
   const t = tamer || {};
   const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
-  const cor = Number(t.attrs?.coragem) || 0;
-  const int = Number(t.attrs?.intelecto) || 0;
-  const cora = Number(t.attrs?.coracao) || 0;
+  const arq = resolveArchetypeConfig(t, sistema);
+  const baseCor = Number(t.attrs?.coragem) || 0;
+  const baseInt = Number(t.attrs?.intelecto) || 0;
+  const baseCora = Number(t.attrs?.coracao) || 0;
+  const cor = baseCor + arq.tamerAttrBonus.coragem;
+  const int = baseInt + arq.tamerAttrBonus.intelecto;
+  const cora = baseCora + arq.tamerAttrBonus.coracao;
   const b = t.bonuses || { def: 0, speed: 0 };
-  const isAtleta = normalizeText(t.archetype).includes('ATLETA');
+  const isAtleta = arq.id === 'atleta';
+  const isF = sistema === SISTEMA_FRONTIER;
+  const veteranoDefBonus = isF && arq.veteranoActive ? 3 : 0;
 
   const hpMax = 10 + cor * 3 + (lvl - 1) * 3;
   const pvinMax = 20 + cora + Math.floor(lvl / 2);
-  const def = 10 + cor + (Number(b.def) || 0);
+  const def = 10 + cor + (Number(b.def) || 0) + veteranoDefBonus;
   const speed = (isAtleta ? 12 : 9) + (Number(b.speed) || 0);
   const curLvlXp = XP_TABLE[lvl] || 0;
   const nextLvlXp = lvl < 20 ? XP_TABLE[lvl + 1] : XP_TABLE[20];
   const xpProgress = lvl >= 20 ? 100 : Math.max(0, Math.min(100, (((Number(t.xp) || 0) - curLvlXp) / Math.max(1, nextLvlXp - curLvlXp)) * 100));
 
+  const trained = Array.isArray(t.trainedSkills) ? t.trainedSkills : [];
+  const nonFreeTrainedCount = trained.filter((id) => id !== arq.freeTamerSkill).length;
+  const maxChoiceSkills = Math.max(0, 3 + int);
+  const expectedBasePts = (arq.applyAttrBonus ? 5 : (arq.attrTarget === 'digimon' ? 5 : 6)) + getExtraAttrPoints(lvl);
+  const totalBasePts = baseCor + baseInt + baseCora;
+
   return {
     lvl,
     prof: getProficiency(lvl),
+    baseAttrs: { coragem: baseCor, intelecto: baseInt, coracao: baseCora },
+    effAttrs: { coragem: cor, intelecto: int, coracao: cora },
+    archetypeInfo: arq,
+    veteranoDefBonus,
+    impulsivoResBonus: isF && arq.impulsivoActive ? 1 : 0,
     hpMax,
     pvinMax,
     def,
     speed,
     nextLvlXp,
     xpProgress,
-    maxSkills: 4 + int, // 3 base + Intelecto + 1 do Arquétipo
+    freeSkillId: arq.freeTamerSkill,
+    nonFreeTrainedCount,
+    maxSkills: maxChoiceSkills, // 3 + Intelecto (proficiência do Arquétipo não consome cota!)
     maxPowers: getMaxPowers(lvl),
-    totalAttrPoints: cor + int + cora,
-    expectedAttrPoints: 6 + getExtraAttrPoints(lvl),
-    remainingAttrPoints: (6 + getExtraAttrPoints(lvl)) - (cor + int + cora)
+    totalAttrPoints: totalBasePts,
+    expectedAttrPoints: expectedBasePts,
+    remainingAttrPoints: expectedBasePts - totalBasePts
   };
 };
 
-// Automação de dano desarmado (O Brigão + passiva Pulso de Combate)
+// Fórmula pura de dano desarmado (Motor O Brigão & Sinergias — Especificação v1.4 / Caso 4)
+const computeBrigaoUnarmedDamage = ({
+  isBrigao = false,
+  hasPulso = false,
+  socoDeVinculo = false,
+  hasFortalecimento = false,
+  coragem = 0,
+  proficiencia = 2
+}) => {
+  const dieSides = isBrigao ? 6 : 4;
+  const diceCount = 1 + (isBrigao && hasPulso ? 1 : 0) + (socoDeVinculo ? 2 : 0);
+  const flatBonus = (Number(coragem) || 0) + (hasFortalecimento ? (Number(proficiencia) || 0) : 0);
+  const pvinCost = socoDeVinculo ? 2 : 0;
+  return {
+    dieSides,
+    diceCount,
+    dice: `${diceCount}d${dieSides}`,
+    flatBonus,
+    pvinCost,
+    formula: `${diceCount}d${dieSides} ${flatBonus >= 0 ? `+ ${flatBonus}` : `- ${Math.abs(flatBonus)}`}`,
+    compactFormula: `${diceCount}d${dieSides}${formatMod(flatBonus)}`,
+    minDmg: Math.max(1, diceCount + flatBonus),
+    maxDmg: Math.max(1, diceCount * dieSides + flatBonus)
+  };
+};
+
+// Motor completo de combate desarmado e sinergias (O Brigão + Pulso + Fortalecimento + Harmonia Bélica/Eco Marcial + Re-Data Marcial)
 const getTamerUnarmedCombatInfo = (tamer, digimon = null, sistema = SISTEMA_LIVRO1) => {
   const t = tamer || {};
-  const cor = Number(t.attrs?.coragem) || 0;
-  const isBrigao = normalizeText(t.archetype).includes('BRIGAO');
-  const hasPulso = (Array.isArray(t.powers) ? t.powers : []).some((p) =>
-    normalizeText(p?.name).includes('PULSO DE COMBATE')
-  );
+  const isF = sistema === SISTEMA_FRONTIER;
+  const tc = computeTamerCalc(t, sistema);
+  const cor = tc.effAttrs.coragem;
+  const prof = tc.prof;
+  const isBrigao = tc.archetypeInfo.id === 'brigao';
+  const powers = Array.isArray(t.powers) ? t.powers : [];
+  const hasPower = (kw) => powers.some((p) => normalizeText(p?.name).includes(kw));
+  const hasPulso = hasPower('PULSO DE COMBATE');
+  const hasFortalecimento = hasPower('FORTALECIMENTO COMBATIVO');
+  const hasReDataMarcial = hasPower('RE-DATA MARCIAL') || hasPower('REDATA MARCIAL');
+  const hasHarmoniaBelica = !isF && hasPower('HARMONIA BELICA');
+  const hasEcoMarcial = isF && hasPower('ECO MARCIAL');
+
   const dc = digimon ? computeDigimonCalc(digimon, t, null, null, sistema) : null;
   const rawPartnerElem = dc?.activeForm?.element || digimon?.forms?.novato?.element || digimon?.forms?.h_spirit?.element || 'Neutro';
   const partnerElem = matchCanonicalElement(rawPartnerElem) || rawPartnerElem || 'Neutro';
-  const hasDistinctElem = Boolean(partnerElem && normalizeText(partnerElem) !== 'NEUTRO');
+  const hasDistinctElem = Boolean(hasPulso && partnerElem && normalizeText(partnerElem) !== 'NEUTRO');
 
-  if (isBrigao && hasPulso) {
-    return {
-      isBrigao: true,
-      hasPulso: true,
-      comboActive: true,
-      dice: '2d6',
-      flatBonus: cor,
-      formula: `2d6${formatMod(cor)}`,
-      partnerElem,
-      hasDistinctElem,
-      note: 'O Brigão (1d6) + Pulso de Combate (+1 dado adicional) → 2d6 + Coragem'
-    };
-  }
-  if (isBrigao) {
-    return {
-      isBrigao: true,
-      hasPulso: false,
-      comboActive: false,
-      dice: '1d6',
-      flatBonus: cor,
-      formula: `1d6${formatMod(cor)}`,
-      partnerElem,
-      hasDistinctElem: false,
-      note: 'O Brigão → 1d6 + Coragem (Físico)'
-    };
-  }
-  return {
-    isBrigao: false,
+  const baseCalc = computeBrigaoUnarmedDamage({
+    isBrigao,
     hasPulso,
-    comboActive: false,
-    dice: '1d4',
-    flatBonus: cor,
-    formula: `1d4${formatMod(cor)}`,
+    socoDeVinculo: false,
+    hasFortalecimento,
+    coragem: cor,
+    proficiencia: prof
+  });
+  const ecoFlat = cor + (hasFortalecimento ? prof : 0);
+  const reDataSceneCap = Math.floor(tc.pvinMax / 2);
+  const reDataRecovered = tc.archetypeInfo.reDataSceneRecovered;
+  const reDataRemaining = Math.max(0, reDataSceneCap - reDataRecovered);
+  const bondPunchUsed = Boolean(tc.archetypeInfo.uses?.['arq-brigao-soco']);
+
+  const noteParts = [];
+  if (isBrigao && hasPulso) noteParts.push('O Brigão (1d6) + Pulso de Combate (+1d6) → 2d6');
+  else if (isBrigao) noteParts.push('O Brigão → 1d6 (Físico)');
+  else if (hasPulso) noteParts.push('Pulso de Combate → 1d4');
+  noteParts.push(`COR (${formatMod(cor)})`);
+  if (hasFortalecimento) noteParts.push(`Fortalecimento (+${prof})`);
+
+  return {
+    visible: isBrigao || hasPulso,
+    isBrigao,
+    hasPulso,
+    comboActive: isBrigao && hasPulso,
+    hasFortalecimento,
+    hasReDataMarcial,
+    hasHarmoniaBelica,
+    hasEcoMarcial,
+    hitBonus: cor + prof,
+    hitFormula: `1d20 ${cor + prof >= 0 ? `+ ${cor + prof}` : `- ${Math.abs(cor + prof)}`}`,
+    dieSides: baseCalc.dieSides,
+    dice: baseCalc.dice,
+    flatBonus: baseCalc.flatBonus,
+    formula: baseCalc.compactFormula,
+    spacedFormula: baseCalc.formula,
     partnerElem,
     hasDistinctElem,
-    note: 'Pulso de Combate → 1d4 + Coragem'
+    bondPunchUsed,
+    ecoMarcialFormula: `1d6${formatMod(ecoFlat)}`,
+    ecoMarcialFlat: ecoFlat,
+    frontierSpiritMeleeBonus: isF && hasPulso ? 1 : 0,
+    reDataSceneCap,
+    reDataRecovered,
+    reDataRemaining,
+    note: noteParts.join(' + ')
   };
 };
 
-// Habilidades automatizadas de Arquétipos (gasto/ganho de PVin e rolagens diretas)
+// Habilidades automatizadas dos 19 Arquétipos (v1.4 — Livro 1 Base & Livro 2 Frontier)
 const getArchetypeActions = (archetypeName, sistema = SISTEMA_LIVRO1, tamer = null, archetypeDesc = '', digimon = null) => {
   const n = normalizeText(archetypeName);
   const isF = sistema === SISTEMA_FRONTIER;
-  const cor = Number(tamer?.attrs?.coragem) || 0;
+  const tc = computeTamerCalc(tamer, sistema);
+  const cor = tc.effAttrs.coragem;
+  const cora = tc.effAttrs.coracao;
+  const arq = tc.archetypeInfo;
   const actions = [];
 
   if (n.includes('BRIGAO')) {
     const unarmed = getTamerUnarmedCombatInfo(tamer, digimon, sistema);
     actions.push({
+      id: 'arq-brigao-hit',
+      label: `Acerto Desarmado (${formatMod(unarmed.hitBonus)})`,
+      pvinDelta: 0,
+      actionType: 'Padrão',
+      kind: 'unarmed_hit',
+      hitBonus: unarmed.hitBonus,
+      unarmedInfo: unarmed,
+      desc: `Rolagem de acerto desarmado: 1d20 + Coragem (${formatMod(cor)}) + Proficiência (+${tc.prof}).`
+    });
+    actions.push({
       id: 'arq-brigao-unarmed',
-      label: `Ataque Desarmado (${unarmed.formula})`,
+      label: `Dano Desarmado (${unarmed.formula})`,
       pvinDelta: 0,
       actionType: 'Padrão',
       dice: unarmed.dice,
-      flatBonus: cor,
+      flatBonus: unarmed.flatBonus,
       elementChoice: 'Neutro',
       useDamageModal: true,
       unarmedInfo: unarmed,
       allowBondPunch: !isF,
-      bonusLabel: `Coragem (${formatMod(cor)})`,
+      bonusLabel: `Coragem (${formatMod(cor)})${unarmed.hasFortalecimento ? ` + Prof (+${tc.prof})` : ''}`,
       desc: unarmed.comboActive
-        ? `O Brigão + Pulso de Combate (${unarmed.formula}). Clique para escolher Físico/${unarmed.partnerElem}${!isF ? ' e ativar Soco de Vínculo (+2d6, -2 PVin)' : ''}.`
-        : `Ataque desarmado que atinge Digimons (${unarmed.formula}).${!isF ? ' Permite ativar Soco de Vínculo (+2d6, -2 PVin) na rolagem.' : ''}`
+        ? `O Brigão + Pulso de Combate (${unarmed.formula}). Permite alternar Físico/${unarmed.partnerElem}${!isF ? ' e ativar Soco de Vínculo (+2d6, -2 PVin, 1x/combate)' : ''}.`
+        : `Ataque desarmado que atinge Digimons (${unarmed.formula}).${!isF ? ' Permite ativar Soco de Vínculo (+2d6, -2 PVin, 1x/combate).' : ''}`
     });
     if (isF) {
       actions.push({
         id: 'arq-brigao-soco',
         label: 'Golpe Espiritual (+2d6)',
         pvinDelta: -2,
+        limit: '1x_combate',
         actionType: '1x/Combate',
         dice: '2d6',
         flatBonus: 0,
-        desc: 'Ao acertar corpo a corpo na Forma Espiritual: +2d6 de dano extra e o próximo ataque corpo a corpo contra o alvo tem Vantagem.'
+        grantsAdvFlag: { source: 'Golpe Espiritual', label: 'Próximo ataque corpo a corpo contra o alvo tem Vantagem' },
+        desc: 'Ao acertar corpo a corpo na Forma Espiritual: +2d6 de dano extra e o próximo ataque corpo a corpo contra esse alvo recebe Vantagem.'
       });
     }
   } else if (n.includes('LIDER')) {
     actions.push({
       id: 'arq-lider-transfer',
-      label: 'Transferir Vínculo',
+      label: 'Transferir PVin',
       pvinDelta: -1,
+      limit: '1x_combate',
       actionType: 'Livre (1x/combate)',
       desc: `Transfere 1 PVin seu diretamente para o ${isF ? 'D-Tector' : 'Digivice'} de um aliado.`
     });
@@ -1952,75 +2239,134 @@ const getArchetypeActions = (archetypeName, sistema = SISTEMA_LIVRO1, tamer = nu
       id: 'arq-pesquisador-aura',
       label: 'Ler Aura de Dados',
       pvinDelta: -1,
+      limit: 'ilimitado',
       actionType: 'Movimento',
-      desc: 'Lê a aura de dados de um inimigo para descobrir Elemento, Tipo e vulnerabilidade principal.'
+      desc: 'Lê a aura de dados de um inimigo para descobrir Elemento, Tipo (Vacina, Data, Vírus) e vulnerabilidade principal.'
     });
   } else if (n.includes('PRODIGIO')) {
     actions.push({
       id: 'arq-prodigio-foco',
-      label: 'Foco Emocional (+2 PVin)',
+      label: 'Colapso em Foco (+2 PVin)',
       pvinDelta: 2,
+      limit: '1x_combate',
       actionType: 'Livre (1x/combate)',
-      desc: 'Quando aliado cai a 0 PV ou sofre crítico: recupera 2 PVin e concede Vantagem no próximo ataque.'
+      grantsAdvFlag: { source: 'Colapso em Foco', label: isF ? 'Vantagem no seu próximo ataque' : 'Vantagem no próximo ataque do Digimon' },
+      desc: isF
+        ? 'Aliado sofre Quebra do Espírito/0 PV ou você sofre Crítico: recupera +2 PVin e ganha Vantagem no próximo ataque.'
+        : 'Aliado cai a 0 PV ou você/Digimon sofrem Crítico: recupera +2 PVin e o Digimon ganha Vantagem no próximo ataque.'
     });
   } else if (n.includes('PACIFICADOR')) {
     actions.push({
       id: 'arq-pacificador-acordo',
-      label: 'Evitar Combate (+1 PVin)',
+      label: 'Resolução Pacífica (+1 PVin)',
       pvinDelta: 1,
+      limit: '1x_cena',
       actionType: '1x/Cena',
-      desc: 'Ao evitar um combate através do diálogo, recupera 1 PVin para todos os aliados.'
+      desc: `Ao evitar um combate através do diálogo, todos os ${isF ? 'Guerreiros' : 'Domadores'} aliados recuperam +1 PVin.`
     });
   } else if (n.includes('ESCOLHIDO')) {
     actions.push({
       id: 'arq-escolhido-flash',
-      label: 'Memória Ancestral (Vantagem)',
+      label: 'Flash de Memória (Vantagem)',
       pvinDelta: 0,
+      limit: '1x_combate',
       actionType: 'Livre (1x/combate)',
-      desc: 'Concede Vantagem no próximo teste de ataque ou Teste de Resistência neste turno.'
+      grantsAdvFlag: { source: 'Flash de Memória', label: isF ? 'Vantagem no seu próximo ataque ou resistência' : 'Vantagem no próximo ataque ou resistência do Digimon' },
+      desc: isF
+        ? 'Concede Vantagem no seu próximo teste de ataque ou Teste de Resistência neste turno.'
+        : 'Concede Vantagem no próximo teste de ataque ou Teste de Resistência do seu Digimon neste turno.'
     });
   } else if (n.includes('ESTRATEGISTA')) {
     actions.push({
       id: 'arq-estrategista-marcar',
-      label: 'Marcar Alvo (Vantagem)',
+      label: 'Marcar Brecha (Vantagem)',
       pvinDelta: 0,
+      limit: '1x_combate',
       actionType: 'Livre (1x/combate)',
-      desc: 'O primeiro ataque realizado contra o inimigo escolhido até seu próximo turno recebe Vantagem.'
+      grantsAdvFlag: { source: 'Marcar Brecha', label: isF ? '1º ataque (seu ou aliado) contra alvo tem Vantagem' : '1º ataque do Digimon contra o alvo tem Vantagem' },
+      desc: isF
+        ? 'Escolhe 1 inimigo visível: o primeiro ataque contra esse alvo (seu ou de um aliado) recebe Vantagem até seu próximo turno.'
+        : 'Escolhe 1 inimigo visível: o primeiro ataque do seu Digimon contra esse alvo recebe Vantagem até seu próximo turno.'
     });
   } else if (n.includes('VETERANO')) {
     actions.push({
       id: 'arq-veterano-guarda',
-      label: 'Determinação (+3 Armadura)',
+      label: arq.veteranoActive ? 'Instinto Protetor: ATIVO (+3 CA)' : 'Instinto Protetor (+3 CA)',
       pvinDelta: 0,
+      limit: '1x_cena',
+      toggleBuff: 'veteranoActive',
+      isActive: arq.veteranoActive,
       actionType: 'Livre (<50% PV)',
-      desc: '+3 na Armadura e imunidade a Amedrontado até o final do combate.'
+      desc: isF
+        ? 'Quando seu PV cair abaixo de 50%: +3 Armadura e imunidade a Assustado/Amedrontado até o final do combate.'
+        : 'Quando seu PV ou do Digimon cair abaixo de 50%: +3 Armadura no Digimon e imunidade a Assustado/Amedrontado até o final do combate.'
     });
   } else if (n.includes('ENDIVIDADO')) {
     actions.push({
       id: 'arq-endividado-reroll',
-      label: 'Determinação (Rerrolar)',
+      label: 'Determinação Mercenária (Rerrolar)',
       pvinDelta: 0,
+      limit: '1x_cena',
       actionType: '1x/Cena',
-      desc: 'Rerrola um teste decisivo falho seu ou do parceiro.'
+      desc: 'Rerrola um teste decisivo falho seu ou do parceiro, devendo aceitar o novo resultado.'
     });
   } else if (n.includes('CARTAS')) {
     actions.push({
       id: 'arq-cartas-plugin',
-      label: 'Amplificar Plug-in',
+      label: 'Aprimorar Plug-in (+1 rod. ou +1 bônus)',
       pvinDelta: 0,
+      limit: '1x_combate',
       actionType: '1x/Combate',
-      desc: 'Ao ativar um Plug-in: +1 rodada de duração OU +1 no bônus numérico.'
+      desc: 'Ao ativar um Plug-in: escolha aumentar a duração em +1 rodada OU aumentar em +1 qualquer bônus numérico.'
     });
   } else if (n.includes('IMPULSIVO')) {
     actions.push({
       id: 'arq-impulsivo-furia',
-      label: 'Impulso (+1 Atq/Res)',
+      label: arq.impulsivoActive ? 'Determinação no Limite: ATIVO (+1)' : 'Determinação no Limite (+1 Atq/Res)',
       pvinDelta: 0,
+      limit: '1x_cena',
+      toggleBuff: 'impulsivoActive',
+      isActive: arq.impulsivoActive,
       actionType: '1x/Cena (<50% PV)',
-      desc: '+1 em todos os testes de Ataque e Testes de Resistência até o fim do combate.'
+      desc: isF
+        ? 'Quando seu PV Espiritual cair abaixo de 50%: +1 em todos os testes de Ataque e Resistências até o final do combate.'
+        : 'Quando o PV do Digimon cair abaixo de 50%: +1 em testes de Ataque e Resistências do Digimon até o final do combate.'
+    });
+  } else if (n.includes('MECANICO')) {
+    actions.push({
+      id: 'arq-mecanico-reparo',
+      label: 'Reparo de Campo (Plug-in/Equip.)',
+      pvinDelta: 0,
+      limit: '1x_descanso_curto',
+      actionType: 'Descanso Curto',
+      desc: 'Durante um Descanso Curto, repara um equipamento danificado ou restaura 1 Plug-in inutilizado.'
+    });
+  } else if (n.includes('CUIDADOR')) {
+    const intVal = tc.effAttrs.intelecto;
+    actions.push({
+      id: 'arq-cuidador-medicina',
+      label: `Cura Medicina (1d6+${intVal + cora})`,
+      pvinDelta: 0,
+      actionType: 'Padrão',
+      kind: 'heal_roll',
+      dice: '1d6',
+      flatBonus: intVal + cora,
+      bonusLabel: `INT (${formatMod(intVal)}) + CORAÇÃO (${formatMod(cora)})`,
+      desc: isF
+        ? 'Primeiros Socorros / Medicina com bônus de O Cuidador (+Coração) em aliados ou em si mesmo.'
+        : 'Primeiros Socorros / Medicina com bônus de O Cuidador (+Coração) em aliados (humanos ou Digimons).'
+    });
+  } else if (n.includes('CONTADORA')) {
+    actions.push({
+      id: 'arq-contadora-reinterp',
+      label: 'Reinterpretar Narrativa (Vantagem)',
+      pvinDelta: 0,
+      limit: '1x_cena',
+      actionType: '1x/Cena',
+      grantsAdvFlag: { source: 'Reinterpretar Narrativa', label: 'Vantagem nos próximos testes para resolver esse problema' },
+      desc: 'Após falha em situação já enfrentada anteriormente: concede Vantagem nos próximos testes para resolver o mesmo problema.'
     });
   } else if (archetypeDesc) {
-    // Fallback inteligente: detecta gasto/ganho de PVin em arquétipos customizados da planilha
     const costMatch = String(archetypeDesc).match(/(?:gast(?:ar|ando)|custa|paga(?:r|ndo)?)\s*(\d+)\s*PVin/i);
     if (costMatch) {
       const c = parseInt(costMatch[1], 10);
@@ -2038,22 +2384,35 @@ const getArchetypeActions = (archetypeName, sistema = SISTEMA_LIVRO1, tamer = nu
   return actions;
 };
 
-// Motor oficial de cálculo do Digimon / Corpo Digital (Livro 1 Base & Livro 2 Frontier)
+// Motor oficial de cálculo do Digimon / Corpo Digital (Livro 1 Base & Livro 2 Frontier — v1.4)
 const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride = null, sistema = SISTEMA_LIVRO1) => {
   const d = digimon || {};
   const t = tamer || {};
   const isFrontier = sistema === SISTEMA_FRONTIER;
-  const lvl = Math.max(1, Math.min(20, Number(t.level) || 1));
-  const prof = getProficiency(lvl);
-  const cora = Number(t.attrs?.coracao) || 0;
-  const int = Number(t.attrs?.intelecto) || 0;
-  const cor = Number(t.attrs?.coragem) || 0;
-  const isAtleta = normalizeText(t.archetype).includes('ATLETA');
+  const tc = computeTamerCalc(t, sistema);
+  const arq = tc.archetypeInfo;
+  const lvl = tc.lvl;
+  const prof = tc.prof;
+  const cora = tc.effAttrs.coracao;
+  const int = tc.effAttrs.intelecto;
+  const cor = tc.effAttrs.coragem;
+  const isAtleta = arq.id === 'atleta';
   const base = d.attrs || { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 };
-  const baseFor = Number(base.forca) || 0;
-  const baseEsp = Number(base.espirito) || 0;
-  const baseAgi = Number(base.agilidade) || 0;
-  const baseRes = Number(base.resistencia) || 0;
+  const rawBaseFor = Number(base.forca) || 0;
+  const rawBaseEsp = Number(base.espirito) || 0;
+  const rawBaseAgi = Number(base.agilidade) || 0;
+  const rawBaseRes = Number(base.resistencia) || 0;
+  const arqForBonus = arq.digimonAttrBonus.forca || 0;
+  const baseFor = rawBaseFor + arqForBonus;
+  const baseEsp = rawBaseEsp + (arq.digimonAttrBonus.espirito || 0);
+  const baseAgi = rawBaseAgi + (arq.digimonAttrBonus.agilidade || 0);
+  const baseRes = rawBaseRes + (arq.digimonAttrBonus.resistencia || 0);
+  const veteranoDefBonus = arq.veteranoActive ? 3 : 0;
+  const impulsivoAtkBonus = arq.impulsivoActive ? 1 : 0;
+  const impulsivoResBonus = arq.impulsivoActive ? 1 : 0;
+  const archetypeImmunities = arq.veteranoActive ? ['Assustado / Amedrontado'] : [];
+  const dTrained = Array.isArray(d.trainedSkills) ? d.trainedSkills : [];
+  const nonFreeDigiTrainedCount = dTrained.filter((id) => id !== arq.freeDigimonSkill).length;
 
   // Fórmulas oficiais de PV base (Especificação v1.2 / Frontier v1.0)
   const hpRookie = 20 + baseRes * 5 + cora * 5 + (lvl - 1) * 5;
@@ -2089,12 +2448,13 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     if (!isHumanForm && hasArmaduraNatural) defBonusNotes.push('Armadura Natural (+2)');
     if (!isHumanForm && hasArmaduraChrome) defBonusNotes.push('Chrome Digizoid (+2)');
     if (!isHumanForm && permBonuses.def !== 0) defBonusNotes.push(`Bônus Fixo (${formatMod(permBonuses.def)})`);
+    if (veteranoDefBonus > 0) defBonusNotes.push('Veterano Assombrado (+3)');
 
     // b_spirit = pv_h_spirit + 20, a_spirit = pv_h_spirit + 40, z_spirit = pv_h_spirit + 60 (sem multiplicar res elevada * 5)
     const hpMax = Math.max(1, hpRookie + (stageObj.hpBonus || 0) + permBonuses.hpMax);
     const def = isHumanForm
-      ? (10 + cor + (Number(t.bonuses?.def) || 0))
-      : (10 + (hasCarapaca ? eff.resistencia : eff.agilidade) + passiveDefBonus + permBonuses.def);
+      ? (10 + cor + (Number(t.bonuses?.def) || 0) + veteranoDefBonus)
+      : (10 + (hasCarapaca ? eff.resistencia : eff.agilidade) + passiveDefBonus + permBonuses.def + veteranoDefBonus);
     const speed = Math.max(1.5, (stageObj.speed || 9) + (isAtleta ? 3 : 0) + permBonuses.speed);
     const cd = 8 + eff.espirito + prof + permBonuses.cd;
 
@@ -2109,6 +2469,8 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
         }
       : (d.forms?.[stageObj.id] || d.forms?.h_spirit || { name: stageObj.short, type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] });
 
+    const totalRawPts = rawBaseFor + rawBaseEsp + rawBaseAgi + rawBaseRes;
+    const expectedPts = 8 + getExtraAttrPoints(lvl);
     return {
       eff,
       hpBebe2,
@@ -2123,13 +2485,20 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
       passiveDefBonus,
       defBonusNotes,
       permBonuses,
-      atkBonus: eff.forca + prof + permBonuses.atk,
-      agiBonus: eff.agilidade + prof + permBonuses.atk,
-      skillBonus: eff.espirito + prof + permBonuses.atk,
+      arqForBonus,
+      veteranoDefBonus,
+      impulsivoAtkBonus,
+      impulsivoResBonus,
+      archetypeImmunities,
+      freeSkillId: arq.freeDigimonSkill,
+      nonFreeTrainedCount: nonFreeDigiTrainedCount,
+      atkBonus: eff.forca + prof + permBonuses.atk + impulsivoAtkBonus,
+      agiBonus: eff.agilidade + prof + permBonuses.atk + impulsivoAtkBonus,
+      skillBonus: eff.espirito + prof + permBonuses.atk + impulsivoAtkBonus,
       maxSkills: 2 + int,
-      totalAttrPoints: baseFor + baseEsp + baseAgi + baseRes,
-      expectedAttrPoints: 8 + getExtraAttrPoints(lvl),
-      remainingAttrPoints: (8 + getExtraAttrPoints(lvl)) - (baseFor + baseEsp + baseAgi + baseRes)
+      totalAttrPoints: totalRawPts,
+      expectedAttrPoints: expectedPts,
+      remainingAttrPoints: expectedPts - totalRawPts
     };
   }
 
@@ -2220,12 +2589,15 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
   if (hasArmaduraNatural) defBonusNotes.push('Armadura Natural (+2)');
   if (hasArmaduraChrome) defBonusNotes.push('Chrome Digizoid (+2)');
   if (permBonuses.def !== 0) defBonusNotes.push(`Bônus Fixo (${formatMod(permBonuses.def)})`);
+  if (veteranoDefBonus > 0) defBonusNotes.push('Veterano Assombrado (+3)');
 
   hpMax = Math.max(1, hpMax + permBonuses.hpMax);
-  const def = 10 + (hasCarapaca ? eff.resistencia : eff.agilidade) + passiveDefBonus + permBonuses.def;
+  const def = 10 + (hasCarapaca ? eff.resistencia : eff.agilidade) + passiveDefBonus + permBonuses.def + veteranoDefBonus;
   const cd = 8 + eff.espirito + prof + permBonuses.cd;
   speed = Math.max(1.5, speed + permBonuses.speed);
 
+  const totalRawPts = rawBaseFor + rawBaseEsp + rawBaseAgi + rawBaseRes;
+  const expectedPts = 8 + getExtraAttrPoints(lvl);
   return {
     eff,
     hpBebe2,
@@ -2238,16 +2610,23 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
     passiveDefBonus,
     defBonusNotes,
     permBonuses,
+    arqForBonus,
+    veteranoDefBonus,
+    impulsivoAtkBonus,
+    impulsivoResBonus,
+    archetypeImmunities,
+    freeSkillId: arq.freeDigimonSkill,
+    nonFreeTrainedCount: nonFreeDigiTrainedCount,
     isAnticorpoX: xState.ativo,
     anticorpoX: xState,
     xImmunities: xState.ativo ? ANTICORPO_X_IMMUNITIES : [],
-    atkBonus: eff.forca + prof + permBonuses.atk,
-    agiBonus: eff.agilidade + prof + permBonuses.atk,
-    skillBonus: eff.espirito + prof + permBonuses.atk,
+    atkBonus: eff.forca + prof + permBonuses.atk + impulsivoAtkBonus,
+    agiBonus: eff.agilidade + prof + permBonuses.atk + impulsivoAtkBonus,
+    skillBonus: eff.espirito + prof + permBonuses.atk + impulsivoAtkBonus,
     maxSkills: 2 + int,
-    totalAttrPoints: baseFor + baseEsp + baseAgi + baseRes,
-    expectedAttrPoints: 8 + getExtraAttrPoints(lvl),
-    remainingAttrPoints: (8 + getExtraAttrPoints(lvl)) - (baseFor + baseEsp + baseAgi + baseRes)
+    totalAttrPoints: totalRawPts,
+    expectedAttrPoints: expectedPts,
+    remainingAttrPoints: expectedPts - totalRawPts
   };
 };
 
@@ -2255,10 +2634,13 @@ const computeDigimonCalc = (digimon, tamer, modeOverride = null, stageOverride =
 const computeFrontierResistances = (tamer, digimon, digiCalc) => {
   const t = tamer || {};
   const d = digimon || {};
-  const prof = getProficiency(t.level);
+  const tc = computeTamerCalc(t, SISTEMA_FRONTIER);
+  const prof = tc.prof;
+  const arq = tc.archetypeInfo;
   const tTrained = Array.isArray(t.trainedSkills) ? t.trainedSkills : [];
   const dTrained = Array.isArray(d.trainedSkills) ? d.trainedSkills : [];
   const transformed = Boolean(digiCalc && !digiCalc.isHumanForm);
+  const impRes = arq.impulsivoActive ? 1 : 0;
 
   const pairs = [
     { id: 'fortitude', hAttr: 'coragem', dAttr: 'resistencia' },
@@ -2268,11 +2650,13 @@ const computeFrontierResistances = (tamer, digimon, digiCalc) => {
 
   const out = {};
   pairs.forEach(({ id, hAttr, dAttr }) => {
-    const human = (Number(t.attrs?.[hAttr]) || 0) + (tTrained.includes(id) ? prof : 0);
-    const spirit = (Number(digiCalc?.eff?.[dAttr]) || 0) + (dTrained.includes(id) ? prof : 0);
-    const effective = transformed ? Math.max(human, spirit) : human;
+    const hIsTrained = tTrained.includes(id) || arq.freeTamerSkill === id;
+    const dIsTrained = dTrained.includes(id) || arq.freeDigimonSkill === id;
+    const human = (Number(tc.effAttrs?.[hAttr]) || 0) + (hIsTrained ? prof : 0);
+    const spirit = (Number(digiCalc?.eff?.[dAttr]) || 0) + (dIsTrained ? prof : 0);
+    const effective = (transformed ? Math.max(human, spirit) : human) + impRes;
     const source = !transformed ? 'humano' : (spirit > human ? 'espirito' : (human > spirit ? 'humano' : 'empate'));
-    out[id] = { human, spirit, effective, source, transformed };
+    out[id] = { human, spirit, effective, source, transformed, impulsivoBonus: impRes };
   });
   return out;
 };
@@ -3012,7 +3396,7 @@ const mergeUniqueConditions = (...lists) => {
 const computeSheetTokenStats = (sh, kind = 'tamer', digimonIdx = 0) => {
   const sistema = getEntitySistema(sh);
   const t = sh?.tamer || {};
-  const tc = computeTamerCalc(t);
+  const tc = computeTamerCalc(t, sistema);
   const pvinCur = Number(t.pvinCurrent ?? tc.pvinMax);
 
   // Livro 2 Frontier: Guerreiro Escolhido é 1 único corpo no tabuleiro (troca sprite, barra de PV e condições ao transformar!)
@@ -3543,7 +3927,10 @@ const createBlankFrontierSheet = (name = 'Novo Guerreiro Escolhido') => ({
   updatedAt: Date.now(),
   tamer: {
     name, player: '', photo: '', level: 1, xp: 0, archetype: FRONTIER_ARCHETYPES[0].name,
-    attrs: { coragem: 2, intelecto: 2, coracao: 2 },
+    applyArchetypeAttrBonus: true, archetypeAttr: 'intelecto', archetypeSkill: 'computacao',
+    archetypeUses: {}, archetypeBuffs: { veteranoActive: false, impulsivoActive: false, advFlag: null },
+    reDataSceneRecovered: 0,
+    attrs: { coragem: 2, intelecto: 1, coracao: 2 },
     bonuses: { def: 0, speed: 0 },
     hpCurrent: 16, hpTemp: 0, pvinCurrent: 22,
     trainedSkills: [], powers: [], conditions: []
@@ -3605,6 +3992,9 @@ const createBlankSheet = (name = 'Novo Domador') => ({
   updatedAt: Date.now(),
   tamer: {
     name, player: '', photo: '', level: 1, xp: 0, archetype: 'O Gênio da Rede',
+    applyArchetypeAttrBonus: true, archetypeAttr: 'intelecto', archetypeSkill: 'computacao',
+    archetypeUses: {}, archetypeBuffs: { veteranoActive: false, impulsivoActive: false, advFlag: null },
+    reDataSceneRecovered: 0,
     attrs: { coragem: 1, intelecto: 2, coracao: 2 },
     bonuses: { def: 0, speed: 0 },
     hpCurrent: 13, hpTemp: 0, pvinCurrent: 22,
@@ -5863,29 +6253,49 @@ export default function App() {
   const handleBoardRollSheetDamage = useCallback((targetSheet, digimonIdx, atk) => {
     if (!targetSheet || !atk) return;
     const sys = getEntitySistema(targetSheet);
-    const d = targetSheet.digimons?.[sys === SISTEMA_FRONTIER ? 0 : digimonIdx] || targetSheet.digimons?.[0];
+    const isF = sys === SISTEMA_FRONTIER;
+    const d = targetSheet.digimons?.[isF ? 0 : digimonIdx] || targetSheet.digimons?.[0];
     const t = targetSheet.tamer || {};
+    const tc = computeTamerCalc(t, sys);
     const dc = computeDigimonCalc(d, t, null, null, sys);
+    const uInfo = getTamerUnarmedCombatInfo(t, d, sys);
     const atkElem = atk.element || dc.activeForm.element || 'Neutro';
     const isX = Boolean(dc.isAnticorpoX);
+    const isBasicZeroCost = (Number(atk.pvin) || 0) === 0;
+    const fortBonus = uInfo.hasFortalecimento ? tc.prof : 0;
+    const spiritPulsoBonus = isF && !dc.isHumanForm && uInfo.hasPulso && isBasicZeroCost ? 1 : 0;
+    const spiritElem = matchCanonicalElement(dc.activeForm?.element) || dc.activeForm?.element || 'Neutro';
+    const spiritElemChoices = (isF && !dc.isHumanForm && uInfo.hasPulso && isBasicZeroCost && spiritElem !== 'Neutro' && atkElem !== spiritElem)
+      ? [atkElem, spiritElem]
+      : null;
+
     setDamageRollModal({
       source: 'board_sheet',
+      sistema: sys,
       sourceLabel: dc.activeForm.name || 'Digimon',
       targetSheetId: targetSheet.id,
       isCampaignSheet: Boolean(activeCampaign && targetSheet.campaignId === activeCampaign.id),
       canSpendPvin: isGM || !targetSheet.ownerId || targetSheet.ownerId === user?.uid,
       digimonType: dc.activeForm.type || 'Livre',
       digimonElement: atkElem,
-      attrBonus: Number(dc.eff[atk.attr]) || 0,
+      attrBonus: (Number(dc.eff[atk.attr]) || 0) + fortBonus + spiritPulsoBonus,
+      fortalecimentoBonus: fortBonus,
+      spiritPulsoBonus,
       ruinBonus: d?.mode === 'burst' && d?.burst?.ruinMode ? 2 : 0,
       isAnticorpoX: isX,
       xDiceBonus: getAttackXDiceBonus(atk, isX),
       effectivePvinCost: getAttackEffectivePvin(atk, isX),
       pvinCurrent: Number(t.pvinCurrent) || 0,
+      isCritical: false,
+      bondPunchAvailable: Boolean(isF && !dc.isHumanForm && uInfo.isBrigao && !uInfo.bondPunchUsed),
+      bondPunchLabel: 'Golpe Espiritual (+2d6)',
+      bondPunchActive: false,
+      elementOptions: spiritElemChoices,
+      reDataEligible: Boolean(isF && !dc.isHumanForm && uInfo.hasReDataMarcial && isBasicZeroCost),
       selectedMod: 0,
       atk
     });
-  }, [activeCampaign, user]);
+  }, [activeCampaign, user, isGM]);
 
   const handleBoardUseSheetPower = useCallback((targetSheet, pw, elementOverride = null) => {
     if (!targetSheet || !pw) return;
@@ -5903,7 +6313,8 @@ export default function App() {
       }));
     }
 
-    if (normalizeText(pw.name).includes('PULSO DE COMBATE')) {
+    const normPw = normalizeText(pw.name);
+    if (normPw.includes('PULSO DE COMBATE')) {
       const sys = getEntitySistema(targetSheet);
       const isF = sys === SISTEMA_FRONTIER;
       const d = targetSheet.digimons?.[0] || null;
@@ -5911,6 +6322,7 @@ export default function App() {
       const chosenElem = elementOverride === 'Físico' ? 'Neutro' : (elementOverride || 'Neutro');
       setDamageRollModal({
         source: 'tamer_unarmed',
+        sistema: sys,
         targetSheetId: targetSheet.id,
         isCampaignSheet: Boolean(targetSheet.campaignId),
         canSpendPvin: canEdit,
@@ -5918,15 +6330,18 @@ export default function App() {
         digimonType: 'Livre',
         digimonElement: chosenElem,
         attrBonus: info.flatBonus,
+        fortalecimentoBonus: info.hasFortalecimento ? getProficiency(targetSheet.tamer?.level) : 0,
         ruinBonus: 0,
         isAnticorpoX: false,
         xDiceBonus: 0,
         effectivePvinCost: 0,
         pvinCurrent: curPvin,
         isCritical: false,
-        bondPunchAvailable: Boolean(info.isBrigao && !isF),
+        bondPunchAvailable: Boolean(info.isBrigao && !isF && !info.bondPunchUsed),
+        bondPunchLabel: 'Soco de Vínculo (+2d6)',
         bondPunchActive: false,
         elementOptions: info.hasDistinctElem ? ['Neutro', info.partnerElem] : null,
+        reDataEligible: Boolean(info.hasReDataMarcial),
         atk: {
           name: info.comboActive ? 'Ataque Desarmado (O Brigão + Pulso)' : 'Ataque Desarmado (Pulso de Combate)',
           dice: info.dice,
@@ -5938,6 +6353,23 @@ export default function App() {
         },
         selectedMod: 0
       });
+      return;
+    }
+
+    if (normPw.includes('ECO MARCIAL')) {
+      const sys = getEntitySistema(targetSheet);
+      const d = targetSheet.digimons?.[0] || null;
+      const info = getTamerUnarmedCombatInfo(targetSheet.tamer, d, sys);
+      const res = parseAndRollDice('1d6', 0, info.ecoMarcialFlat);
+      addLog({
+        type: 'damage',
+        title: `Eco Marcial (${targetSheet.tamer?.name || 'Guerreiro'} • ${info.partnerElem})`,
+        total: res.total,
+        detail: `${res.formula} → [${res.rolls.join(', ')}] + ${info.ecoMarcialFlat}${info.hasFortalecimento ? ' (incl. Fortalecimento)' : ''} | -3 PVin | Ação Livre`,
+        dice3d: { sides: 6, rolls: res.rolls, bonus: info.ecoMarcialFlat, mode: 'damage' }
+      });
+      showToast(`Eco Marcial ativado! Dano: ${res.total}`, 'success');
+      if (window.innerWidth < 1024) setMobileRollerOpen(true);
       return;
     }
 
@@ -5955,18 +6387,23 @@ export default function App() {
     const sys = getEntitySistema(targetSheet);
     const d = targetSheet.digimons?.[sys === SISTEMA_FRONTIER ? 0 : digimonIdx] || targetSheet.digimons?.[0];
     const t = targetSheet.tamer || {};
+    const tc = computeTamerCalc(t, sys);
     const dc = computeDigimonCalc(d, t, null, null, sys);
-    const p = getProficiency(t.level);
+    const p = tc.prof;
     const attrKey = atk.attr || 'forca';
-    const baseBonus = (Number(dc.eff[attrKey]) || 0) + p + (Number(dc.permBonuses?.atk) || 0);
+    const impAtk = Number(dc.impulsivoAtkBonus) || 0;
+    const baseBonus = (Number(dc.eff[attrKey]) || 0) + p + (Number(dc.permBonuses?.atk) || 0) + impAtk;
+    const advFlag = tc.archetypeInfo.advFlag;
     setHitRollModal({
       title: `Acerto (${dc.activeForm.name}): ${atk.name}`,
       sourceLabel: dc.activeForm.name || 'Digimon',
-      attrLabel: `${attrKey.toUpperCase()} (${formatMod(dc.eff[attrKey])}) + Prof (+${p})${dc.permBonuses?.atk ? ` + Fixo (${formatMod(dc.permBonuses.atk)})` : ''}`,
+      attrLabel: `${attrKey.toUpperCase()} (${formatMod(dc.eff[attrKey])}) + Prof (+${p})${dc.permBonuses?.atk ? ` + Fixo (${formatMod(dc.permBonuses.atk)})` : ''}${impAtk ? ` + Impulsivo (+${impAtk})` : ''}`,
       baseBonus,
       sides: 20,
       baseCount: 1,
-      mode: rollMode || 'normal',
+      mode: advFlag ? 'adv' : (rollMode || 'normal'),
+      advFlagSource: advFlag?.source || '',
+      clearAdvFlagTarget: advFlag ? { sheetId: targetSheet.id, isCampaign: Boolean(targetSheet.campaignId) } : null,
       extraBonus: 0
     });
   }, [rollMode]);
@@ -5975,39 +6412,44 @@ export default function App() {
     if (!action) return;
     const sh = targetSheetOverride || currentSheet;
     if (!sh) return;
+    const sys = getEntitySistema(sh);
     const t = sh.tamer || {};
-    const tc = computeTamerCalc(t);
+    const tc = computeTamerCalc(t, sys);
     const delta = Number(action.pvinDelta) || 0;
     const curPvin = Number(t.pvinCurrent) || 0;
     const canEdit = targetSheetOverride
       ? (isGM || !sh.ownerId || sh.ownerId === user?.uid)
       : !isReadOnly;
 
-    if (canEdit && delta < 0 && curPvin < Math.abs(delta)) {
-      showToast(`PVin insuficiente! Custo: ${Math.abs(delta)} PVin (você tem ${curPvin}).`, 'error');
+    const applyUpdate = (fn) => {
+      if (targetSheetOverride) handleBoardQuickUpdateSheet(sh, fn);
+      else updateSheet(fn);
+    };
+
+    if (action.kind === 'unarmed_hit') {
+      const advFlag = tc.archetypeInfo.advFlag;
+      setHitRollModal({
+        title: `Acerto Desarmado (${t.name || 'Domador'})`,
+        sourceLabel: t.name || 'Domador',
+        attrLabel: `COR (${formatMod(tc.effAttrs.coragem)}) + Prof (+${tc.prof})`,
+        baseBonus: Number(action.hitBonus) || (tc.effAttrs.coragem + tc.prof),
+        sides: 20,
+        baseCount: 1,
+        mode: advFlag ? 'adv' : (rollMode || 'normal'),
+        advFlagSource: advFlag?.source || '',
+        clearAdvFlagTarget: advFlag ? { sheetId: targetSheetOverride ? sh.id : null, isCampaign: Boolean(targetSheetOverride && sh.campaignId) } : null,
+        extraBonus: 0
+      });
       return;
     }
 
-    if (canEdit && delta !== 0) {
-      const applyPvin = (s) => {
-        const nextTc = computeTamerCalc(s.tamer);
-        const nextVal = Math.max(0, Math.min(nextTc.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + delta));
-        return { ...s, tamer: { ...s.tamer, pvinCurrent: nextVal } };
-      };
-      if (targetSheetOverride) {
-        handleBoardQuickUpdateSheet(sh, applyPvin);
-      } else {
-        updateSheet(applyPvin);
-      }
-    }
-
-    const pvinTag = delta < 0 ? ` | ${delta} PVin` : delta > 0 ? ` | +${delta} PVin` : '';
     if (action.useDamageModal && action.dice) {
       const flat = Number(action.flatBonus) || 0;
       const elem = action.elementChoice || 'Neutro';
       const uInfo = action.unarmedInfo || null;
       setDamageRollModal({
         source: 'tamer_unarmed',
+        sistema: sys,
         targetSheetId: targetSheetOverride ? sh.id : null,
         isCampaignSheet: Boolean(targetSheetOverride && sh.campaignId),
         canSpendPvin: canEdit,
@@ -6015,17 +6457,20 @@ export default function App() {
         digimonType: 'Livre',
         digimonElement: elem,
         attrBonus: flat,
+        fortalecimentoBonus: uInfo?.hasFortalecimento ? tc.prof : 0,
         ruinBonus: 0,
         isAnticorpoX: false,
         xDiceBonus: 0,
         effectivePvinCost: 0,
         pvinCurrent: curPvin,
         isCritical: false,
-        bondPunchAvailable: Boolean(action.allowBondPunch),
+        bondPunchAvailable: Boolean(action.allowBondPunch && !uInfo?.bondPunchUsed),
+        bondPunchLabel: 'Soco de Vínculo (+2d6)',
         bondPunchActive: false,
         elementOptions: uInfo?.hasDistinctElem ? ['Neutro', uInfo.partnerElem] : null,
+        reDataEligible: Boolean(uInfo?.hasReDataMarcial),
         atk: {
-          name: uInfo?.comboActive ? 'Ataque Desarmado (O Brigão + Pulso)' : 'Ataque Desarmado (O Brigão)',
+          name: uInfo?.comboActive ? 'Ataque Desarmado (O Brigão + Pulso)' : (uInfo?.isBrigao ? 'Ataque Desarmado (O Brigão)' : 'Ataque Desarmado (Pulso de Combate)'),
           dice: action.dice,
           attr: 'coragem',
           pvin: 0,
@@ -6038,6 +6483,83 @@ export default function App() {
       return;
     }
 
+    if (action.toggleBuff) {
+      const buffKey = action.toggleBuff;
+      const currentlyOn = Boolean(t.archetypeBuffs?.[buffKey]);
+      if (canEdit) {
+        applyUpdate((s) => {
+          const prevBuffs = s.tamer?.archetypeBuffs || {};
+          const prevUses = s.tamer?.archetypeUses || {};
+          const nextOn = !prevBuffs[buffKey];
+          const nextUses = nextOn && action.limit ? { ...prevUses, [action.id]: true } : prevUses;
+          return {
+            ...s,
+            tamer: {
+              ...s.tamer,
+              archetypeBuffs: { ...prevBuffs, [buffKey]: nextOn },
+              archetypeUses: nextUses
+            }
+          };
+        });
+      }
+      addLog({
+        type: 'power',
+        title: `Arquétipo (${t.name || 'Domador'}): ${action.label.replace(/: ATIVO.*$/, '')}`,
+        detail: `${currentlyOn ? 'Desativado' : 'ATIVADO até o fim do combate'} — ${action.desc}`
+      });
+      showToast(currentlyOn ? 'Buff do Arquétipo desativado.' : `${action.label.replace(/: ATIVO.*$/, '')} ATIVADO!`, currentlyOn ? 'info' : 'success');
+      return;
+    }
+
+    if (canEdit && delta < 0 && curPvin < Math.abs(delta)) {
+      showToast(`PVin insuficiente! Custo: ${Math.abs(delta)} PVin (você tem ${curPvin}).`, 'error');
+      return;
+    }
+    if (canEdit && action.limit && action.limit !== 'ilimitado' && t.archetypeUses?.[action.id]) {
+      showToast('Esta habilidade já foi usada neste ciclo (resete em Fim de Combate / Nova Cena / Descanso).', 'error');
+      return;
+    }
+
+    if (canEdit && (delta !== 0 || (action.limit && action.limit !== 'ilimitado') || action.grantsAdvFlag)) {
+      applyUpdate((s) => {
+        const nextTc = computeTamerCalc(s.tamer, getEntitySistema(s));
+        const nextPvin = delta !== 0
+          ? Math.max(0, Math.min(nextTc.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + delta))
+          : s.tamer.pvinCurrent;
+        const nextUses = action.limit && action.limit !== 'ilimitado'
+          ? { ...(s.tamer.archetypeUses || {}), [action.id]: true }
+          : (s.tamer.archetypeUses || {});
+        const nextBuffs = action.grantsAdvFlag
+          ? { ...(s.tamer.archetypeBuffs || {}), advFlag: action.grantsAdvFlag }
+          : (s.tamer.archetypeBuffs || {});
+        return {
+          ...s,
+          tamer: {
+            ...s.tamer,
+            pvinCurrent: nextPvin,
+            archetypeUses: nextUses,
+            archetypeBuffs: nextBuffs
+          }
+        };
+      });
+    }
+
+    const pvinTag = delta < 0 ? ` | ${delta} PVin` : delta > 0 ? ` | +${delta} PVin` : '';
+    if (action.kind === 'heal_roll' && action.dice) {
+      const flat = Number(action.flatBonus) || 0;
+      const res = parseAndRollDice(action.dice, 0, flat);
+      addLog({
+        type: 'power',
+        title: `💚 ${action.label} (${t.name || 'Domador'})`,
+        total: res.total,
+        detail: `Cura ${res.formula} → [${res.rolls.join(', ')}] + ${action.bonusLabel || flat} = ${res.total} PV recuperados — ${action.desc}`,
+        dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: flat, mode: 'quick' }
+      });
+      showToast(`Cura rolada: +${res.total} PV!`, 'success');
+      if (window.innerWidth < 1024) setMobileRollerOpen(true);
+      return;
+    }
+
     if (action.dice) {
       const flat = Number(action.flatBonus) || 0;
       const res = parseAndRollDice(action.dice, 0, flat);
@@ -6045,19 +6567,19 @@ export default function App() {
         type: 'damage',
         title: `Arquétipo (${t.name || 'Domador'}): ${action.label}`,
         total: res.total,
-        detail: `${res.formula} → [${res.rolls.join(', ')}]${action.bonusLabel ? ` + ${action.bonusLabel}` : ''}${pvinTag} — ${action.desc}`,
+        detail: `${res.formula} → [${res.rolls.join(', ')}]${action.bonusLabel ? ` + ${action.bonusLabel}` : ''}${pvinTag}${action.grantsAdvFlag ? ` | ✨ ${action.grantsAdvFlag.label}` : ''} — ${action.desc}`,
         dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: flat, mode: 'damage' }
       });
     } else {
       addLog({
         type: 'power',
         title: `Arquétipo (${t.name || 'Domador'}): ${action.label}`,
-        detail: `${action.actionType || 'Arquétipo'}${pvinTag} — ${action.desc}`
+        detail: `${action.actionType || 'Arquétipo'}${pvinTag}${action.grantsAdvFlag ? ` | ✨ ${action.grantsAdvFlag.label}` : ''} — ${action.desc}`
       });
     }
     showToast(`${action.label} ativado${delta !== 0 ? ` (${delta > 0 ? `+${delta}` : delta} PVin)` : ''}!`, 'success');
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
-  }, [currentSheet, isGM, user, isReadOnly, handleBoardQuickUpdateSheet, updateSheet, addLog, showToast]);
+  }, [currentSheet, isGM, user, isReadOnly, rollMode, handleBoardQuickUpdateSheet, updateSheet, addLog, showToast]);
 
   const handleSendBoardPing = useCallback(async (pingPayload) => {
     const now = Date.now();
@@ -6599,7 +7121,7 @@ export default function App() {
     return activeArchetypesList.find((a) => normalizeText(a.name) === normalizeText(tamer.archetype)) || activeArchetypesList[0];
   }, [activeArchetypesList, tamer.archetype]);
 
-  const tamerStats = useMemo(() => computeTamerCalc(tamer), [tamer]);
+  const tamerStats = useMemo(() => computeTamerCalc(tamer, currentSistema), [tamer, currentSistema]);
 
   const digiStats = useMemo(
     () => computeDigimonCalc(digimon, tamer, null, null, currentSistema),
@@ -6677,14 +7199,18 @@ export default function App() {
     const attrKey = atk.attr || 'forca';
     const attrVal = Number(digiStats.eff[attrKey]) || 0;
     const permAtk = Number(digiStats.permBonuses?.atk) || 0;
+    const impAtk = Number(digiStats.impulsivoAtkBonus) || 0;
+    const advFlag = tamerStats.archetypeInfo?.advFlag;
     setHitRollModal({
       title: `Acerto: ${atk.name}`,
       sourceLabel: digiStats.activeForm.name || 'Digimon',
-      attrLabel: `${attrKey.toUpperCase()} (${formatMod(attrVal)}) + Prof (+${prof})${permAtk ? ` + Fixo (${formatMod(permAtk)})` : ''}`,
-      baseBonus: attrVal + prof + permAtk,
+      attrLabel: `${attrKey.toUpperCase()} (${formatMod(attrVal)}) + Prof (+${prof})${permAtk ? ` + Fixo (${formatMod(permAtk)})` : ''}${impAtk ? ` + Impulsivo (+${impAtk})` : ''}`,
+      baseBonus: attrVal + prof + permAtk + impAtk,
       sides: 20,
       baseCount: 1,
-      mode: rollMode || 'normal',
+      mode: advFlag ? 'adv' : (rollMode || 'normal'),
+      advFlagSource: advFlag?.source || '',
+      clearAdvFlagTarget: advFlag ? { sheetId: null, isCampaign: false } : null,
       extraBonus: 0
     });
   };
@@ -6707,13 +7233,27 @@ export default function App() {
     const modeLabel = mode === 'adv' ? 'Vantagem 2d20' : mode === 'dis' ? 'Desvantagem 2d20' : mode === 'abs' ? 'Sobrecarga 3d20' : 'Normal';
     const extraTag = extra !== 0 ? ` | Buff/Mod: ${formatMod(extra)}` : '';
 
+    const advTag = modalData.advFlagSource && mode === 'adv' ? ` | ✨ ${modalData.advFlagSource}` : '';
     addLog({
       type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
       title: modalData.title || 'Acerto',
       total,
-      detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`}${extraTag}${rawTotal < 1 ? ' (Mínimo 1)' : ''}`,
+      detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`}${extraTag}${advTag}${rawTotal < 1 ? ' (Mínimo 1)' : ''}`,
       dice3d: { sides, rolls, chosen, bonus: totalBonus, mode }
     });
+    if (modalData.clearAdvFlagTarget && mode === 'adv') {
+      const clearFn = (s) => ({
+        ...s,
+        tamer: { ...s.tamer, archetypeBuffs: { ...(s.tamer?.archetypeBuffs || {}), advFlag: null } }
+      });
+      if (modalData.clearAdvFlagTarget.sheetId) {
+        const pool = modalData.clearAdvFlagTarget.isCampaign ? campaignSheets : sheets;
+        const tSh = pool.find((x) => x.id === modalData.clearAdvFlagTarget.sheetId);
+        if (tSh) handleBoardQuickUpdateSheet(tSh, clearFn);
+      } else if (!isReadOnly) {
+        updateSheet(clearFn);
+      }
+    }
     setHitRollModal(null);
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   };
@@ -6721,21 +7261,39 @@ export default function App() {
   const handleRollAttackDamage = (atk) => {
     const atkElem = atk.element || digiStats.activeForm.element || 'Neutro';
     const isX = Boolean(digiStats.isAnticorpoX);
+    const uInfo = getTamerUnarmedCombatInfo(tamer, digimon, currentSistema);
+    const isBasicZeroCost = (Number(atk.pvin) || 0) === 0;
+    const fortBonus = uInfo.hasFortalecimento ? prof : 0;
+    const spiritPulsoBonus = isFrontier && !digiStats.isHumanForm && uInfo.hasPulso && isBasicZeroCost ? 1 : 0;
+    const spiritElem = matchCanonicalElement(digiStats.activeForm?.element) || digiStats.activeForm?.element || 'Neutro';
+    const spiritElemChoices = (isFrontier && !digiStats.isHumanForm && uInfo.hasPulso && isBasicZeroCost && spiritElem !== 'Neutro' && atkElem !== spiritElem)
+      ? [atkElem, spiritElem]
+      : null;
+
     const hasTargetSet = Boolean(targetType || targetElement || targetElement2);
     const suggested = hasTargetSet
       ? calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2, isX).total
       : 0;
     setDamageRollModal({
       source: 'main_sheet',
+      sistema: currentSistema,
       sourceLabel: digiStats.activeForm.name || 'Digimon',
       digimonType: digiStats.activeForm.type || 'Livre',
       digimonElement: atkElem,
-      attrBonus: Number(digiStats.eff[atk.attr]) || 0,
+      attrBonus: (Number(digiStats.eff[atk.attr]) || 0) + fortBonus + spiritPulsoBonus,
+      fortalecimentoBonus: fortBonus,
+      spiritPulsoBonus,
       ruinBonus: digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0,
       isAnticorpoX: isX,
       xDiceBonus: getAttackXDiceBonus(atk, isX),
       effectivePvinCost: getAttackEffectivePvin(atk, isX),
       pvinCurrent: Number(tamer.pvinCurrent) || 0,
+      isCritical: false,
+      bondPunchAvailable: Boolean(isFrontier && !digiStats.isHumanForm && uInfo.isBrigao && !uInfo.bondPunchUsed),
+      bondPunchLabel: 'Golpe Espiritual (+2d6)',
+      bondPunchActive: false,
+      elementOptions: spiritElemChoices,
+      reDataEligible: Boolean(isFrontier && !digiStats.isHumanForm && uInfo.hasReDataMarcial && isBasicZeroCost),
       atk,
       selectedMod: Math.max(-2, Math.min(2, suggested))
     });
@@ -6800,21 +7358,80 @@ export default function App() {
 
     const isCrit = Boolean(modalData.isCritical);
     const res = parseAndRollDice(atk.dice, mod + ruinBonus + xDiceBonus + bondDiceBonus, attrBonus, isCrit);
-    const bondTag = bondPunchOn ? ' | 🥊 Soco de Vínculo (+2d6)' : '';
+    const isFrontierRoll = (modalData.sistema || currentSistema) === SISTEMA_FRONTIER;
+    const bondName = modalData.bondPunchLabel || (isFrontierRoll ? 'Golpe Espiritual (+2d6)' : 'Soco de Vínculo (+2d6)');
+    const bondTag = bondPunchOn ? ` | 🥊 ${bondName}` : '';
+    const fortTag = Number(modalData.fortalecimentoBonus) > 0 ? ` | Fortalecimento +${modalData.fortalecimentoBonus}` : '';
+    const spiritPulsoTag = Number(modalData.spiritPulsoBonus) > 0 ? ' | Pulso +1' : '';
+
+    let reDataTag = '';
+    const applyPostRollUpdate = (updater) => {
+      if (source === 'board_sheet' || (source === 'tamer_unarmed' && modalData.targetSheetId)) {
+        const pool = modalData.isCampaignSheet ? campaignSheets : sheets;
+        const tSh = pool.find((s) => s.id === modalData.targetSheetId);
+        if (tSh && modalData.canSpendPvin !== false) handleBoardQuickUpdateSheet(tSh, updater);
+      } else if ((source === 'main_sheet' || source === 'tamer_unarmed') && !isReadOnly) {
+        updateSheet(updater);
+      }
+    };
+
+    if (bondPunchOn || modalData.reDataEligible) {
+      let recoveredPreview = 0;
+      let capPreview = 0;
+      let nextSceneTotalPreview = 0;
+      const refSheet = (source === 'board_sheet' || (source === 'tamer_unarmed' && modalData.targetSheetId))
+        ? (modalData.isCampaignSheet ? campaignSheets : sheets).find((s) => s.id === modalData.targetSheetId)
+        : currentSheet;
+      if (refSheet && modalData.reDataEligible && res.total > 0) {
+        const refTc = computeTamerCalc(refSheet.tamer, getEntitySistema(refSheet));
+        capPreview = Math.floor(refTc.pvinMax / 2);
+        const already = Math.max(0, Number(refSheet.tamer?.reDataSceneRecovered) || 0);
+        const rawGain = isFrontierRoll ? Math.min(2, Math.floor(res.total / 2)) : Math.floor(res.total / 2);
+        recoveredPreview = Math.max(0, Math.min(rawGain, capPreview - already));
+        nextSceneTotalPreview = already + recoveredPreview;
+        if (recoveredPreview > 0) {
+          reDataTag = ` | ♻️ Re-Data Marcial: +${recoveredPreview} PVin (${nextSceneTotalPreview}/${capPreview} na cena)`;
+        } else if (capPreview > 0 && already >= capPreview) {
+          reDataTag = ` | ♻️ Re-Data Marcial: teto da cena atingido (${already}/${capPreview})`;
+        }
+      }
+
+      applyPostRollUpdate((s) => {
+        const nextT = { ...(s.tamer || {}) };
+        if (bondPunchOn) {
+          nextT.archetypeUses = { ...(nextT.archetypeUses || {}), 'arq-brigao-soco': true };
+          nextT.archetypeBuffs = {
+            ...(nextT.archetypeBuffs || {}),
+            advFlag: {
+              source: isFrontierRoll ? 'Golpe Espiritual' : 'Soco de Vínculo',
+              label: isFrontierRoll
+                ? 'Próximo ataque corpo a corpo contra o alvo tem Vantagem'
+                : '1º ataque do Digimon contra esse alvo tem Vantagem'
+            }
+          };
+        }
+        if (recoveredPreview > 0) {
+          const nextTc = computeTamerCalc(nextT, getEntitySistema(s));
+          nextT.pvinCurrent = Math.min(nextTc.pvinMax, (Number(nextT.pvinCurrent) || 0) + recoveredPreview);
+          nextT.reDataSceneRecovered = Math.min(Math.floor(nextTc.pvinMax / 2), (Number(nextT.reDataSceneRecovered) || 0) + recoveredPreview);
+        }
+        return { ...s, tamer: nextT };
+      });
+    }
 
     if (res.isMinDamage) {
       addLog({
         type: 'damage',
         title: `Dano (Raspão): ${titlePrefix} (${atkElem})`,
         total: res.total,
-        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${bondTag}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
+        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${bondTag}${fortTag}${spiritPulsoTag}${reDataTag}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
       });
     } else {
       addLog({
         type: isCrit ? 'crit' : 'damage',
-        title: `${isCrit ? '⚡ DANO CRÍTICO (2× dados)' : 'Dano'}: ${titlePrefix}${bondPunchOn ? ' + Soco de Vínculo' : ''} (${atkElem})`,
+        title: `${isCrit ? '⚡ DANO CRÍTICO (2× dados)' : 'Dano'}: ${titlePrefix}${bondPunchOn ? ` + ${bondName.split(' (')[0]}` : ''} (${atkElem})`,
         total: res.total,
-        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${isCrit ? ' | ⚡ CRÍTICO (2× dados)' : ''}${bondTag}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${isCrit ? ' | ⚡ CRÍTICO (2× dados)' : ''}${bondTag}${fortTag}${spiritPulsoTag}${reDataTag}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
         dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: attrBonus, mode: 'damage' }
       });
     }
@@ -7241,6 +7858,7 @@ export default function App() {
         })
       };
     });
+    updateSheet((s) => resetSheetTrackers(s, 'short_rest'));
     addLog({
       type: 'info',
       title: 'Descanso Curto',
@@ -7268,6 +7886,7 @@ export default function App() {
         })
       };
     });
+    updateSheet((s) => resetSheetTrackers(s, 'long_rest'));
     addLog({
       type: 'info',
       title: 'Descanso Longo',
@@ -7276,6 +7895,16 @@ export default function App() {
         : 'PV/PVin ao máximo, condições limpas e Digimons regredidos para Novato.'
     });
     showToast('Descanso Longo completo!', 'success');
+  };
+
+  const handleResetCombatScene = () => {
+    updateSheet((s) => resetSheetTrackers(s, 'scene'));
+    addLog({
+      type: 'info',
+      title: 'Fim de Combate / Nova Cena',
+      detail: 'Usos 1x/Combate e 1x/Cena do Arquétipo, buffs temporários (Veterano/Impulsivo/Vantagem) e teto de Re-Data Marcial resetados.'
+    });
+    showToast('Combate/Cena resetados (usos e buffs limpos)!', 'success');
   };
 
   // ============================================================================
@@ -8031,6 +8660,16 @@ export default function App() {
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
+                        onClick={handleResetCombatScene}
+                        disabled={isReadOnly}
+                        title="Encerrar Combate / Nova Cena (reseta usos 1x/combate, 1x/cena, buffs e Re-Data Marcial)"
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 disabled:opacity-40 border border-cyan-500/35 text-cyan-300 text-xs font-bold flex items-center gap-1 transition"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Nova Cena</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={handleShortRest}
                         disabled={isReadOnly}
                         title="Descanso Curto"
@@ -8284,7 +8923,20 @@ export default function App() {
                         </label>
                         <select
                           value={tamer.archetype}
-                          onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, archetype: e.target.value } }))}
+                          onChange={(e) => {
+                            const nextName = e.target.value;
+                            const nextSpec = getArchetypeSpec(nextName);
+                            updateSheet((s) => ({
+                              ...s,
+                              tamer: {
+                                ...s.tamer,
+                                archetype: nextName,
+                                archetypeAttr: nextSpec?.attrOptions?.[0] || null,
+                                archetypeSkill: nextSpec?.skillOptions?.[0] || null,
+                                archetypeBuffs: { veteranoActive: false, impulsivoActive: false, advFlag: null }
+                              }
+                            }));
+                          }}
                           className="mt-1 w-full bg-slate-950 border border-orange-500/40 rounded-xl px-3 py-2 text-sm font-medium text-orange-200 outline-none"
                         >
                           {activeArchetypesList.map((a) => (
@@ -8311,42 +8963,291 @@ export default function App() {
                 </div>
 
                 {expandedArchetype && selectedArchetypeObj && (() => {
+                  const arqInfo = tamerStats.archetypeInfo;
+                  const spec = arqInfo.spec;
                   const arqActions = getArchetypeActions(selectedArchetypeObj.name, currentSistema, tamer, selectedArchetypeObj.desc, digimon);
+                  const unarmedInfo = getTamerUnarmedCombatInfo(tamer, digimon, currentSistema);
+                  const tamerLowHp = (Number(tamer.hpCurrent) || 0) < (tamerStats.hpMax / 2);
+                  const digiLowHp = (Number(digimon?.hpCurrent) || 0) < (digiStats.hpMax / 2);
+                  const showVeteranoAlert = spec?.id === 'veterano_assombrado' && !arqInfo.veteranoActive && (tamerLowHp || digiLowHp);
+                  const showImpulsivoAlert = spec?.id === 'impulsivo' && !arqInfo.impulsivoActive && digiLowHp;
+                  const skillNameById = (sid) =>
+                    [...TAMER_SKILLS, ...DIGIMON_SKILLS].find((x) => x.id === sid)?.name || sid;
+
                   return (
-                    <div className="bg-slate-950/70 border border-orange-500/20 rounded-xl p-3 text-xs text-slate-300 space-y-2">
+                    <div className="bg-slate-950/75 border border-orange-500/25 rounded-xl p-3 text-xs text-slate-300 space-y-2.5">
                       <div>
                         <span className="font-bold text-orange-400 uppercase mr-2">{selectedArchetypeObj.name}:</span>
                         {selectedArchetypeObj.desc}
                       </div>
-                      {arqActions.length > 0 && (
+
+                      {spec && (
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80">
+                          <button
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => updateSheet((s) => ({
+                              ...s,
+                              tamer: { ...s.tamer, applyArchetypeAttrBonus: !s.tamer.applyArchetypeAttrBonus }
+                            }))}
+                            title={arqInfo.applyAttrBonus
+                              ? 'Bônus +1 do Arquétipo somado automaticamente (clique para modo manual se já somou nos atributos)'
+                              : 'Ficha legada: clique para somar +1 automaticamente do Arquétipo (desative se você já somou manualmente)'}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-black transition ${
+                              arqInfo.applyAttrBonus
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {arqInfo.applyAttrBonus ? '✓ +1 Atributo Auto' : '○ +1 Atributo Manual'}
+                          </button>
+
+                          {spec.attrOptions.length > 1 ? (
+                            <div className="inline-flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800">
+                              <span className="text-[10px] text-slate-400 px-1.5 font-bold">+1 em:</span>
+                              {spec.attrOptions.map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  disabled={isReadOnly}
+                                  onClick={() => updateSheet((s) => ({
+                                    ...s,
+                                    tamer: { ...s.tamer, archetypeAttr: opt }
+                                  }))}
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
+                                    arqInfo.selectedAttr === opt
+                                      ? 'bg-orange-600 text-white'
+                                      : 'text-slate-400 hover:text-white'
+                                  }`}
+                                >
+                                  {ARCHETYPE_ATTR_LABELS[opt] || opt}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-[10px] px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-orange-200 font-bold">
+                              +1 {ARCHETYPE_ATTR_LABELS[arqInfo.selectedAttr] || arqInfo.selectedAttr}
+                            </span>
+                          )}
+
+                          {spec.skillOptions.length > 1 ? (
+                            <div className="inline-flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800">
+                              <span className="text-[10px] text-slate-400 px-1.5 font-bold">Prof. grátis:</span>
+                              {spec.skillOptions.map((skOpt) => (
+                                <button
+                                  key={skOpt}
+                                  type="button"
+                                  disabled={isReadOnly}
+                                  onClick={() => updateSheet((s) => ({
+                                    ...s,
+                                    tamer: { ...s.tamer, archetypeSkill: skOpt }
+                                  }))}
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
+                                    arqInfo.selectedSkill === skOpt
+                                      ? 'bg-cyan-600 text-white'
+                                      : 'text-slate-400 hover:text-white'
+                                  }`}
+                                >
+                                  {skillNameById(skOpt)}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-[10px] px-2 py-0.5 rounded-lg bg-cyan-950/60 border border-cyan-500/35 text-cyan-200 font-bold">
+                              ★ Prof. Grátis: {skillNameById(arqInfo.selectedSkill)}{arqInfo.skillTarget === 'digimon' ? (isFrontier ? ' (Corpo Digital)' : ' (Digimon)') : ''}
+                            </span>
+                          )}
+
+                          {spec.id === 'herdeiro_corporativo' && (Number(currentSheet.inventory?.bits) || 0) < 2000 && tamer.level <= 1 && (
+                            <button
+                              type="button"
+                              disabled={isReadOnly}
+                              onClick={() => {
+                                updateSheet((s) => ({ ...s, inventory: { ...s.inventory, bits: 2000 } }));
+                                showToast('Bits iniciais ajustados para 2.000 B$ (O Herdeiro Corporativo)!', 'success');
+                              }}
+                              className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[10px] font-black"
+                            >
+                              💰 Aplicar 2.000 B$ Iniciais
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {arqInfo.passiveBadge && (
+                        <div className="text-[11px] px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 font-medium">
+                          ✦ {arqInfo.passiveBadge}
+                        </div>
+                      )}
+
+                      {(showVeteranoAlert || showImpulsivoAlert) && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/75 border border-rose-400/60 text-rose-200 text-[11px] font-bold flex items-center justify-between gap-2 animate-pulse">
+                          <span>
+                            ⚠️ PV abaixo de 50%! Você pode ativar <strong>{showVeteranoAlert ? 'Instinto Protetor (+3 CA & Imune a Medo)' : 'Determinação no Limite (+1 Atq/Res)'}</strong> agora!
+                          </span>
+                        </div>
+                      )}
+
+                      {arqInfo.advFlag && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold flex items-center justify-between gap-2">
+                          <span>✨ Vantagem Pronta ({arqInfo.advFlag.source}): {arqInfo.advFlag.label}</span>
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={() => updateSheet((s) => ({
+                                ...s,
+                                tamer: { ...s.tamer, archetypeBuffs: { ...(s.tamer?.archetypeBuffs || {}), advFlag: null } }
+                              }))}
+                              className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 hover:text-white"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {arqActions.filter((a) => !['arq-brigao-hit', 'arq-brigao-unarmed'].includes(a.id)).length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80">
                           <span className="text-[10px] font-bold uppercase text-amber-300 mr-1 flex items-center gap-1">
                             <Zap className="w-3 h-3" /> Ações do Arquétipo:
                           </span>
-                          {arqActions.map((act) => (
-                            <button
-                              key={act.id}
-                              type="button"
-                              disabled={isReadOnly}
-                              onClick={() => handleUseArchetypeAction(act)}
-                              title={act.desc}
-                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-40 ${
-                                act.pvinDelta < 0
-                                  ? 'bg-orange-600/20 hover:bg-orange-600 border-orange-500/50 text-orange-200 hover:text-white'
-                                  : act.pvinDelta > 0
-                                    ? 'bg-emerald-600/20 hover:bg-emerald-600 border-emerald-500/50 text-emerald-200 hover:text-white'
-                                    : 'bg-cyan-600/20 hover:bg-cyan-600 border-cyan-500/50 text-cyan-200 hover:text-white'
-                              }`}
-                            >
-                              {act.dice ? <Dices className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />}
-                              <span>{act.label}</span>
-                              {act.pvinDelta !== 0 && (
-                                <span className="px-1 py-[1px] rounded bg-slate-950/70 font-mono text-[10px]">
-                                  {act.pvinDelta > 0 ? `+${act.pvinDelta}` : act.pvinDelta} PVin
+                          {arqActions.filter((a) => !['arq-brigao-hit', 'arq-brigao-unarmed'].includes(a.id)).map((act) => {
+                            const isUsed = Boolean(!act.toggleBuff && act.limit && act.limit !== 'ilimitado' && arqInfo.uses?.[act.id]);
+                            return (
+                              <button
+                                key={act.id}
+                                type="button"
+                                disabled={isReadOnly || isUsed}
+                                onClick={() => handleUseArchetypeAction(act)}
+                                title={act.desc}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition disabled:opacity-45 ${
+                                  act.isActive
+                                    ? 'bg-emerald-600 border-emerald-300 text-white shadow-lg shadow-emerald-500/20'
+                                    : act.pvinDelta < 0
+                                      ? 'bg-orange-600/20 hover:bg-orange-600 border-orange-500/50 text-orange-200 hover:text-white'
+                                      : act.pvinDelta > 0
+                                        ? 'bg-emerald-600/20 hover:bg-emerald-600 border-emerald-500/50 text-emerald-200 hover:text-white'
+                                        : 'bg-cyan-600/20 hover:bg-cyan-600 border-cyan-500/50 text-cyan-200 hover:text-white'
+                                }`}
+                              >
+                                {act.dice ? <Dices className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />}
+                                <span>{act.label}</span>
+                                {act.pvinDelta !== 0 && (
+                                  <span className="px-1 py-[1px] rounded bg-slate-950/70 font-mono text-[10px]">
+                                    {act.pvinDelta > 0 ? `+${act.pvinDelta}` : act.pvinDelta} PVin
+                                  </span>
+                                )}
+                                {isUsed && (
+                                  <span className="px-1 py-[1px] rounded bg-rose-950/80 text-rose-200 text-[9px] uppercase">Usado</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {unarmedInfo.visible && (
+                        <div className="pt-2 border-t border-slate-800/80">
+                          <div className="rounded-xl bg-gradient-to-r from-orange-950/45 via-slate-950/90 to-cyan-950/40 border border-orange-500/35 p-2.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <Swords className="w-3.5 h-3.5 text-orange-400" />
+                                <span className="text-[11px] font-black uppercase text-orange-300">
+                                  Ataque Desarmado do {isFrontier ? 'Guerreiro (Forma Humana)' : 'Domador'}
                                 </span>
-                              )}
-                            </button>
-                          ))}
+                                <span className="text-[10px] font-mono font-black px-1.5 py-0.5 rounded bg-slate-900 border border-orange-500/40 text-orange-200">
+                                  {unarmedInfo.formula}
+                                </span>
+                                {unarmedInfo.comboActive && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200">
+                                    ✓ Pulso (+1d6)
+                                  </span>
+                                )}
+                                {unarmedInfo.hasFortalecimento && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/45 text-cyan-200">
+                                    ✓ Fortalecimento (+{prof})
+                                  </span>
+                                )}
+                                {unarmedInfo.hasReDataMarcial && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/45 text-sky-200">
+                                    ♻️ Re-Data ({unarmedInfo.reDataRecovered}/{unarmedInfo.reDataSceneCap} PVin)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <button
+                                  type="button"
+                                  disabled={isReadOnly}
+                                  onClick={() => handleUseArchetypeAction({
+                                    id: 'arq-brigao-hit',
+                                    kind: 'unarmed_hit',
+                                    hitBonus: unarmedInfo.hitBonus
+                                  })}
+                                  className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                >
+                                  <Crosshair className="w-3 h-3" /> Acerto ({formatMod(unarmedInfo.hitBonus)})
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isReadOnly}
+                                  onClick={() => handleUseArchetypeAction({
+                                    id: 'arq-brigao-unarmed',
+                                    label: `Ataque Desarmado (${unarmedInfo.formula})`,
+                                    dice: unarmedInfo.dice,
+                                    flatBonus: unarmedInfo.flatBonus,
+                                    elementChoice: 'Neutro',
+                                    useDamageModal: true,
+                                    unarmedInfo,
+                                    allowBondPunch: unarmedInfo.isBrigao && !isFrontier,
+                                    actionType: 'Padrão',
+                                    desc: unarmedInfo.note
+                                  })}
+                                  className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                >
+                                  <Dices className="w-3 h-3" /> Dano ({unarmedInfo.formula})
+                                </button>
+                                {unarmedInfo.hasHarmoniaBelica && (
+                                  <button
+                                    type="button"
+                                    disabled={isReadOnly}
+                                    onClick={() => {
+                                      if ((Number(tamer.pvinCurrent) || 0) < 3) { showToast('PVin insuficiente (3 PVin)!', 'error'); return; }
+                                      updateSheet((s) => ({ ...s, tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - 3) } }));
+                                      addLog({ type: 'power', title: `Harmonia Bélica (${tamer.name})`, detail: 'Ação Livre | -3 PVin — Ganha 1 Ação Padrão extra para Ataque Desarmado no mesmo turno em que o Digimon ataca!' });
+                                      showToast('Harmonia Bélica ativada (-3 PVin)!', 'success');
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-purple-600/80 hover:bg-purple-500 text-white text-[10px] font-bold"
+                                    title="Ação Livre (-3 PVin): +1 Ação Padrão para Ataque Desarmado no mesmo turno do Digimon"
+                                  >
+                                    Harmonia Bélica (-3)
+                                  </button>
+                                )}
+                                {unarmedInfo.hasEcoMarcial && (
+                                  <button
+                                    type="button"
+                                    disabled={isReadOnly}
+                                    onClick={() => {
+                                      if ((Number(tamer.pvinCurrent) || 0) < 3) { showToast('PVin insuficiente (3 PVin)!', 'error'); return; }
+                                      updateSheet((s) => ({ ...s, tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer.pvinCurrent) || 0) - 3) } }));
+                                      const res = parseAndRollDice('1d6', 0, unarmedInfo.ecoMarcialFlat);
+                                      addLog({
+                                        type: 'damage',
+                                        title: `Eco Marcial (${tamer.name} • ${unarmedInfo.partnerElem})`,
+                                        total: res.total,
+                                        detail: `${res.formula} → [${res.rolls.join(', ')}] + ${unarmedInfo.ecoMarcialFlat}${unarmedInfo.hasFortalecimento ? ' (incl. Fortalecimento)' : ''} | -3 PVin | Ação Livre`,
+                                        dice3d: { sides: 6, rolls: res.rolls, bonus: unarmedInfo.ecoMarcialFlat, mode: 'damage' }
+                                      });
+                                      showToast(`Eco Marcial: ${res.total} de dano!`, 'success');
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-purple-600/80 hover:bg-purple-500 text-white text-[10px] font-bold"
+                                    title={`Ação Livre (-3 PVin): golpe extra rápido na Forma Espiritual (${unarmedInfo.ecoMarcialFormula} de ${unarmedInfo.partnerElem})`}
+                                  >
+                                    Eco Marcial ({unarmedInfo.ecoMarcialFormula} • -3)
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -8385,59 +9286,72 @@ export default function App() {
                       { key: 'intelecto', label: 'Intelecto' },
                       { key: 'coracao', label: 'Coração' }
                     ].map((a) => (
-                      <div key={a.key} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col items-center gap-2">
-                        <button
-                          onClick={() => rollD20(`Domador: ${a.label}`, tamer.attrs[a.key])}
-                          className="text-xs font-bold uppercase text-slate-300 hover:text-cyan-300 flex items-center gap-1"
-                        >
-                          {a.label} <Dices className="w-3 h-3 text-cyan-400" />
-                        </button>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => updateSheet((s) => {
-                              const oldTc = computeTamerCalc(s.tamer);
-                              const nextAttrs = { ...s.tamer.attrs, [a.key]: Math.max(0, (Number(s.tamer.attrs[a.key]) || 0) - 1) };
-                              const nextTamerBase = { ...s.tamer, attrs: nextAttrs };
-                              const newTc = computeTamerCalc(nextTamerBase);
-                              const tHp = Math.min(newTc.hpMax, Number(s.tamer.hpCurrent) || 0);
-                              const tPvin = Math.min(newTc.pvinMax, Number(s.tamer.pvinCurrent) || 0);
-                              const nextTamer = { ...nextTamerBase, hpCurrent: tHp, pvinCurrent: tPvin };
-                              const nextDigimons = a.key === 'coracao'
-                                ? s.digimons.map((d) => {
-                                    const oldDc = computeDigimonCalc(d, s.tamer);
-                                    const newDc = computeDigimonCalc(d, nextTamer);
-                                    const curHp = Number.isFinite(Number(d.hpCurrent)) ? Number(d.hpCurrent) : oldDc.hpMax;
-                                    return { ...d, hpCurrent: Math.min(newDc.hpMax, curHp) };
-                                  })
-                                : s.digimons;
-                              return { ...s, tamer: nextTamer, digimons: nextDigimons };
-                            })}
-                            className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center"
-                          ><Minus className="w-3 h-3" /></button>
-                          <span className="text-2xl font-black text-white w-7 text-center">{tamer.attrs[a.key]}</span>
-                          <button
-                            onClick={() => updateSheet((s) => {
-                              const oldTc = computeTamerCalc(s.tamer);
-                              const nextAttrs = { ...s.tamer.attrs, [a.key]: (Number(s.tamer.attrs[a.key]) || 0) + 1 };
-                              const nextTamerBase = { ...s.tamer, attrs: nextAttrs };
-                              const newTc = computeTamerCalc(nextTamerBase);
-                              const tHp = (Number(s.tamer.hpCurrent) || 0) >= oldTc.hpMax ? newTc.hpMax : Number(s.tamer.hpCurrent) || 0;
-                              const tPvin = (Number(s.tamer.pvinCurrent) || 0) >= oldTc.pvinMax ? newTc.pvinMax : Number(s.tamer.pvinCurrent) || 0;
-                              const nextTamer = { ...nextTamerBase, hpCurrent: tHp, pvinCurrent: tPvin };
-                              const nextDigimons = a.key === 'coracao'
-                                ? s.digimons.map((d) => {
-                                    const oldDc = computeDigimonCalc(d, s.tamer);
-                                    const newDc = computeDigimonCalc(d, nextTamer);
-                                    const curHp = Number.isFinite(Number(d.hpCurrent)) ? Number(d.hpCurrent) : oldDc.hpMax;
-                                    return { ...d, hpCurrent: curHp >= oldDc.hpMax ? newDc.hpMax : curHp };
-                                  })
-                                : s.digimons;
-                              return { ...s, tamer: nextTamer, digimons: nextDigimons };
-                            })}
-                            className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center"
-                          ><Plus className="w-3 h-3" /></button>
-                        </div>
-                      </div>
+                      {(() => {
+                        const arqAdd = tamerStats.archetypeInfo?.tamerAttrBonus?.[a.key] || 0;
+                        const effVal = tamerStats.effAttrs?.[a.key] ?? (Number(tamer.attrs[a.key]) || 0);
+                        return (
+                          <div key={a.key} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col items-center gap-1.5">
+                            <button
+                              onClick={() => rollD20(`Domador: ${a.label}`, effVal)}
+                              className="text-xs font-bold uppercase text-slate-300 hover:text-cyan-300 flex items-center gap-1"
+                            >
+                              {a.label} <Dices className="w-3 h-3 text-cyan-400" />
+                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => updateSheet((s) => {
+                                  const sys = getEntitySistema(s);
+                                  const oldTc = computeTamerCalc(s.tamer, sys);
+                                  const nextAttrs = { ...s.tamer.attrs, [a.key]: Math.max(0, (Number(s.tamer.attrs[a.key]) || 0) - 1) };
+                                  const nextTamerBase = { ...s.tamer, attrs: nextAttrs };
+                                  const newTc = computeTamerCalc(nextTamerBase, sys);
+                                  const tHp = Math.min(newTc.hpMax, Number(s.tamer.hpCurrent) || 0);
+                                  const tPvin = Math.min(newTc.pvinMax, Number(s.tamer.pvinCurrent) || 0);
+                                  const nextTamer = { ...nextTamerBase, hpCurrent: tHp, pvinCurrent: tPvin };
+                                  const nextDigimons = a.key === 'coracao'
+                                    ? s.digimons.map((d) => {
+                                        const oldDc = computeDigimonCalc(d, s.tamer, null, null, sys);
+                                        const newDc = computeDigimonCalc(d, nextTamer, null, null, sys);
+                                        const curHp = Number.isFinite(Number(d.hpCurrent)) ? Number(d.hpCurrent) : oldDc.hpMax;
+                                        return { ...d, hpCurrent: Math.min(newDc.hpMax, curHp) };
+                                      })
+                                    : s.digimons;
+                                  return { ...s, tamer: nextTamer, digimons: nextDigimons };
+                                })}
+                                className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center"
+                              ><Minus className="w-3 h-3" /></button>
+                              <span className="text-2xl font-black text-white w-7 text-center">{effVal}</span>
+                              <button
+                                onClick={() => updateSheet((s) => {
+                                  const sys = getEntitySistema(s);
+                                  const oldTc = computeTamerCalc(s.tamer, sys);
+                                  const nextAttrs = { ...s.tamer.attrs, [a.key]: (Number(s.tamer.attrs[a.key]) || 0) + 1 };
+                                  const nextTamerBase = { ...s.tamer, attrs: nextAttrs };
+                                  const newTc = computeTamerCalc(nextTamerBase, sys);
+                                  const tHp = (Number(s.tamer.hpCurrent) || 0) >= oldTc.hpMax ? newTc.hpMax : Number(s.tamer.hpCurrent) || 0;
+                                  const tPvin = (Number(s.tamer.pvinCurrent) || 0) >= oldTc.pvinMax ? newTc.pvinMax : Number(s.tamer.pvinCurrent) || 0;
+                                  const nextTamer = { ...nextTamerBase, hpCurrent: tHp, pvinCurrent: tPvin };
+                                  const nextDigimons = a.key === 'coracao'
+                                    ? s.digimons.map((d) => {
+                                        const oldDc = computeDigimonCalc(d, s.tamer, null, null, sys);
+                                        const newDc = computeDigimonCalc(d, nextTamer, null, null, sys);
+                                        const curHp = Number.isFinite(Number(d.hpCurrent)) ? Number(d.hpCurrent) : oldDc.hpMax;
+                                        return { ...d, hpCurrent: curHp >= oldDc.hpMax ? newDc.hpMax : curHp };
+                                      })
+                                    : s.digimons;
+                                  return { ...s, tamer: nextTamer, digimons: nextDigimons };
+                                })}
+                                className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center"
+                              ><Plus className="w-3 h-3" /></button>
+                            </div>
+                            {arqAdd > 0 && (
+                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200">
+                                Base {tamer.attrs[a.key]} +1 Arq
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     ))}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -8528,33 +9442,61 @@ export default function App() {
               {/* Perícias + Poderes + Condições */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <section className="lg:col-span-6 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <h2 className="text-sm font-bold uppercase text-cyan-400">{isFrontier ? 'Perícias — Núcleo Humano (17)' : 'Perícias do Domador (17)'}</h2>
                     <span
-                      title="3 base + Intelecto + 1 perícia gratuita do Arquétipo"
+                      title="Cota: 3 + Intelecto (a perícia gratuita do Arquétipo NÃO consome cota)"
                       className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
-                        tamer.trainedSkills.length > tamerStats.maxSkills
+                        tamerStats.nonFreeTrainedCount > tamerStats.maxSkills
                           ? 'bg-rose-500/20 border border-rose-400/50 text-rose-200'
                           : 'bg-slate-800 text-slate-300'
                       }`}
                     >
-                      {tamer.trainedSkills.length} / {tamerStats.maxSkills} (incl. Arquétipo)
+                      {tamerStats.nonFreeTrainedCount} / {tamerStats.maxSkills}{tamerStats.freeSkillId ? ' (+1 Arq grátis)' : ''}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {TAMER_SKILLS.map((sk) => {
-                      const trained = tamer.trainedSkills.includes(sk.id);
-                      const humanBonus = (Number(tamer.attrs[sk.attr]) || 0) + (trained ? prof : 0);
+                      const isFreeArq = tamerStats.freeSkillId === sk.id;
+                      const trained = isFreeArq || tamer.trainedSkills.includes(sk.id);
+                      const impRes = isFrontier && ['fortitude', 'reflexos', 'vontade'].includes(sk.id) ? tamerStats.impulsivoResBonus : 0;
+                      const humanBonus = (Number(tamerStats.effAttrs?.[sk.attr]) || 0) + (trained ? prof : 0) + impRes;
                       const resRule = isFrontier && frontierResistances?.[sk.id];
                       const effectiveBonus = resRule ? resRule.effective : humanBonus;
                       const boostedBySpirit = Boolean(resRule && resRule.transformed && resRule.source === 'espirito');
+                      const advBadge = tamerStats.archetypeInfo?.skillBadges?.[sk.id] || '';
                       return (
                         <div key={sk.id} className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-xs ${trained ? 'bg-cyan-950/40 border-cyan-500/40 text-cyan-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}`}>
-                          <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
-                            <input type="checkbox" checked={trained} onChange={() => updateSheet((s) => ({
-                              ...s, tamer: { ...s.tamer, trainedSkills: trained ? s.tamer.trainedSkills.filter((x) => x !== sk.id) : [...s.tamer.trainedSkills, sk.id] }
-                            }))} className="accent-cyan-400" />
+                          <label className="flex items-center gap-1.5 cursor-pointer flex-1 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={trained}
+                              disabled={isFreeArq}
+                              onChange={() => {
+                                if (isFreeArq) return;
+                                updateSheet((s) => ({
+                                  ...s,
+                                  tamer: {
+                                    ...s.tamer,
+                                    trainedSkills: s.tamer.trainedSkills.includes(sk.id)
+                                      ? s.tamer.trainedSkills.filter((x) => x !== sk.id)
+                                      : [...s.tamer.trainedSkills, sk.id]
+                                  }
+                                }));
+                              }}
+                              className="accent-cyan-400"
+                            />
                             <span className="truncate font-medium">{sk.name}</span>
+                            {isFreeArq && (
+                              <span title="Proficiência gratuita do Arquétipo (não consome cota)" className="text-[9px] px-1 rounded bg-orange-500/25 border border-orange-400/50 text-orange-200 font-black shrink-0">
+                                Arq
+                              </span>
+                            )}
+                            {advBadge && (
+                              <span title={advBadge} className="text-[9px] px-1 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-black shrink-0">
+                                {sk.id === 'medicina' && tamerStats.archetypeInfo?.id === 'cuidador' ? `+${tamerStats.effAttrs.coracao} Cura` : 'Vant.'}
+                              </span>
+                            )}
                             {boostedBySpirit && (
                               <span title={`Regra do Maior Valor (Frontier): Humano ${formatMod(resRule.human)} vs Espírito ${formatMod(resRule.spirit)}`} className="text-[9px] px-1 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold shrink-0">
                                 Esp
@@ -8563,7 +9505,7 @@ export default function App() {
                           </label>
                           <button
                             onClick={() => rollD20(boostedBySpirit ? `Resistência (Maior Valor): ${sk.name}` : `Perícia: ${sk.name}`, effectiveBonus)}
-                            title={resRule?.transformed ? `Maior Valor: Humano ${formatMod(resRule.human)} / Espírito ${formatMod(resRule.spirit)}` : undefined}
+                            title={advBadge || (resRule?.transformed ? `Maior Valor: Humano ${formatMod(resRule.human)} / Espírito ${formatMod(resRule.spirit)}` : undefined)}
                             className={`ml-2 px-2 py-0.5 rounded-lg font-bold ${
                               boostedBySpirit
                                 ? 'bg-orange-600/30 hover:bg-orange-600 border border-orange-400/40 text-orange-200 hover:text-white'
@@ -8603,19 +9545,23 @@ export default function App() {
                           if (!pulsoInfo) return;
                           setDamageRollModal({
                             source: 'tamer_unarmed',
+                            sistema: currentSistema,
                             sourceLabel: tamer.name || 'Domador',
                             digimonType: 'Livre',
                             digimonElement: 'Neutro',
                             attrBonus: pulsoInfo.flatBonus,
+                            fortalecimentoBonus: pulsoInfo.hasFortalecimento ? prof : 0,
                             ruinBonus: 0,
                             isAnticorpoX: false,
                             xDiceBonus: 0,
                             effectivePvinCost: 0,
                             pvinCurrent: Number(tamer.pvinCurrent) || 0,
                             isCritical: false,
-                            bondPunchAvailable: Boolean(pulsoInfo.isBrigao && !isFrontier),
+                            bondPunchAvailable: Boolean(pulsoInfo.isBrigao && !isFrontier && !pulsoInfo.bondPunchUsed),
+                            bondPunchLabel: 'Soco de Vínculo (+2d6)',
                             bondPunchActive: false,
                             elementOptions: pulsoInfo.hasDistinctElem ? ['Neutro', pulsoInfo.partnerElem] : null,
+                            reDataEligible: Boolean(pulsoInfo.hasReDataMarcial),
                             atk: {
                               name: pulsoInfo.comboActive ? 'Ataque Desarmado (O Brigão + Pulso)' : 'Ataque Desarmado (Pulso de Combate)',
                               dice: pulsoInfo.dice,
@@ -8688,6 +9634,11 @@ export default function App() {
                     isLive={catalogs.condicoes.live}
                     onToggle={(condName) => {
                       const active = tamer.conditions.includes(condName);
+                      const normC = normalizeText(condName);
+                      if (!active && isFrontier && tamerStats.archetypeInfo?.veteranoActive && (normC.includes('ASSUSTADO') || normC.includes('AMEDRONTADO'))) {
+                        showToast('Imune a Assustado/Amedrontado enquanto Instinto Protetor (Veterano Assombrado) estiver ativo!', 'info');
+                        return;
+                      }
                       updateSheet((s) => ({
                         ...s,
                         tamer: {
@@ -9705,6 +10656,11 @@ export default function App() {
                         <div className={`text-2xl font-black ${digiStats.eff[a.key] < 0 ? 'text-rose-400' : 'text-cyan-300'}`}>
                           {digiStats.eff[a.key]}
                         </div>
+                        {a.key === 'forca' && digiStats.arqForBonus > 0 && (
+                          <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200">
+                            +1 Arquétipo (Endividado)
+                          </span>
+                        )}
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                           <span>Base (Novato):</span>
                           <button onClick={() => updateSheet((s) => {
@@ -9747,12 +10703,33 @@ export default function App() {
                 </section>
 
                 <section className="lg:col-span-7 bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <h2 className="text-sm font-bold uppercase text-cyan-400">{isFrontier ? 'Perícias — Corpo Digital (14)' : 'Perícias do Digimon (14)'}</h2>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-                      {digimon.trainedSkills.length} / {digiStats.maxSkills}
+                    <span
+                      title="Cota: 2 + Intelecto (proficiência gratuita do Arquétipo não consome cota)"
+                      className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+                        digiStats.nonFreeTrainedCount > digiStats.maxSkills
+                          ? 'bg-rose-500/20 border border-rose-400/50 text-rose-200'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {digiStats.nonFreeTrainedCount} / {digiStats.maxSkills}{digiStats.freeSkillId ? ' (+1 Arq grátis)' : ''}
                     </span>
                   </div>
+                  {(digiStats.veteranoDefBonus > 0 || digiStats.impulsivoResBonus > 0) && (
+                    <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                      {digiStats.veteranoDefBonus > 0 && (
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">
+                          🛡️ Instinto Protetor: +3 Armadura & Imune a Assustado
+                        </span>
+                      )}
+                      {digiStats.impulsivoResBonus > 0 && (
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200">
+                          🔥 Determinação no Limite: +1 Ataque & +1 Resistências
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {isFrontier && frontierResistances && (
                     <div className="bg-slate-950/80 border border-cyan-500/25 rounded-xl px-2.5 py-1.5 text-[10px] text-cyan-200 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold">Regra do Maior Valor (Resistências):</span>
@@ -9765,22 +10742,56 @@ export default function App() {
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {DIGIMON_SKILLS.map((sk) => {
-                      const trained = digimon.trainedSkills.includes(sk.id);
-                      const spiritBonus = digiStats.eff[sk.attr] + (trained ? prof : 0);
+                      const isFreeArq = digiStats.freeSkillId === sk.id;
+                      const trained = isFreeArq || digimon.trainedSkills.includes(sk.id);
+                      const isResSkill = ['fortitude', 'reflexos', 'vontade'].includes(sk.id);
+                      const impBonus = isResSkill ? (Number(digiStats.impulsivoResBonus) || 0) : 0;
+                      const spiritBonus = digiStats.eff[sk.attr] + (trained ? prof : 0) + impBonus;
                       const resRule = isFrontier && frontierResistances?.[sk.id];
                       const effectiveBonus = resRule ? resRule.effective : spiritBonus;
                       const boostedByHuman = Boolean(resRule && resRule.transformed && resRule.source === 'humano');
+                      const atletaFortBadge = isFrontier && sk.id === 'fortitude' && tamerStats.archetypeInfo?.id === 'atleta'
+                        ? 'O Atleta: Vantagem contra exaustão física (Humana e Espiritual)'
+                        : '';
                       return (
                         <div key={sk.id} className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-xs ${trained ? 'bg-orange-950/30 border-orange-500/40 text-orange-100' : 'bg-slate-950/60 border-slate-800 text-slate-300'}`}>
-                          <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
-                            <input type="checkbox" checked={trained} onChange={() => updateSheet((s) => {
-                              const d = [...s.digimons];
-                              d[effectiveDigimonIdx].trainedSkills = trained
-                                ? d[effectiveDigimonIdx].trainedSkills.filter((x) => x !== sk.id)
-                                : [...d[effectiveDigimonIdx].trainedSkills, sk.id];
-                              return { ...s, digimons: d };
-                            })} className="accent-orange-400" />
+                          <label className="flex items-center gap-1.5 cursor-pointer flex-1 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={trained}
+                              disabled={isFreeArq}
+                              onChange={() => {
+                                if (isFreeArq) return;
+                                updateSheet((s) => {
+                                  const d = [...s.digimons];
+                                  const cur = d[effectiveDigimonIdx];
+                                  d[effectiveDigimonIdx] = {
+                                    ...cur,
+                                    trainedSkills: cur.trainedSkills.includes(sk.id)
+                                      ? cur.trainedSkills.filter((x) => x !== sk.id)
+                                      : [...cur.trainedSkills, sk.id]
+                                  };
+                                  return { ...s, digimons: d };
+                                });
+                              }}
+                              className="accent-orange-400"
+                            />
                             <span className="truncate font-medium">{sk.name}</span>
+                            {isFreeArq && (
+                              <span title="Proficiência gratuita de O Escolhido Precoce (não consome cota)" className="text-[9px] px-1 rounded bg-orange-500/25 border border-orange-400/50 text-orange-200 font-black shrink-0">
+                                Arq
+                              </span>
+                            )}
+                            {atletaFortBadge && (
+                              <span title={atletaFortBadge} className="text-[9px] px-1 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-black shrink-0">
+                                Vant.
+                              </span>
+                            )}
+                            {impBonus > 0 && (
+                              <span title="O Impulsivo (Determinação no Limite): +1 em Testes de Resistência" className="text-[9px] px-1 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200 font-black shrink-0">
+                                +1 Imp
+                              </span>
+                            )}
                             {boostedByHuman && (
                               <span title={`Regra do Maior Valor (Frontier): Humano ${formatMod(resRule.human)} vs Espírito ${formatMod(resRule.spirit)}`} className="text-[9px] px-1 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-bold shrink-0">
                                 Hum
@@ -9788,8 +10799,8 @@ export default function App() {
                             )}
                           </label>
                           <button
-                            onClick={() => rollD20(`${digiStats.activeForm.name}: ${sk.name}${resRule?.transformed ? ' (Maior Valor)' : ''}`, effectiveBonus)}
-                            title={resRule?.transformed ? `Maior Valor: Humano ${formatMod(resRule.human)} / Espírito ${formatMod(resRule.spirit)}` : undefined}
+                            onClick={() => rollD20(`${digiStats.activeForm.name}: ${sk.name}${resRule?.transformed ? ' (Maior Valor)' : ''}${impBonus ? ' (+1 Impulsivo)' : ''}`, effectiveBonus)}
+                            title={atletaFortBadge || (resRule?.transformed ? `Maior Valor: Humano ${formatMod(resRule.human)} / Espírito ${formatMod(resRule.spirit)}` : undefined)}
                             className={`ml-2 px-2 py-0.5 rounded-lg font-bold ${
                               boostedByHuman
                                 ? 'bg-cyan-600/30 hover:bg-cyan-600 border border-cyan-400/40 text-cyan-200 hover:text-white'
@@ -10100,6 +11111,15 @@ export default function App() {
                   isLive={catalogs.condicoes.live}
                   onToggle={(condName) => {
                     const active = digimon.conditions.includes(condName);
+                    const normC = normalizeText(condName);
+                    if (!active && isConditionBlockedByAnticorpoX(condName, digiStats.isAnticorpoX)) {
+                      showToast(`Imune a ${condName} (Resiliência Mutante do Anticorpo X)!`, 'info');
+                      return;
+                    }
+                    if (!active && tamerStats.archetypeInfo?.veteranoActive && (normC.includes('ASSUSTADO') || normC.includes('AMEDRONTADO'))) {
+                      showToast('Imune a Assustado/Amedrontado (Instinto Protetor — Veterano Assombrado)!', 'info');
+                      return;
+                    }
                     updateSheet((s) => {
                       const d = [...s.digimons];
                       const dIdx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
@@ -10267,15 +11287,42 @@ export default function App() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => updateSheet((s) => ({
-                              ...s,
-                              inventory: {
-                                ...s.inventory,
-                                items: s.inventory.items
-                                  .map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x))
-                                  .filter((x) => (Number(x.qty) || 0) > 0)
+                            onClick={() => {
+                              updateSheet((s) => ({
+                                ...s,
+                                inventory: {
+                                  ...s.inventory,
+                                  items: s.inventory.items
+                                    .map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x))
+                                    .filter((x) => (Number(x.qty) || 0) > 0)
+                                }
+                              }));
+                              const descNorm = normalizeText(`${it.name} ${it.desc}`);
+                              const isHealItem = descNorm.includes('PV') && (descNorm.includes('CURA') || descNorm.includes('RECUPERA') || descNorm.includes('RESTAURA'));
+                              const isCuidador = tamerStats.archetypeInfo?.id === 'cuidador';
+                              const cuidadorBonus = isCuidador ? tamerStats.effAttrs.coracao : 0;
+                              if (isHealItem) {
+                                const parts = parseDamageFormulaParts(it.desc || '');
+                                if (parts.hasDice) {
+                                  const res = parseAndRollDice(parts.dice, 0, parts.bonus + cuidadorBonus);
+                                  addLog({
+                                    type: 'power',
+                                    title: `💚 Item Usado: ${it.name}`,
+                                    total: res.total,
+                                    detail: `Cura ${res.formula} → [${res.rolls.join(', ')}]${parts.bonus ? ` + ${parts.bonus}` : ''}${cuidadorBonus ? ` + ${cuidadorBonus} (O Cuidador: Coração)` : ''} = ${res.total} PV`,
+                                    dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: parts.bonus + cuidadorBonus, mode: 'quick' }
+                                  });
+                                  showToast(`${it.name}: +${res.total} PV${cuidadorBonus ? ` (incl. +${cuidadorBonus} Cuidador)` : ''}!`, 'success');
+                                  return;
+                                }
                               }
-                            }))}
+                              addLog({
+                                type: 'info',
+                                title: `Item Usado: ${it.name}`,
+                                detail: `${it.desc || 'Consumido da mochila (-1).'}${isHealItem && cuidadorBonus ? ` | O Cuidador: +${cuidadorBonus} PV extra (Coração)` : ''}`
+                              });
+                              showToast(`${it.name} usado (-1).`, 'info');
+                            }}
                             className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
                           >
                             Usar (-1)
@@ -11513,8 +12560,12 @@ export default function App() {
           isCritical={Boolean(damageRollModal.isCritical)}
           onToggleCritical={() => setDamageRollModal((prev) => (prev ? { ...prev, isCritical: !prev.isCritical } : null))}
           bondPunchAvailable={Boolean(damageRollModal.bondPunchAvailable)}
+          bondPunchLabel={damageRollModal.bondPunchLabel || 'Soco de Vínculo (+2d6)'}
           bondPunchActive={Boolean(damageRollModal.bondPunchActive)}
           onToggleBondPunch={() => setDamageRollModal((prev) => (prev ? { ...prev, bondPunchActive: !prev.bondPunchActive } : null))}
+          fortalecimentoBonus={Number(damageRollModal.fortalecimentoBonus) || 0}
+          spiritPulsoBonus={Number(damageRollModal.spiritPulsoBonus) || 0}
+          reDataEligible={Boolean(damageRollModal.reDataEligible)}
           elementOptions={damageRollModal.elementOptions || null}
           onChangeElement={(el) => setDamageRollModal((prev) => (prev ? { ...prev, digimonElement: el, atk: { ...prev.atk, element: el } } : null))}
           onChangeMod={(mod) => setDamageRollModal((prev) => (prev ? { ...prev, selectedMod: mod } : null))}
@@ -12056,6 +13107,11 @@ function HitRollModal({ modal, onChange, onConfirm, onClose }) {
               <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono font-bold">
                 Base: {modal.attrLabel || formatMod(baseBonus)}
               </span>
+              {modal.advFlagSource && (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-black">
+                  ✨ Vantagem ativa ({modal.advFlagSource})
+                </span>
+              )}
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800">
@@ -12165,7 +13221,8 @@ function HitRollModal({ modal, onChange, onConfirm, onClose }) {
 
 function DamageRollModal({
   atk, sourceLabel = '', selectedMod, isCritical = false, onToggleCritical,
-  bondPunchAvailable = false, bondPunchActive = false, onToggleBondPunch,
+  bondPunchAvailable = false, bondPunchLabel = 'Soco de Vínculo (+2d6)', bondPunchActive = false, onToggleBondPunch,
+  fortalecimentoBonus = 0, spiritPulsoBonus = 0, reDataEligible = false,
   elementOptions = null, onChangeElement,
   onChangeMod, digimonType, digimonElement,
   attrBonus, ruinBonus, isAnticorpoX = false, xDiceBonus = 0, effectivePvinCost = undefined,
@@ -12235,6 +13292,21 @@ function DamageRollModal({
               {isAnticorpoX && (
                 <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 font-black">
                   ⚡ Fator-X{xDiceBonus > 0 ? ' (+2d)' : ''} • Ignora Resist. Elemental
+                </span>
+              )}
+              {fortalecimentoBonus > 0 && (
+                <span className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/45 text-cyan-200 font-bold">
+                  +Prof (+{fortalecimentoBonus}) Fortalecimento
+                </span>
+              )}
+              {spiritPulsoBonus > 0 && (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-bold">
+                  +1 Pulso de Combate
+                </span>
+              )}
+              {reDataEligible && (
+                <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/45 text-sky-200 font-bold">
+                  ♻️ Re-Data Marcial Auto
                 </span>
               )}
               {cost > 0 && (
@@ -12323,7 +13395,7 @@ function DamageRollModal({
                   <Flame className={`w-4 h-4 shrink-0 ${bondPunchActive ? 'text-orange-400' : 'text-slate-500'}`} />
                   <div>
                     <div className="text-xs sm:text-sm font-black flex items-center gap-1.5 flex-wrap">
-                      <span>Soco de Vínculo (+2d6)</span>
+                      <span>{bondPunchLabel}</span>
                       <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-500/35">-2 PVin</span>
                       <span className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-black ${
                         bondPunchActive ? 'bg-orange-400 text-slate-950' : 'bg-slate-800 text-slate-400'
@@ -16794,7 +17866,7 @@ function CampaignDashboard({
   const getQuickSheetSummary = (sh) => {
     const sys = getEntitySistema(sh);
     const t = sh.tamer || {};
-    const tc = computeTamerCalc(t);
+    const tc = computeTamerCalc(t, sys);
     const d0 = sh.digimons?.[0];
     const dc = d0 ? computeDigimonCalc(d0, t, null, null, sys) : null;
     const digiName = sys === SISTEMA_FRONTIER
@@ -17831,7 +18903,7 @@ function TokenMiniSheet({
     const shIsFrontier = shSistema === SISTEMA_FRONTIER;
     const t = linkedSheet.tamer || {};
     const d = linkedSheet.digimons?.[shIsFrontier ? 0 : digiIdx] || linkedSheet.digimons?.[0];
-    const tc = computeTamerCalc(t);
+    const tc = computeTamerCalc(t, shSistema);
     const dc = d ? computeDigimonCalc(d, t, null, null, shSistema) : null;
     const miniFrontierRes = shIsFrontier ? computeFrontierResistances(t, d, dc) : null;
     const prof = tc.prof;
@@ -18676,8 +19748,10 @@ function TokenMiniSheet({
                     if (skillSearch.trim() && !normalizeText(sk.name).includes(normalizeText(skillSearch))) return false;
                     return true;
                   }).map((sk) => {
-                    const trained = (d.trainedSkills || []).includes(sk.id);
-                    const rawBonus = (Number(dc.eff[sk.attr]) || 0) + (trained ? prof : 0);
+                    const isFreeArq = dc.freeSkillId === sk.id;
+                    const trained = isFreeArq || (d.trainedSkills || []).includes(sk.id);
+                    const impRes = ['fortitude', 'reflexos', 'vontade'].includes(sk.id) ? (Number(dc.impulsivoResBonus) || 0) : 0;
+                    const rawBonus = (Number(dc.eff[sk.attr]) || 0) + (trained ? prof : 0) + impRes;
                     const resInfo = shIsFrontier ? miniFrontierRes?.[sk.id] : null;
                     const bonus = resInfo ? resInfo.effective : rawBonus;
                     const usedMaiorValor = Boolean(resInfo && resInfo.transformed && resInfo.source === 'humano');
@@ -18802,35 +19876,73 @@ function TokenMiniSheet({
 
               {(() => {
                 const miniArqActs = getArchetypeActions(t.archetype, shSistema, t, '', d);
-                if (!miniArqActs.length) return null;
+                const miniUnarmed = getTamerUnarmedCombatInfo(t, d, shSistema);
+                const extraActs = [...miniArqActs];
+                if (miniUnarmed.visible && !miniUnarmed.isBrigao) {
+                  extraActs.unshift(
+                    {
+                      id: 'arq-brigao-hit',
+                      label: `Acerto Desarmado (${formatMod(miniUnarmed.hitBonus)})`,
+                      pvinDelta: 0,
+                      kind: 'unarmed_hit',
+                      hitBonus: miniUnarmed.hitBonus,
+                      desc: `Acerto desarmado (Pulso de Combate): 1d20 ${formatMod(miniUnarmed.hitBonus)}`
+                    },
+                    {
+                      id: 'arq-brigao-unarmed',
+                      label: `Dano Desarmado (${miniUnarmed.formula})`,
+                      pvinDelta: 0,
+                      dice: miniUnarmed.dice,
+                      flatBonus: miniUnarmed.flatBonus,
+                      elementChoice: 'Neutro',
+                      useDamageModal: true,
+                      unarmedInfo: miniUnarmed,
+                      allowBondPunch: false,
+                      desc: miniUnarmed.note
+                    }
+                  );
+                }
+                if (!extraActs.length) return null;
                 return (
                   <div className="bg-slate-950/90 border border-orange-500/30 rounded-xl p-2 space-y-1.5">
-                    <div className="text-[10px] font-black uppercase text-orange-300 truncate">
-                      Arquétipo: {t.archetype}
+                    <div className="text-[10px] font-black uppercase text-orange-300 truncate flex items-center justify-between gap-1">
+                      <span>Arquétipo: {t.archetype}</span>
+                      {tc.archetypeInfo?.advFlag && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
+                          ✨ Vantagem
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-1">
-                      {miniArqActs.map((act) => (
-                        <button
-                          key={act.id}
-                          type="button"
-                          onClick={() => onUseArchetypeAction?.(act, linkedSheet)}
-                          title={act.desc}
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition ${
-                            act.pvinDelta < 0
-                              ? 'bg-orange-600/20 hover:bg-orange-600 border-orange-500/50 text-orange-200 hover:text-white'
-                              : act.pvinDelta > 0
-                                ? 'bg-emerald-600/20 hover:bg-emerald-600 border-emerald-500/50 text-emerald-200 hover:text-white'
-                                : 'bg-cyan-600/20 hover:bg-cyan-600 border-cyan-500/50 text-cyan-200 hover:text-white'
-                          }`}
-                        >
-                          <span>{act.label}</span>
-                          {act.pvinDelta !== 0 && (
-                            <span className="font-mono text-[9px] opacity-90">
-                              ({act.pvinDelta > 0 ? `+${act.pvinDelta}` : act.pvinDelta})
-                            </span>
-                          )}
-                        </button>
-                      ))}
+                      {extraActs.map((act) => {
+                        const isUsed = Boolean(!act.toggleBuff && act.limit && act.limit !== 'ilimitado' && tc.archetypeInfo?.uses?.[act.id]);
+                        return (
+                          <button
+                            key={act.id}
+                            type="button"
+                            disabled={isUsed}
+                            onClick={() => onUseArchetypeAction?.(act, linkedSheet)}
+                            title={act.desc}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition disabled:opacity-45 ${
+                              act.isActive
+                                ? 'bg-emerald-600 border-emerald-300 text-white'
+                                : act.pvinDelta < 0
+                                  ? 'bg-orange-600/20 hover:bg-orange-600 border-orange-500/50 text-orange-200 hover:text-white'
+                                  : act.pvinDelta > 0
+                                    ? 'bg-emerald-600/20 hover:bg-emerald-600 border-emerald-500/50 text-emerald-200 hover:text-white'
+                                    : 'bg-cyan-600/20 hover:bg-cyan-600 border-cyan-500/50 text-cyan-200 hover:text-white'
+                            }`}
+                          >
+                            <span>{act.label}</span>
+                            {act.pvinDelta !== 0 && (
+                              <span className="font-mono text-[9px] opacity-90">
+                                ({act.pvinDelta > 0 ? `+${act.pvinDelta}` : act.pvinDelta})
+                              </span>
+                            )}
+                            {isUsed && <span className="text-[8px] uppercase text-rose-200">[Usado]</span>}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -18847,11 +19959,11 @@ function TokenMiniSheet({
                   <button
                     key={a.key}
                     type="button"
-                    onClick={() => onRollD20?.(`${t.name || 'Domador'}: ${a.label}`, Number(t.attrs?.[a.key]) || 0)}
+                    onClick={() => onRollD20?.(`${t.name || 'Domador'}: ${a.label}`, Number(tc.effAttrs?.[a.key]) || 0)}
                     className="bg-slate-950 hover:bg-cyan-950/60 border border-slate-800 hover:border-cyan-400 rounded-lg py-1.5 text-center transition"
                   >
                     <span className="text-[9px] font-bold text-slate-400 block">{a.label}</span>
-                    <span className="text-sm font-black text-cyan-200">{formatMod(Number(t.attrs?.[a.key]) || 0)}</span>
+                    <span className="text-sm font-black text-cyan-200">{formatMod(Number(tc.effAttrs?.[a.key]) || 0)}</span>
                   </button>
                 ))}
               </div>
@@ -18893,8 +20005,10 @@ function TokenMiniSheet({
                     if (skillSearch.trim() && !normalizeText(sk.name).includes(normalizeText(skillSearch))) return false;
                     return true;
                   }).map((sk) => {
-                    const trained = (t.trainedSkills || []).includes(sk.id);
-                    const rawBonus = (Number(t.attrs?.[sk.attr]) || 0) + (trained ? prof : 0);
+                    const isFreeArq = tc.freeSkillId === sk.id;
+                    const trained = isFreeArq || (t.trainedSkills || []).includes(sk.id);
+                    const impRes = shIsFrontier && ['fortitude', 'reflexos', 'vontade'].includes(sk.id) ? (tc.impulsivoResBonus || 0) : 0;
+                    const rawBonus = (Number(tc.effAttrs?.[sk.attr]) || 0) + (trained ? prof : 0) + impRes;
                     const resInfo = shIsFrontier ? miniFrontierRes?.[sk.id] : null;
                     const bonus = resInfo ? resInfo.effective : rawBonus;
                     const usedSpiritVal = Boolean(resInfo && resInfo.transformed && resInfo.source === 'espirito');
@@ -20337,10 +21451,13 @@ function TacticalBoard({
     await onUpdateInitiative?.(
       { active: false, round: 1, currentIndex: 0, entries: [] },
       activeScene?.id,
-      { type: 'info', title: 'Combate Encerrado', detail: `Rastreador de iniciativa limpo na cena "${activeScene?.name || 'Cena'}".` }
+      { type: 'info', title: 'Combate Encerrado', detail: `Rastreador de iniciativa limpo na cena "${activeScene?.name || 'Cena'}" e usos 1x/combate resetados.` }
     );
-    showToast('Combate encerrado e iniciativa limpa.', 'info');
-  }, [isGM, onUpdateInitiative, activeScene, showToast]);
+    (campaignSheets || []).forEach((sh) => {
+      onBoardQuickUpdateSheet?.(sh, (s) => resetSheetTrackers(s, 'combat'));
+    });
+    showToast('Combate encerrado, iniciativa limpa e usos 1x/combate resetados!', 'info');
+  }, [isGM, onUpdateInitiative, activeScene, campaignSheets, onBoardQuickUpdateSheet, showToast]);
 
   // Biblioteca Unificada de Tokens Pixel-Art (Bestiário + Frontier + Catálogo Oficial + public/tokens/<slug>.png)
   const pixelLibraryItems = useMemo(() => {
