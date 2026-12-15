@@ -9586,11 +9586,10 @@ export default function App() {
                       { key: 'coragem', label: 'Coragem' },
                       { key: 'intelecto', label: 'Intelecto' },
                       { key: 'coracao', label: 'Coração' }
-                    ].map((a) => (
-                      {(() => {
-                        const arqAdd = tamerStats.archetypeInfo?.tamerAttrBonus?.[a.key] || 0;
-                        const effVal = tamerStats.effAttrs?.[a.key] ?? (Number(tamer.attrs[a.key]) || 0);
-                        return (
+                    ].map((a) => {
+                      const arqAdd = tamerStats.archetypeInfo?.tamerAttrBonus?.[a.key] || 0;
+                      const effVal = tamerStats.effAttrs?.[a.key] ?? (Number(tamer.attrs[a.key]) || 0);
+                      return (
                           <div key={a.key} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col items-center gap-1.5">
                             <button
                               onClick={() => rollD20(`Domador: ${a.label}`, effVal)}
@@ -9651,9 +9650,8 @@ export default function App() {
                               </span>
                             )}
                           </div>
-                        );
-                      })()}
-                    ))}
+                      );
+                    })}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
