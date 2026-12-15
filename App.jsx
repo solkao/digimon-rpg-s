@@ -113,6 +113,70 @@ const generateInviteCode = () => {
   return code;
 };
 
+// Gera código exclusivo para Co-Mestres vinculado ao ID da mesa (ex.: DIGI-7K9P2A-GM4X)
+const generateGmInviteCode = (baseInviteCode) => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `${String(baseInviteCode || '').trim().toUpperCase()}-GM${suffix}`;
+};
+
+// Interpreta código digitado (Jogador: DIGI-XXXXXX | Co-Mestre: DIGI-XXXXXX-GMYYYY)
+const parseCampaignJoinCode = (rawCode) => {
+  const fullCode = String(rawCode || '').trim().toUpperCase();
+  const gmMatch = fullCode.match(/^(DIGI-[A-Z0-9]+)-GM[A-Z0-9]+$/);
+  if (gmMatch) {
+    return { campaignId: gmMatch[1], isGmCode: true, fullCode };
+  }
+  return { campaignId: fullCode, isGmCode: false, fullCode };
+};
+
+// Extrai lista limpa de e-mails separados por vírgula, ponto e vírgula ou quebra de linha
+const parseEmailList = (raw) => {
+  const seen = new Set();
+  const list = [];
+  String(raw || '')
+    .split(/[,;
+
+\s]+/)
+    .forEach((part) => {
+      const em = part.trim().toLowerCase();
+      if (em && em.includes('@') && em.includes('.') && !seen.has(em)) {
+        seen.add(em);
+        list.push(em);
+      }
+    });
+  return list;
+};
+
+// Permissões de Mestre (Criador ou Co-Mestre autorizado por UID ou E-mail)
+const isCampaignCreator = (camp, u) => Boolean(camp && u && camp.gmId === u.uid);
+
+const isUserCampaignGM = (camp, u) => {
+  if (!camp || !u) return false;
+  if (camp.gmId === u.uid) return true;
+  if (Array.isArray(camp.coGmIds) && camp.coGmIds.includes(u.uid)) return true;
+  const uEmail = String(u.email || '').trim().toLowerCase();
+  if (
+    uEmail &&
+    Array.isArray(camp.coGmEmails) &&
+    camp.coGmEmails.some((em) => String(em || '').trim().toLowerCase() === uEmail)
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const getCampaignGmCount = (camp) => {
+  if (!camp) return 1;
+  const extraUids = Array.isArray(camp.coGmIds)
+    ? camp.coGmIds.filter((uid) => uid && uid !== camp.gmId)
+    : [];
+  return 1 + extraUids.length;
+};
+
 // Mensagens amigáveis para códigos de erro do Firebase Auth
 const translateAuthError = (code) => {
   switch (code) {
@@ -4783,7 +4847,43 @@ export default function App() {
     [campaigns, activeCampaignId]
   );
 
-  const isGM = Boolean(activeCampaign && user && activeCampaign.gmId === user.uid);
+  const isGM = useMemo(
+    () => isUserCampaignGM(activeCampaign, user),
+    [activeCampaign, user]
+  );
+  const isCreatorGM = useMemo(
+    () => isCampaignCreator(activeCampaign, user),
+    [activeCampaign, user]
+  );
+
+  // Auto-sincroniza perfil do membro e elevação automática por e-mail pré-autorizado em coGmEmails
+  useEffect(() => {
+    if (!activeCampaign || !user || !db) return;
+    const uEmail = String(user.email || '').trim().toLowerCase();
+    const uName = user.displayName || user.email?.split('@')[0] || 'Membro';
+    const curProfile = activeCampaign.memberProfiles?.[user.uid];
+    const needsProfileSync = !curProfile || curProfile.name !== uName || (uEmail && curProfile.email !== uEmail);
+    const authorizedByEmail = Boolean(
+      uEmail &&
+      Array.isArray(activeCampaign.coGmEmails) &&
+      activeCampaign.coGmEmails.some((em) => String(em || '').trim().toLowerCase() === uEmail)
+    );
+    const needsCoGmSync = Boolean(
+      authorizedByEmail &&
+      activeCampaign.gmId !== user.uid &&
+      !(Array.isArray(activeCampaign.coGmIds) && activeCampaign.coGmIds.includes(user.uid))
+    );
+    if (!needsProfileSync && !needsCoGmSync) return;
+
+    const patch = {};
+    if (needsProfileSync) {
+      patch[`memberProfiles.${user.uid}`] = { name: uName, email: uEmail };
+    }
+    if (needsCoGmSync) {
+      patch.coGmIds = arrayUnion(user.uid);
+    }
+    updateDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id), patch).catch(() => {});
+  }, [activeCampaign, user]);
 
   // Escuta fichas e rolagens da Mesa ativa em tempo real
   useEffect(() => {
@@ -5536,7 +5636,13 @@ export default function App() {
   // ============================================================================
   // AÇÕES DAS MESAS / AVENTURAS (MESTRE & JOGADORES)
   // ============================================================================
-  const handleCreateCampaign = useCallback(async (name, description = '', bannerImage = '', sistema = SISTEMA_LIVRO1) => {
+  const handleCreateCampaign = useCallback(async (
+    name,
+    description = '',
+    bannerImage = '',
+    sistema = SISTEMA_LIVRO1,
+    options = {}
+  ) => {
     if (!user || !db) {
       showToast('Faça login na sua conta para criar uma Mesa.', 'error');
       return false;
@@ -5547,19 +5653,32 @@ export default function App() {
       return false;
     }
     const validSistema = sistema === SISTEMA_FRONTIER ? SISTEMA_FRONTIER : SISTEMA_LIVRO1;
+    const allowCoGms = options?.allowCoGms !== false;
+    const coGmEmails = parseEmailList(options?.coGmEmailsRaw || '');
+    const gmName = user.displayName || user.email?.split('@')[0] || 'Mestre';
+    const gmEmail = String(user.email || '').trim().toLowerCase();
     try {
       const inviteCode = generateInviteCode();
+      const gmInviteCode = allowCoGms ? generateGmInviteCode(inviteCode) : '';
       const now = Date.now();
-      const cleanBanner = isValidImageUrl(bannerImage) ? String(bannerImage).trim() : '';
+      const normalizedBanner = bannerImage ? normalizeImageUrl(String(bannerImage).trim()) : '';
+      const cleanBanner = isValidImageUrl(normalizedBanner) ? normalizedBanner : '';
       const campaignObj = {
         id: inviteCode,
         inviteCode,
+        gmInviteCode,
+        allowCoGms,
         sistema: validSistema,
         name: cleanName,
         description: String(description || '').trim(),
         bannerImage: cleanBanner,
         gmId: user.uid,
-        gmName: user.displayName || user.email?.split('@')[0] || 'Mestre',
+        gmName,
+        coGmIds: [],
+        coGmEmails,
+        memberProfiles: {
+          [user.uid]: { name: gmName, email: gmEmail }
+        },
         memberIds: [user.uid],
         createdAt: now,
         updatedAt: now
@@ -5568,7 +5687,12 @@ export default function App() {
       setActiveCampaignId(inviteCode);
       setCampaignView('dashboard');
       setCampaignsModalOpen(false);
-      showToast(`Mesa "${cleanName}" criada! Código: ${inviteCode}`, 'success');
+      showToast(
+        allowCoGms
+          ? `Mesa "${cleanName}" criada! Código Jogador: ${inviteCode} • Co-Mestres liberado!`
+          : `Mesa "${cleanName}" criada! Código: ${inviteCode}`,
+        'success'
+      );
       return true;
     } catch (err) {
       console.error('Erro ao criar mesa:', err);
@@ -5580,8 +5704,8 @@ export default function App() {
   const handleTogglePlayersViewAllies = useCallback(async (campaignId, nextAllow) => {
     if (!user || !db || !campaignId) return false;
     const camp = campaigns.find((c) => c.id === campaignId);
-    if (!camp || camp.gmId !== user.uid) {
-      showToast('Apenas o Mestre pode alterar esta permissão.', 'error');
+    if (!camp || !isUserCampaignGM(camp, user)) {
+      showToast('Apenas Mestres da mesa podem alterar esta permissão.', 'error');
       return false;
     }
     try {
@@ -5592,7 +5716,7 @@ export default function App() {
       showToast(
         nextAllow
           ? 'Jogadores agora podem visualizar as fichas dos aliados (somente leitura)!'
-          : 'Visibilidade das fichas dos aliados desativada (apenas o Mestre e o dono veem).',
+          : 'Visibilidade das fichas dos aliados desativada (apenas os Mestres e o dono veem).',
         'success'
       );
       return true;
@@ -5606,11 +5730,12 @@ export default function App() {
   const handleUpdateCampaignBanner = useCallback(async (campaignId, bannerImage = '') => {
     if (!user || !db || !campaignId) return false;
     const camp = campaigns.find((c) => c.id === campaignId);
-    if (!camp || camp.gmId !== user.uid) {
-      showToast('Apenas o Mestre pode alterar o banner da mesa.', 'error');
+    if (!camp || !isUserCampaignGM(camp, user)) {
+      showToast('Apenas Mestres da mesa podem alterar o banner.', 'error');
       return false;
     }
-    const cleanBanner = bannerImage ? (isValidImageUrl(bannerImage) ? String(bannerImage).trim() : '') : '';
+    const normalizedBanner = bannerImage ? normalizeImageUrl(String(bannerImage).trim()) : '';
+    const cleanBanner = normalizedBanner ? (isValidImageUrl(normalizedBanner) ? normalizedBanner : '') : '';
     if (bannerImage && !cleanBanner) {
       showToast('Informe uma imagem válida (upload ou link http/https).', 'error');
       return false;
@@ -5629,31 +5754,197 @@ export default function App() {
     }
   }, [user, campaigns, showToast]);
 
+  const handleToggleCoGm = useCallback(async (campaignId, targetUid, targetName = '', targetEmail = '', makeGm = true) => {
+    if (!user || !db || !campaignId || !targetUid) return false;
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (!camp || !isUserCampaignGM(camp, user)) {
+      showToast('Apenas Mestres podem gerenciar a equipe de Mestres.', 'error');
+      return false;
+    }
+    if (targetUid === camp.gmId) {
+      showToast('O Mestre criador da mesa não pode ser removido.', 'info');
+      return false;
+    }
+    try {
+      const cleanEmail = String(targetEmail || '').trim().toLowerCase();
+      const patch = {
+        coGmIds: makeGm ? arrayUnion(targetUid) : arrayRemove(targetUid),
+        updatedAt: Date.now()
+      };
+      if (targetName || cleanEmail) {
+        patch[`memberProfiles.${targetUid}`] = {
+          name: targetName || camp.memberProfiles?.[targetUid]?.name || 'Membro',
+          email: cleanEmail || camp.memberProfiles?.[targetUid]?.email || ''
+        };
+      }
+      if (!makeGm && cleanEmail) {
+        patch.coGmEmails = arrayRemove(cleanEmail);
+      }
+      await updateDoc(doc(db, 'artifacts', appId, 'campaigns', campaignId), patch);
+      showToast(
+        makeGm
+          ? `${targetName || 'Membro'} agora é Co-Mestre desta mesa!`
+          : `Acesso de Co-Mestre removido de ${targetName || 'Membro'}.`,
+        'success'
+      );
+      return true;
+    } catch (err) {
+      console.error('Erro ao alterar Co-Mestre:', err);
+      showToast('Não foi possível atualizar os Co-Mestres. Verifique as Regras do Firestore.', 'error');
+      return false;
+    }
+  }, [user, campaigns, showToast]);
+
+  const handleAddCoGmEmail = useCallback(async (campaignId, rawEmail) => {
+    if (!user || !db || !campaignId) return false;
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (!camp || !isUserCampaignGM(camp, user)) {
+      showToast('Apenas Mestres podem autorizar novos Co-Mestres.', 'error');
+      return false;
+    }
+    const emails = parseEmailList(rawEmail);
+    if (emails.length === 0) {
+      showToast('Digite um e-mail válido (ex.: mestre@gmail.com).', 'error');
+      return false;
+    }
+    try {
+      const profiles = camp.memberProfiles || {};
+      const matchedUids = Object.entries(profiles)
+        .filter(([uid, prof]) => uid !== camp.gmId && emails.includes(String(prof?.email || '').trim().toLowerCase()))
+        .map(([uid]) => uid);
+      const patch = {
+        coGmEmails: arrayUnion(...emails),
+        updatedAt: Date.now()
+      };
+      if (matchedUids.length > 0) {
+        patch.coGmIds = arrayUnion(...matchedUids);
+      }
+      await updateDoc(doc(db, 'artifacts', appId, 'campaigns', campaignId), patch);
+      showToast(
+        emails.length === 1
+          ? `E-mail ${emails[0]} autorizado como Co-Mestre!`
+          : `${emails.length} e-mails autorizados como Co-Mestres!`,
+        'success'
+      );
+      return true;
+    } catch (err) {
+      console.error('Erro ao adicionar e-mail de Co-Mestre:', err);
+      showToast('Não foi possível adicionar o e-mail de Co-Mestre.', 'error');
+      return false;
+    }
+  }, [user, campaigns, showToast]);
+
+  const handleRemoveCoGmEmail = useCallback(async (campaignId, emailToRemove) => {
+    if (!user || !db || !campaignId || !emailToRemove) return false;
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (!camp || !isUserCampaignGM(camp, user)) {
+      showToast('Apenas Mestres podem remover e-mails autorizados.', 'error');
+      return false;
+    }
+    const cleanEmail = String(emailToRemove).trim().toLowerCase();
+    try {
+      const profiles = camp.memberProfiles || {};
+      const matchedUids = Object.entries(profiles)
+        .filter(([uid, prof]) => uid !== camp.gmId && String(prof?.email || '').trim().toLowerCase() === cleanEmail)
+        .map(([uid]) => uid);
+      const patch = {
+        coGmEmails: arrayRemove(cleanEmail),
+        updatedAt: Date.now()
+      };
+      if (matchedUids.length > 0) {
+        patch.coGmIds = arrayRemove(...matchedUids);
+      }
+      await updateDoc(doc(db, 'artifacts', appId, 'campaigns', campaignId), patch);
+      showToast(`E-mail ${cleanEmail} removido da lista de Co-Mestres.`, 'info');
+      return true;
+    } catch (err) {
+      console.error('Erro ao remover e-mail de Co-Mestre:', err);
+      showToast('Não foi possível remover o e-mail.', 'error');
+      return false;
+    }
+  }, [user, campaigns, showToast]);
+
+  const handleRegenerateGmInviteCode = useCallback(async (campaignId, enable = true) => {
+    if (!user || !db || !campaignId) return false;
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (!camp || !isUserCampaignGM(camp, user)) {
+      showToast('Apenas Mestres podem gerenciar o código de Co-Mestre.', 'error');
+      return false;
+    }
+    try {
+      const nextCode = enable ? generateGmInviteCode(camp.inviteCode || camp.id) : '';
+      await updateDoc(doc(db, 'artifacts', appId, 'campaigns', campaignId), {
+        allowCoGms: Boolean(enable),
+        gmInviteCode: nextCode,
+        updatedAt: Date.now()
+      });
+      showToast(
+        enable
+          ? `Novo código de Co-Mestre gerado: ${nextCode}`
+          : 'Código de convite de Co-Mestre desativado.',
+        'success'
+      );
+      return true;
+    } catch (err) {
+      console.error('Erro ao gerar código de Co-Mestre:', err);
+      showToast('Não foi possível atualizar o código de Co-Mestre.', 'error');
+      return false;
+    }
+  }, [user, campaigns, showToast]);
+
   const handleJoinCampaign = useCallback(async (rawCode) => {
     if (!user || !db) {
       showToast('Faça login na sua conta para entrar em uma Mesa.', 'error');
       return false;
     }
-    const code = String(rawCode || '').trim().toUpperCase();
-    if (!code) {
+    const parsed = parseCampaignJoinCode(rawCode);
+    if (!parsed.campaignId) {
       showToast('Digite o código de convite da mesa.', 'error');
       return false;
     }
     try {
-      const campRef = doc(db, 'artifacts', appId, 'campaigns', code);
+      const campRef = doc(db, 'artifacts', appId, 'campaigns', parsed.campaignId);
       const snap = await getDoc(campRef);
       if (!snap.exists()) {
         showToast('Mesa não encontrada. Confira o código de convite com o Mestre.', 'error');
         return false;
       }
-      await updateDoc(campRef, {
+      const campData = snap.data() || {};
+      const uEmail = String(user.email || '').trim().toLowerCase();
+      const uName = user.displayName || user.email?.split('@')[0] || 'Membro';
+      const preAuthorizedGm = Boolean(
+        uEmail &&
+        Array.isArray(campData.coGmEmails) &&
+        campData.coGmEmails.some((em) => String(em || '').trim().toLowerCase() === uEmail)
+      );
+
+      let grantCoGm = preAuthorizedGm;
+      if (parsed.isGmCode) {
+        if (campData.allowCoGms === false || !campData.gmInviteCode || campData.gmInviteCode !== parsed.fullCode) {
+          showToast('Código de Co-Mestre inválido ou desativado. Peça o código atualizado ao Mestre da mesa.', 'error');
+          return false;
+        }
+        grantCoGm = true;
+      }
+
+      const patch = {
         memberIds: arrayUnion(user.uid),
+        [`memberProfiles.${user.uid}`]: { name: uName, email: uEmail },
         updatedAt: Date.now()
-      });
-      setActiveCampaignId(code);
+      };
+      if (grantCoGm && campData.gmId !== user.uid) {
+        patch.coGmIds = arrayUnion(user.uid);
+      }
+      await updateDoc(campRef, patch);
+      setActiveCampaignId(parsed.campaignId);
       setCampaignView('dashboard');
       setCampaignsModalOpen(false);
-      showToast(`Você entrou na mesa "${snap.data().name}"!`, 'success');
+      showToast(
+        grantCoGm
+          ? `Você entrou na mesa "${campData.name}" como Co-Mestre!`
+          : `Você entrou na mesa "${campData.name}"!`,
+        'success'
+      );
       return true;
     } catch (err) {
       console.error('Erro ao entrar na mesa:', err);
@@ -5732,25 +6023,32 @@ export default function App() {
 
   const handleLeaveOrDeleteCampaign = useCallback((camp) => {
     if (!user || !db) return;
-    const ownerIsMe = camp.gmId === user.uid;
+    const creatorIsMe = isCampaignCreator(camp, user);
     setConfirmModal({
-      title: ownerIsMe ? 'Excluir Mesa' : 'Sair da Mesa',
-      message: ownerIsMe
-        ? `Tem certeza que deseja excluir a mesa "${camp.name}"?`
+      title: creatorIsMe ? 'Excluir Mesa' : 'Sair da Mesa',
+      message: creatorIsMe
+        ? `Tem certeza que deseja excluir a mesa "${camp.name}" permanentemente?`
         : `Deseja sair da mesa "${camp.name}"? Você poderá entrar de novo depois usando o código.`,
       onConfirm: async () => {
         try {
           const ref = doc(db, 'artifacts', appId, 'campaigns', camp.id);
-          if (ownerIsMe) {
+          if (creatorIsMe) {
             await deleteDoc(ref);
           } else {
-            await updateDoc(ref, { memberIds: arrayRemove(user.uid), updatedAt: Date.now() });
+            const leavePatch = {
+              memberIds: arrayRemove(user.uid),
+              coGmIds: arrayRemove(user.uid),
+              updatedAt: Date.now()
+            };
+            const uEmail = String(user.email || '').trim().toLowerCase();
+            if (uEmail) leavePatch.coGmEmails = arrayRemove(uEmail);
+            await updateDoc(ref, leavePatch);
           }
           if (activeCampaignId === camp.id) {
             setActiveCampaignId(null);
             setCampaignView('dashboard');
           }
-          showToast(ownerIsMe ? 'Mesa excluída.' : 'Você saiu da mesa.', 'info');
+          showToast(creatorIsMe ? 'Mesa excluída.' : 'Você saiu da mesa.', 'info');
         } catch {
           showToast('Não foi possível concluir a ação.', 'error');
         } finally {
@@ -8470,6 +8768,7 @@ export default function App() {
               campaign={activeCampaign}
               currentUserId={user?.uid}
               isGM={isGM}
+              isCreatorGM={isCreatorGM}
               campaignSheets={campaignSheets}
               personalSheets={sheets}
               tokenCount={activeSceneTokens.length}
@@ -8486,6 +8785,10 @@ export default function App() {
               onDeleteSheet={handleDeleteCampaignSheet}
               onUpdateBanner={(bannerImg) => handleUpdateCampaignBanner(activeCampaign.id, bannerImg)}
               onTogglePlayersViewAllies={(nextAllow) => handleTogglePlayersViewAllies(activeCampaign.id, nextAllow)}
+              onToggleCoGm={(uid, name, email, makeGm) => handleToggleCoGm(activeCampaign.id, uid, name, email, makeGm)}
+              onAddCoGmEmail={(rawEmail) => handleAddCoGmEmail(activeCampaign.id, rawEmail)}
+              onRemoveCoGmEmail={(em) => handleRemoveCoGmEmail(activeCampaign.id, em)}
+              onRegenerateGmInviteCode={(enable) => handleRegenerateGmInviteCode(activeCampaign.id, enable)}
               showToast={showToast}
             />
           )}
@@ -11992,6 +12295,7 @@ export default function App() {
               activeCampaignId={activeCampaignId}
               onOpenLogin={() => setAuthModalOpen(true)}
               onCreateCampaign={handleCreateCampaign}
+              onUpdateCampaignBanner={handleUpdateCampaignBanner}
               onJoinCampaign={handleJoinCampaign}
               onOpenCampaign={(campId, viewMode = 'dashboard') => {
                 setActiveCampaignId(campId);
@@ -12643,6 +12947,7 @@ export default function App() {
           onClose={() => setCampaignsModalOpen(false)}
           onOpenLogin={() => { setCampaignsModalOpen(false); setAuthModalOpen(true); }}
           onCreateCampaign={handleCreateCampaign}
+          onUpdateCampaignBanner={handleUpdateCampaignBanner}
           onJoinCampaign={handleJoinCampaign}
           onOpenCampaign={(campId) => {
             setActiveCampaignId(campId);
@@ -17460,21 +17765,27 @@ function SystemPickerCards({ value = SISTEMA_LIVRO1, onChange, compact = false }
 // ============================================================================
 function CampaignsModal({
   user, campaigns, activeCampaignId, onClose, onOpenLogin,
-  onCreateCampaign, onJoinCampaign, onOpenCampaign, onCopyCode, onLeaveOrDelete, showToast
+  onCreateCampaign, onUpdateCampaignBanner, onJoinCampaign, onOpenCampaign, onCopyCode, onLeaveOrDelete, showToast
 }) {
   const [newSistema, setNewSistema] = useState(SISTEMA_LIVRO1);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newBanner, setNewBanner] = useState('');
+  const [allowCoGms, setAllowCoGms] = useState(true);
+  const [coGmEmailsInput, setCoGmEmailsInput] = useState('');
   const [bannerUrlInput, setBannerUrlInput] = useState('');
   const [showBannerUrlBox, setShowBannerUrlBox] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [editingBannerCampId, setEditingBannerCampId] = useState(null);
+  const [editBannerUrl, setEditBannerUrl] = useState('');
+  const [savingEditBanner, setSavingEditBanner] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
   const bannerFileRef = useRef(null);
+  const editBannerFileRef = useRef(null);
 
-  const gmCampaigns = campaigns.filter((c) => user && c.gmId === user.uid);
-  const playerCampaigns = campaigns.filter((c) => user && c.gmId !== user.uid);
+  const gmCampaigns = campaigns.filter((c) => isUserCampaignGM(c, user));
+  const playerCampaigns = campaigns.filter((c) => user && !isUserCampaignGM(c, user));
 
   const handleBannerFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -17530,11 +17841,16 @@ function CampaignsModal({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setBusy(true);
-                  const ok = await onCreateCampaign(newName, newDesc, newBanner, newSistema);
+                  const ok = await onCreateCampaign(newName, newDesc, newBanner, newSistema, {
+                    allowCoGms,
+                    coGmEmailsRaw: coGmEmailsInput
+                  });
                   if (ok) {
                     setNewName('');
                     setNewDesc('');
                     setNewBanner('');
+                    setAllowCoGms(true);
+                    setCoGmEmailsInput('');
                     setNewSistema(SISTEMA_LIVRO1);
                     setBannerUrlInput('');
                     setShowBannerUrlBox(false);
@@ -17652,6 +17968,28 @@ function CampaignsModal({
                   )}
                 </div>
 
+                {/* Co-Mestres (Modo Guilda) */}
+                <div className="rounded-lg bg-slate-900/90 border border-amber-500/25 p-2 space-y-1.5">
+                  <label className="flex items-center gap-2 text-[11px] font-bold text-amber-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allowCoGms}
+                      onChange={(e) => setAllowCoGms(e.target.checked)}
+                      className="accent-amber-500 rounded"
+                    />
+                    <span>Permitir outros Mestres (Modo Guilda)</span>
+                  </label>
+                  {allowCoGms && (
+                    <input
+                      type="text"
+                      placeholder="E-mails de Co-Mestres (opcional, sep. por vírgula)"
+                      value={coGmEmailsInput}
+                      onChange={(e) => setCoGmEmailsInput(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-md px-2 py-1 text-[11px] text-white outline-none"
+                    />
+                  )}
+                </div>
+
                 <button
                   type="submit"
                   disabled={busy || uploadingBanner}
@@ -17673,18 +18011,18 @@ function CampaignsModal({
               >
                 <div className="space-y-2.5">
                   <div className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
-                    <Users className="w-4 h-4" /> Entrar em uma Mesa (Jogador)
+                    <Users className="w-4 h-4" /> Entrar em uma Mesa (Jogador ou Co-Mestre)
                   </div>
                   <input
                     type="text"
                     required
-                    placeholder="Código de convite (ex.: DIGI-7K9P2A)"
+                    placeholder="Código Jogador ou Co-Mestre (ex.: DIGI-7K9P2A)"
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                     className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs font-mono uppercase outline-none"
                   />
                   <p className="text-[11px] text-slate-400">
-                    Peça o código ao Mestre. Suas fichas nessa mesa só podem ser editadas por você.
+                    Use o código normal para jogar, ou o <strong>Código de Co-Mestre</strong> (-GM...) para narrar junto na mesma mesa.
                   </p>
                 </div>
                 <button
@@ -17708,12 +18046,15 @@ function CampaignsModal({
                 </p>
               ) : gmCampaigns.map((c) => {
                 const hasBanner = isValidImageUrl(c.bannerImage);
+                const creatorIsMe = isCampaignCreator(c, user);
+                const isEditingThisBanner = editingBannerCampId === c.id;
+                const totalGms = getCampaignGmCount(c);
                 return (
                   <div
                     key={c.id}
                     className={`relative overflow-hidden rounded-xl border transition ${
                       hasBanner ? 'p-3.5 min-h-[78px]' : 'p-3'
-                    } flex flex-wrap items-center justify-between gap-2 ${
+                    } space-y-2 ${
                       c.id === activeCampaignId ? 'bg-amber-950/30 border-amber-400 shadow-lg shadow-amber-950/40' : 'bg-slate-950/80 border-slate-800 hover:border-amber-500/50'
                     }`}
                   >
@@ -17728,25 +18069,128 @@ function CampaignsModal({
                         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070b14]/92 via-[#070b14]/72 to-[#070b14]/65" />
                       </>
                     )}
-                    <div className="relative z-10 min-w-0 flex-1">
-                      <div className="text-sm font-black text-white flex items-center gap-2 flex-wrap drop-shadow">
-                        <span className="truncate">{c.name}</span>
-                        <SystemBadge sistema={getEntitySistema(c)} />
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900/90 border border-cyan-500/30 text-cyan-300">{c.inviteCode}</span>
+                    <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-black text-white flex items-center gap-2 flex-wrap drop-shadow">
+                          <span className="truncate">{c.name}</span>
+                          <SystemBadge sistema={getEntitySistema(c)} />
+                          {!creatorIsMe && (
+                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200">
+                              CO-MESTRE
+                            </span>
+                          )}
+                          {totalGms > 1 && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/40 text-purple-200">
+                              {totalGms} Mestres
+                            </span>
+                          )}
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900/90 border border-cyan-500/30 text-cyan-300">{c.inviteCode}</span>
+                        </div>
+                        {c.description && <p className="text-[11px] text-slate-200/90 truncate drop-shadow mt-0.5">{c.description}</p>}
                       </div>
-                      {c.description && <p className="text-[11px] text-slate-200/90 truncate drop-shadow mt-0.5">{c.description}</p>}
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        {onUpdateCampaignBanner && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditingThisBanner) {
+                                setEditingBannerCampId(null);
+                              } else {
+                                setEditingBannerCampId(c.id);
+                                setEditBannerUrl(c.bannerImage?.startsWith('http') ? c.bannerImage : '');
+                              }
+                            }}
+                            className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-amber-500/40 text-amber-200 text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm"
+                            title="Alterar banner desta mesa"
+                          >
+                            <Camera className="w-3 h-3" /> Banner
+                          </button>
+                        )}
+                        <button type="button" onClick={() => onCopyCode(c.inviteCode)} className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-cyan-300 text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm">
+                          <Copy className="w-3 h-3" /> Código
+                        </button>
+                        <button type="button" onClick={() => onOpenCampaign(c.id)} className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow">
+                          Abrir Painel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onLeaveOrDelete(c)}
+                          className="p-1.5 text-rose-300 bg-slate-950/60 hover:bg-rose-950 rounded-lg backdrop-blur-sm"
+                          title={creatorIsMe ? 'Excluir mesa' : 'Sair da mesa'}
+                        >
+                          {creatorIsMe ? <Trash2 className="w-3.5 h-3.5" /> : <LogOut className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
                     </div>
-                    <div className="relative z-10 flex items-center gap-1.5 shrink-0">
-                      <button onClick={() => onCopyCode(c.inviteCode)} className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-cyan-300 text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm">
-                        <Copy className="w-3 h-3" /> Código
-                      </button>
-                      <button onClick={() => onOpenCampaign(c.id)} className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow">
-                        Abrir Painel
-                      </button>
-                      <button onClick={() => onLeaveOrDelete(c)} className="p-1.5 text-rose-300 bg-slate-950/60 hover:bg-rose-950 rounded-lg backdrop-blur-sm" title="Excluir mesa">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+
+                    {isEditingThisBanner && (
+                      <div className="relative z-10 bg-slate-950/95 border border-amber-500/40 rounded-lg p-2.5 flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={savingEditBanner}
+                          onClick={() => editBannerFileRef.current?.click()}
+                          className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <Upload className="w-3 h-3" /> {savingEditBanner ? 'Salvando...' : 'Enviar Imagem'}
+                        </button>
+                        <input
+                          ref={editBannerFileRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            setSavingEditBanner(true);
+                            try {
+                              const dataUrl = await compressBannerImageFile(f);
+                              const ok = await onUpdateCampaignBanner(c.id, dataUrl);
+                              if (ok) setEditingBannerCampId(null);
+                            } catch {
+                              showToast?.('Erro ao processar imagem do banner.', 'error');
+                            } finally {
+                              setSavingEditBanner(false);
+                              e.target.value = '';
+                            }
+                          }}
+                        />
+                        <input
+                          type="url"
+                          placeholder="Ou cole URL (https://...)"
+                          value={editBannerUrl}
+                          onChange={(e) => setEditBannerUrl(e.target.value)}
+                          className="flex-1 min-w-[140px] bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-white outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingEditBanner}
+                          onClick={async () => {
+                            setSavingEditBanner(true);
+                            const ok = await onUpdateCampaignBanner(c.id, editBannerUrl.trim());
+                            if (ok) setEditingBannerCampId(null);
+                            setSavingEditBanner(false);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold"
+                        >
+                          Aplicar
+                        </button>
+                        {hasBanner && (
+                          <button
+                            type="button"
+                            disabled={savingEditBanner}
+                            onClick={async () => {
+                              setSavingEditBanner(true);
+                              const ok = await onUpdateCampaignBanner(c.id, '');
+                              if (ok) setEditingBannerCampId(null);
+                              setSavingEditBanner(false);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11px] font-bold"
+                          >
+                            Remover
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -17811,10 +18255,12 @@ function CampaignsModal({
 // SUBCOMPONENTE: PAINEL DA MESA (VISÃO DO MESTRE & VISÃO DO JOGADOR)
 // ============================================================================
 function CampaignDashboard({
-  campaign, currentUserId = null, isGM, campaignSheets, personalSheets, tokenCount = 0,
+  campaign, currentUserId = null, isGM, isCreatorGM = false, campaignSheets, personalSheets, tokenCount = 0,
   allySheetsBlockedByRules = false, onOpenBoard,
   onCopyCode, onOpenSheet, onCreateBlank, onImportPersonal, onDeleteSheet,
-  onUpdateBanner, onTogglePlayersViewAllies, showToast
+  onUpdateBanner, onTogglePlayersViewAllies,
+  onToggleCoGm, onAddCoGmEmail, onRemoveCoGmEmail, onRegenerateGmInviteCode,
+  showToast
 }) {
   const playersCanViewAllies = campaign.playersCanViewAllies !== false;
   const mySheets = useMemo(
@@ -17843,7 +18289,55 @@ function CampaignDashboard({
   const [editingBanner, setEditingBanner] = useState(false);
   const [bannerUrlDraft, setBannerUrlDraft] = useState('');
   const [savingBanner, setSavingBanner] = useState(false);
+  const [showCoGmPanel, setShowCoGmPanel] = useState(false);
+  const [coGmEmailDraft, setCoGmEmailDraft] = useState('');
+  const [savingCoGm, setSavingCoGm] = useState(false);
   const dashBannerFileRef = useRef(null);
+
+  const coGmIdsList = useMemo(
+    () => (Array.isArray(campaign.coGmIds) ? campaign.coGmIds.filter((uid) => uid && uid !== campaign.gmId) : []),
+    [campaign.coGmIds, campaign.gmId]
+  );
+  const coGmEmailsList = useMemo(
+    () => (Array.isArray(campaign.coGmEmails) ? campaign.coGmEmails : []),
+    [campaign.coGmEmails]
+  );
+  const totalGmsCount = 1 + coGmIdsList.length;
+
+  // Lista consolidada de membros conhecidos da mesa (memberIds + memberProfiles + donos de fichas)
+  const campaignMembersList = useMemo(() => {
+    const byUid = new Map();
+    const profiles = campaign.memberProfiles || {};
+    const addMember = (uid, fallbackName = '', fallbackEmail = '') => {
+      if (!uid) return;
+      const existing = byUid.get(uid);
+      const prof = profiles[uid] || {};
+      const name = prof.name || fallbackName || existing?.name || (uid === campaign.gmId ? (campaign.gmName || 'Mestre') : `Membro ${uid.slice(0, 6)}`);
+      const email = prof.email || fallbackEmail || existing?.email || '';
+      byUid.set(uid, {
+        uid,
+        name,
+        email,
+        isCreator: uid === campaign.gmId,
+        isCoGm: uid !== campaign.gmId && (
+          coGmIdsList.includes(uid) ||
+          (email && coGmEmailsList.some((em) => String(em || '').trim().toLowerCase() === email.toLowerCase()))
+        )
+      });
+    };
+    addMember(campaign.gmId, campaign.gmName || 'Mestre');
+    (campaign.memberIds || []).forEach((uid) => addMember(uid));
+    coGmIdsList.forEach((uid) => addMember(uid));
+    (campaignSheets || []).forEach((sh) => {
+      if (sh.ownerId) addMember(sh.ownerId, sh.ownerName || sh.tamer?.name || '');
+    });
+    return Array.from(byUid.values()).sort((a, b) => {
+      if (a.isCreator) return -1;
+      if (b.isCreator) return 1;
+      if (a.isCoGm !== b.isCoGm) return a.isCoGm ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [campaign, coGmIdsList, coGmEmailsList, campaignSheets]);
 
   const hasBanner = isValidImageUrl(campaign.bannerImage);
 
@@ -17899,21 +18393,45 @@ function CampaignDashboard({
               <span className={`text-[11px] font-black px-2 py-0.5 rounded-lg backdrop-blur-sm ${
                 isGM ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50' : 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50'
               }`}>
-                {isGM ? 'PAINEL DO MESTRE (EDIÇÃO LIBERADA)' : 'ÁREA DO JOGADOR'}
+                {isGM
+                  ? (isCreatorGM ? 'PAINEL DO MESTRE (CRIADOR)' : 'PAINEL DO CO-MESTRE (EDIÇÃO LIBERADA)')
+                  : 'ÁREA DO JOGADOR'}
               </span>
               <SystemBadge sistema={campSistema} size="sm" />
-              <span className="text-xs text-slate-300 drop-shadow">Mestre: <strong className="text-white">{campaign.gmName}</strong></span>
+              <span className="text-xs text-slate-300 drop-shadow">
+                Mestre{totalGmsCount > 1 ? 's' : ''}: <strong className="text-white">{campaign.gmName}</strong>
+                {totalGmsCount > 1 ? <span className="text-amber-300 font-bold"> (+{totalGmsCount - 1} Co-Mestre{totalGmsCount > 2 ? 's' : ''})</span> : null}
+              </span>
               {isGM && onUpdateBanner && (
                 <button
                   type="button"
                   onClick={() => {
                     setEditingBanner((p) => !p);
+                    setShowCoGmPanel(false);
                     setBannerUrlDraft(campaign.bannerImage?.startsWith('http') ? campaign.bannerImage : '');
                   }}
                   className="px-2 py-0.5 rounded-lg bg-slate-950/80 hover:bg-slate-900 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm transition"
                 >
                   <Camera className="w-3 h-3 text-amber-400" />
                   <span>{hasBanner ? 'Alterar Banner' : 'Adicionar Banner'}</span>
+                </button>
+              )}
+              {isGM && onToggleCoGm && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCoGmPanel((p) => !p);
+                    setEditingBanner(false);
+                  }}
+                  className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 backdrop-blur-sm transition ${
+                    showCoGmPanel
+                      ? 'bg-purple-600 border-purple-300 text-white'
+                      : 'bg-slate-950/80 hover:bg-slate-900 border-purple-400/50 text-purple-200'
+                  }`}
+                  title="Dar acesso de Mestre para outros narradores na mesma mesa (Modo Guilda)"
+                >
+                  <Crown className="w-3 h-3 text-amber-300" />
+                  <span>Co-Mestres ({totalGmsCount})</span>
                 </button>
               )}
               {isGM && onTogglePlayersViewAllies && (
@@ -18024,6 +18542,183 @@ function CampaignDashboard({
           </div>
         )}
 
+        {/* Painel de Equipe de Mestres (Co-Mestres — Modo Guilda) */}
+        {isGM && showCoGmPanel && (
+          <div className="relative z-10 bg-slate-950/92 backdrop-blur-md border border-purple-500/45 rounded-xl p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+              <div>
+                <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                  <Crown className="w-4 h-4" /> Equipe de Mestres desta Mesa (Modo Guilda)
+                </span>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Co-Mestres podem narrar no Tabuleiro VTT, editar fichas, usar Bestiário/Névoa e alterar o banner da mesa. Apenas o criador pode excluir a mesa.
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowCoGmPanel(false)} className="text-slate-400 hover:text-white p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* 1. Código de Convite Exclusivo para Co-Mestres */}
+            <div className="rounded-xl bg-slate-900/90 border border-amber-500/35 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5 min-w-[200px]">
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 block">
+                  Código de Convite para Outro Mestre
+                </span>
+                {campaign.allowCoGms !== false && campaign.gmInviteCode ? (
+                  <div className="text-sm font-mono font-black text-amber-200 tracking-wider">
+                    {campaign.gmInviteCode}
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-slate-400">
+                    Código de Co-Mestre desativado. Clique em "Gerar Código de Mestre" para convidar outro narrador.
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {campaign.allowCoGms !== false && campaign.gmInviteCode && (
+                  <button
+                    type="button"
+                    onClick={() => onCopyCode?.(campaign.gmInviteCode)}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-black flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" /> Copiar Código Mestre
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={savingCoGm}
+                  onClick={async () => {
+                    setSavingCoGm(true);
+                    await onRegenerateGmInviteCode?.(true);
+                    setSavingCoGm(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 text-[11px] font-bold flex items-center gap-1"
+                  title="Gera um novo código de Mestre (revoga o anterior)"
+                >
+                  <RefreshCw className="w-3 h-3" /> {campaign.gmInviteCode ? 'Novo Código' : 'Gerar Código de Mestre'}
+                </button>
+                {campaign.allowCoGms !== false && campaign.gmInviteCode && (
+                  <button
+                    type="button"
+                    disabled={savingCoGm}
+                    onClick={async () => {
+                      setSavingCoGm(true);
+                      await onRegenerateGmInviteCode?.(false);
+                      setSavingCoGm(false);
+                    }}
+                    className="px-2 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11px] font-bold"
+                  >
+                    Desativar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 2. Autorizar Co-Mestre por E-mail */}
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                Autorizar Co-Mestre por E-mail (funciona mesmo antes de entrar na mesa)
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="text"
+                  placeholder="mestre2@gmail.com (pode separar vários por vírgula)"
+                  value={coGmEmailDraft}
+                  onChange={(e) => setCoGmEmailDraft(e.target.value)}
+                  className="flex-1 min-w-[200px] bg-slate-900 border border-slate-700 focus:border-purple-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={savingCoGm || !coGmEmailDraft.trim()}
+                  onClick={async () => {
+                    setSavingCoGm(true);
+                    const ok = await onAddCoGmEmail?.(coGmEmailDraft);
+                    if (ok) setCoGmEmailDraft('');
+                    setSavingCoGm(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Autorizar E-mail
+                </button>
+              </div>
+              {coGmEmailsList.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {coGmEmailsList.map((em) => (
+                    <span key={em} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-purple-950/70 border border-purple-400/45 text-purple-200 text-[11px] font-semibold">
+                      <Mail className="w-3 h-3 text-purple-300" />
+                      <span>{em}</span>
+                      <button
+                        type="button"
+                        disabled={savingCoGm}
+                        onClick={async () => {
+                          setSavingCoGm(true);
+                          await onRemoveCoGmEmail?.(em);
+                          setSavingCoGm(false);
+                        }}
+                        className="text-rose-300 hover:text-white"
+                        title="Remover autorização deste e-mail"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 3. Membros na Mesa (Promover / Remover Co-Mestre em 1 clique) */}
+            <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                Membros na Mesa ({campaignMembersList.length})
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1">
+                {campaignMembersList.map((m) => (
+                  <div
+                    key={m.uid}
+                    className={`rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2 text-xs ${
+                      m.isCreator || m.isCoGm
+                        ? 'bg-amber-950/25 border-amber-500/35'
+                        : 'bg-slate-900/80 border-slate-800'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate flex items-center gap-1.5">
+                        <span className="truncate">{m.name}</span>
+                        {m.isCreator && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 font-black shrink-0">CRIADOR</span>
+                        )}
+                        {m.isCoGm && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 font-black shrink-0">CO-MESTRE</span>
+                        )}
+                      </div>
+                      {m.email && <div className="text-[10px] text-slate-400 truncate">{m.email}</div>}
+                    </div>
+                    {!m.isCreator && (
+                      <button
+                        type="button"
+                        disabled={savingCoGm}
+                        onClick={async () => {
+                          setSavingCoGm(true);
+                          await onToggleCoGm?.(m.uid, m.name, m.email, !m.isCoGm);
+                          setSavingCoGm(false);
+                        }}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black shrink-0 border transition ${
+                          m.isCoGm
+                            ? 'bg-rose-950/70 hover:bg-rose-900 border-rose-500/45 text-rose-200'
+                            : 'bg-amber-600/25 hover:bg-amber-600 border-amber-400/50 text-amber-200 hover:text-white'
+                        }`}
+                      >
+                        {m.isCoGm ? 'Remover Mestre' : '+ Tornar Mestre'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {onOpenBoard && (
           <div className="relative z-10 pt-2.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs text-slate-200 flex items-center gap-2 drop-shadow">
@@ -18046,53 +18741,62 @@ function CampaignDashboard({
         )}
       </section>
 
-      {/* Ações do Jogador: Criar Ficha Nova ou Importar Ficha Pessoal */}
-      {!isGM && (
-        <section className="bg-slate-900/80 border border-cyan-500/25 rounded-2xl p-4 space-y-3">
-          <h3 className="text-sm font-bold uppercase text-cyan-300">Suas Fichas nesta Aventura</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={onCreateBlank}
-              className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" /> Criar Nova Ficha na Mesa
-            </button>
+      {/* Ações de Personagem: Liberado para Jogadores, Mestres e Co-Mestres (Modo Guilda) */}
+      <section className="bg-slate-900/80 border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold uppercase text-cyan-300 flex items-center gap-1.5">
+            <UserPlus className="w-4 h-4" />
+            <span>{isGM ? 'Criar / Importar Seu Personagem nesta Mesa (Modo Guilda)' : 'Suas Fichas nesta Aventura'}</span>
+          </h3>
+          {isGM && (
+            <span className="text-[11px] text-slate-400">
+              Mestres também podem ter fichas próprias na mesa para jogar quando outro Mestre narrar!
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onCreateBlank}
+            className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" /> Criar Nova Ficha na Mesa
+          </button>
 
-            {compatiblePersonalSheets.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
-                <select
-                  value={selectedImportId}
-                  onChange={(e) => setSelectedImportId(e.target.value)}
-                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none"
-                >
-                  {compatiblePersonalSheets.map((ps) => (
-                    <option key={ps.id} value={ps.id}>
-                      {ps.tamer?.name || (isCampFrontier ? 'Guerreiro' : 'Domador')} (Nv {ps.tamer?.level || 1})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  onClick={() => {
-                    const found = compatiblePersonalSheets.find((ps) => ps.id === selectedImportId) || compatiblePersonalSheets[0];
-                    if (found) onImportPersonal(found);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/30 text-cyan-200 text-xs font-bold"
-                >
-                  Copiar Ficha Pessoal p/ Mesa
-                </button>
-              </div>
-            ) : incompatibleCount > 0 ? (
-              <span className="text-[11px] text-amber-300/90">
-                Suas {incompatibleCount} ficha(s) pessoal(is) são de outro livro. Crie uma nova ficha compatível acima ({isCampFrontier ? 'Livro 2: Frontier' : 'Livro 1: Base'}).
-              </span>
-            ) : null}
-          </div>
-        </section>
-      )}
+          {compatiblePersonalSheets.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <select
+                value={selectedImportId}
+                onChange={(e) => setSelectedImportId(e.target.value)}
+                className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none"
+              >
+                {compatiblePersonalSheets.map((ps) => (
+                  <option key={ps.id} value={ps.id}>
+                    {ps.tamer?.name || (isCampFrontier ? 'Guerreiro' : 'Domador')} (Nv {ps.tamer?.level || 1})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const found = compatiblePersonalSheets.find((ps) => ps.id === selectedImportId) || compatiblePersonalSheets[0];
+                  if (found) onImportPersonal(found);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/30 text-cyan-200 text-xs font-bold"
+              >
+                Copiar Ficha Pessoal p/ Mesa
+              </button>
+            </div>
+          ) : incompatibleCount > 0 ? (
+            <span className="text-[11px] text-amber-300/90">
+              Suas {incompatibleCount} ficha(s) pessoal(is) são de outro livro. Crie uma nova ficha compatível acima ({isCampFrontier ? 'Livro 2: Frontier' : 'Livro 1: Base'}).
+            </span>
+          ) : null}
+        </div>
+      </section>
 
       {/* Grid de Fichas da Mesa (Ao Vivo) */}
       {(() => {
-        const primaryList = isGM ? campaignSheets : mySheets;
         const renderSheetCard = (sh, isOwnCard) => {
           const sum = getQuickSheetSummary(sh);
           return (
@@ -18100,7 +18804,7 @@ function CampaignDashboard({
               key={sh.id}
               className={`bg-slate-900/90 border rounded-2xl p-4 space-y-3 transition ${
                 isOwnCard
-                  ? 'border-cyan-500/30 hover:border-cyan-400/60'
+                  ? 'border-cyan-500/35 hover:border-cyan-400/70'
                   : 'border-purple-500/25 hover:border-purple-400/60'
               }`}
             >
@@ -18117,20 +18821,26 @@ function CampaignDashboard({
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-sm font-black text-white truncate">{sh.tamer?.name || (sum.sys === SISTEMA_FRONTIER ? 'Guerreiro' : 'Domador')}</span>
                       <SystemBadge sistema={sum.sys} />
+                      {isOwnCard && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-black">
+                          MINHA FICHA
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-cyan-300 truncate">
                       Nv {sh.tamer?.level || 1} • {sh.tamer?.archetype || 'Arquétipo'}
                     </div>
                     <div className="text-[10px] text-slate-400 truncate">
-                      Jogador: <strong className="text-slate-300">{sh.ownerName || 'Domador'}</strong> • Parceiro: <strong className="text-orange-300">{sum.digiName}</strong>
+                      Dono: <strong className="text-slate-300">{sh.ownerName || 'Domador'}</strong> • Parceiro: <strong className="text-orange-300">{sum.digiName}</strong>
                     </div>
                   </div>
                 </div>
 
-                {isOwnCard && !isGM && (
+                {isOwnCard && (
                   <button
+                    type="button"
                     onClick={() => onDeleteSheet(sh)}
-                    title="Excluir ficha da mesa"
+                    title="Excluir minha ficha da mesa"
                     className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -18165,16 +18875,17 @@ function CampaignDashboard({
               )}
 
               <button
+                type="button"
                 onClick={() => onOpenSheet(sh)}
                 className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                  isOwnCard && !isGM
+                  isOwnCard
                     ? 'bg-cyan-600 hover:bg-cyan-500 text-white'
                     : isGM
                       ? 'bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200'
                       : 'bg-purple-600/25 hover:bg-purple-600/40 border border-purple-400/50 text-purple-100'
                 }`}
               >
-                {isOwnCard && !isGM
+                {isOwnCard
                   ? 'Abrir e Editar Minha Ficha'
                   : isGM
                     ? <><Pencil className="w-3.5 h-3.5" /> Abrir e Editar Ficha (Mestre)</>
@@ -18186,37 +18897,60 @@ function CampaignDashboard({
 
         return (
           <div className="space-y-5">
-            <section className="space-y-3">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <h3 className="text-sm font-bold uppercase text-slate-300 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-purple-400" />
-                  {isGM ? `Fichas dos Jogadores (${primaryList.length})` : `Minhas Fichas na Mesa (${primaryList.length})`}
-                </h3>
-                {isGM && (
+            {/* MINHAS FICHAS NA MESA (JOGADORES, MESTRES E CO-MESTRES) */}
+            {(!isGM || mySheets.length > 0) && (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h3 className="text-sm font-bold uppercase text-cyan-300 flex items-center gap-2">
+                    <User className="w-4 h-4 text-cyan-400" />
+                    Minhas Fichas na Mesa ({mySheets.length})
+                  </h3>
+                </div>
+
+                {mySheets.length === 0 ? (
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+                    <Users className="w-10 h-10 mx-auto text-slate-600" />
+                    <p className="text-sm font-bold text-slate-300">Você ainda não criou uma ficha nesta mesa</p>
+                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                      Clique em "Criar Nova Ficha na Mesa" ou copie uma ficha pessoal acima para começar a jogar.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {mySheets.map((sh) => renderSheetCard(sh, true))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* FICHAS DOS DEMAIS JOGADORES / GUILDA (PARA MESTRES E CO-MESTRES) */}
+            {isGM && (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h3 className="text-sm font-bold uppercase text-slate-300 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-purple-400" />
+                    Fichas dos Jogadores / Guilda ({allySheets.length})
+                  </h3>
                   <span className="text-[11px] text-amber-300/90 flex items-center gap-1">
                     <Pencil className="w-3.5 h-3.5" /> Tempo real • Mestre pode editar fichas
                   </span>
-                )}
-              </div>
+                </div>
 
-              {primaryList.length === 0 ? (
-                <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
-                  <Users className="w-10 h-10 mx-auto text-slate-600" />
-                  <p className="text-sm font-bold text-slate-300">
-                    {isGM ? 'Nenhuma ficha de jogador nesta mesa ainda' : 'Você ainda não criou uma ficha nesta mesa'}
-                  </p>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    {isGM
-                      ? `Envie o código ${campaign.inviteCode} para seus jogadores. Assim que eles entrarem e criarem ou importarem suas fichas, todas aparecerão aqui ao vivo!`
-                      : 'Clique em "Criar Nova Ficha na Mesa" ou copie uma ficha pessoal acima para começar a jogar.'}
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {primaryList.map((sh) => renderSheetCard(sh, !isGM && (!currentUserId || sh.ownerId === currentUserId)))}
-                </div>
-              )}
-            </section>
+                {allySheets.length === 0 ? (
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+                    <Users className="w-10 h-10 mx-auto text-slate-600" />
+                    <p className="text-sm font-bold text-slate-300">Nenhuma ficha de outro jogador nesta mesa ainda</p>
+                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                      Envie o código <strong>{campaign.inviteCode}</strong> para seus jogadores. Assim que eles entrarem e criarem ou importarem suas fichas, todas aparecerão aqui ao vivo!
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {allySheets.map((sh) => renderSheetCard(sh, false))}
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* FICHAS DOS ALIADOS DA MESMA MESA (SOMENTE LEITURA PARA JOGADORES) */}
             {!isGM && playersCanViewAllies && (
@@ -20814,8 +21548,11 @@ function TacticalBoard({
     if (tk.hasVision === true) return true;
     if (tk.hasVision === false) return false;
     if (tk.isEnemy) return false;
-    return Boolean(tk.linkedSheetId || tk.linkedKind === 'tamer' || (tk.ownerId && tk.ownerId !== campaign.gmId));
-  }, [campaign.gmId]);
+    const isAnyGmOwner = Boolean(
+      tk.ownerId && (tk.ownerId === campaign.gmId || (Array.isArray(campaign.coGmIds) && campaign.coGmIds.includes(tk.ownerId)))
+    );
+    return Boolean(tk.linkedSheetId || tk.linkedKind === 'tamer' || (tk.ownerId && !isAnyGmOwner));
+  }, [campaign.gmId, campaign.coGmIds]);
 
   // Calcula células reveladas efetivas:
   // - Visão dinâmica ao vivo de cada token aliado (inclusive enquanto arrasta!)
@@ -25879,7 +26616,7 @@ function HomePortalSection({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {campaigns.slice(0, 4).map((c) => {
-              const ownerIsMe = c.gmId === user.uid;
+              const ownerIsMe = isUserCampaignGM(c, user);
               return (
                 <div
                   key={c.id}
@@ -26830,6 +27567,7 @@ function CampaignsHubSection({
   activeCampaignId,
   onOpenLogin,
   onCreateCampaign,
+  onUpdateCampaignBanner,
   onJoinCampaign,
   onOpenCampaign,
   onCopyCode,
@@ -26842,19 +27580,25 @@ function CampaignsHubSection({
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newBanner, setNewBanner] = useState('');
+  const [allowCoGms, setAllowCoGms] = useState(true);
+  const [coGmEmailsInput, setCoGmEmailsInput] = useState('');
   const [bannerUrlInput, setBannerUrlInput] = useState('');
   const [showBannerUrlBox, setShowBannerUrlBox] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [editingBannerCampId, setEditingBannerCampId] = useState(null);
+  const [editBannerUrl, setEditBannerUrl] = useState('');
+  const [savingEditBanner, setSavingEditBanner] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
   const bannerFileRef = useRef(null);
+  const editBannerFileRef = useRef(null);
 
   const gmCampaigns = useMemo(
-    () => campaigns.filter((c) => user && c.gmId === user.uid),
+    () => campaigns.filter((c) => isUserCampaignGM(c, user)),
     [campaigns, user]
   );
   const playerCampaigns = useMemo(
-    () => campaigns.filter((c) => user && c.gmId !== user.uid),
+    () => campaigns.filter((c) => user && !isUserCampaignGM(c, user)),
     [campaigns, user]
   );
 
@@ -26952,7 +27696,7 @@ function CampaignsHubSection({
             </div>
             <input
               type="text"
-              placeholder="Digite o código da mesa (ex.: DIGI-5DECT5)"
+              placeholder="Código Jogador (DIGI-...) ou Co-Mestre (DIGI-...-GM...)"
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
               className="flex-1 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-xl px-3.5 py-2 text-sm font-mono uppercase tracking-wider text-white outline-none"
@@ -26975,11 +27719,16 @@ function CampaignsHubSection({
               e.preventDefault();
               if (!newName.trim()) return;
               setBusy(true);
-              const ok = await onCreateCampaign(newName, newDesc, newBanner, newSistema);
+              const ok = await onCreateCampaign(newName, newDesc, newBanner, newSistema, {
+                allowCoGms,
+                coGmEmailsRaw: coGmEmailsInput
+              });
               if (ok) {
                 setNewName('');
                 setNewDesc('');
                 setNewBanner('');
+                setAllowCoGms(true);
+                setCoGmEmailsInput('');
                 setNewSistema(SISTEMA_LIVRO1);
                 setBannerUrlInput('');
                 setShowBannerUrlBox(false);
@@ -27099,6 +27848,32 @@ function CampaignsHubSection({
               )}
             </div>
 
+            {/* Co-Mestres (Modo Guilda) */}
+            <div className="rounded-2xl bg-slate-900/90 border border-purple-500/35 p-3.5 space-y-2">
+              <label className="flex items-center gap-2 text-xs font-black text-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowCoGms}
+                  onChange={(e) => setAllowCoGms(e.target.checked)}
+                  className="accent-amber-500 w-4 h-4 rounded"
+                />
+                <Crown className="w-3.5 h-3.5 text-amber-400" />
+                <span>Permitir outros Mestres narrarem nesta mesa (Modo Guilda / Co-Mestres)</span>
+              </label>
+              <p className="text-[11px] text-slate-400">
+                Gera um Código de Mestre exclusivo (separado do código de jogador) e permite promover membros ou autorizar e-mails de outros narradores.
+              </p>
+              {allowCoGms && (
+                <input
+                  type="text"
+                  placeholder="E-mails de Co-Mestres autorizados (opcional, ex.: mestre2@gmail.com, mestre3@gmail.com)"
+                  value={coGmEmailsInput}
+                  onChange={(e) => setCoGmEmailsInput(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-purple-400 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                />
+              )}
+            </div>
+
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
               <button
                 type="button"
@@ -27209,9 +27984,13 @@ function CampaignsHubSection({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {filteredCampaigns.map((c) => {
-                const ownerIsMe = c.gmId === user.uid;
+                const creatorIsMe = isCampaignCreator(c, user);
+                const gmIsMe = isUserCampaignGM(c, user);
                 const isActive = c.id === activeCampaignId;
                 const memberCount = Array.isArray(c.memberIds) ? c.memberIds.length : 1;
+                const totalGms = getCampaignGmCount(c);
+                const hasBanner = isValidImageUrl(c.bannerImage);
+                const isEditingBanner = editingBannerCampId === c.id;
 
                 return (
                   <article
@@ -27224,7 +28003,7 @@ function CampaignsHubSection({
                   >
                     {/* Banner da Mesa */}
                     <div className="relative h-28 bg-gradient-to-br from-purple-950/70 via-slate-900 to-cyan-950/50 overflow-hidden">
-                      {isValidImageUrl(c.bannerImage) ? (
+                      {hasBanner ? (
                         <img
                           src={normalizeImageUrl(c.bannerImage)}
                           alt={c.name}
@@ -27240,22 +28019,127 @@ function CampaignsHubSection({
 
                       <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5 flex-wrap">
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border backdrop-blur-md flex items-center gap-1 ${
-                          ownerIsMe
+                          gmIsMe
                             ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
                             : 'bg-purple-500/25 border-purple-400/60 text-purple-200'
                         }`}>
-                          {ownerIsMe ? <><Crown className="w-3 h-3" /> MESTRE</> : <><Users className="w-3 h-3" /> JOGADOR</>}
+                          {creatorIsMe
+                            ? <><Crown className="w-3 h-3" /> MESTRE</>
+                            : gmIsMe
+                              ? <><Crown className="w-3 h-3" /> CO-MESTRE</>
+                              : <><Users className="w-3 h-3" /> JOGADOR</>}
                         </span>
-                        <SystemBadge sistema={getEntitySistema(c)} />
+                        <div className="flex items-center gap-1">
+                          {gmIsMe && onUpdateCampaignBanner && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditingBanner) {
+                                  setEditingBannerCampId(null);
+                                } else {
+                                  setEditingBannerCampId(c.id);
+                                  setEditBannerUrl(c.bannerImage?.startsWith('http') ? c.bannerImage : '');
+                                }
+                              }}
+                              className="px-2 py-0.5 rounded-full bg-slate-950/85 hover:bg-amber-600 border border-amber-400/60 text-amber-200 hover:text-white text-[10px] font-black flex items-center gap-1 backdrop-blur-md transition"
+                              title="Alterar banner desta mesa"
+                            >
+                              <Camera className="w-3 h-3" /> Banner
+                            </button>
+                          )}
+                          <SystemBadge sistema={getEntitySistema(c)} />
+                        </div>
                       </div>
 
                       <div className="absolute bottom-2.5 left-3 right-3">
                         <h3 className="text-base font-black text-white truncate drop-shadow">{c.name}</h3>
                         <p className="text-[11px] text-slate-300 truncate">
-                          Mestre: {c.gmName || 'Equipe'} • {memberCount} {memberCount === 1 ? 'membro' : 'membros'}
+                          Mestre{totalGms > 1 ? 's' : ''}: {c.gmName || 'Equipe'}{totalGms > 1 ? ` (+${totalGms - 1})` : ''} • {memberCount} {memberCount === 1 ? 'membro' : 'membros'}
                         </p>
                       </div>
                     </div>
+
+                    {/* Editor rápido de Banner diretamente no card */}
+                    {gmIsMe && isEditingBanner && (
+                      <div className="p-3 bg-slate-900/95 border-b border-amber-500/40 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-amber-300 flex items-center gap-1">
+                            <ImageIcon className="w-3.5 h-3.5" /> Alterar Banner da Mesa
+                          </span>
+                          <button type="button" onClick={() => setEditingBannerCampId(null)} className="text-slate-400 hover:text-white">
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={savingEditBanner}
+                            onClick={() => editBannerFileRef.current?.click()}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <Upload className="w-3 h-3" /> {savingEditBanner ? 'Salvando...' : 'Enviar Imagem'}
+                          </button>
+                          <input
+                            ref={editBannerFileRef}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              setSavingEditBanner(true);
+                              try {
+                                const dataUrl = await compressBannerImageFile(f);
+                                const ok = await onUpdateCampaignBanner(c.id, dataUrl);
+                                if (ok) setEditingBannerCampId(null);
+                              } catch {
+                                showToast?.('Erro ao processar imagem do banner.', 'error');
+                              } finally {
+                                setSavingEditBanner(false);
+                                e.target.value = '';
+                              }
+                            }}
+                          />
+                          {hasBanner && (
+                            <button
+                              type="button"
+                              disabled={savingEditBanner}
+                              onClick={async () => {
+                                setSavingEditBanner(true);
+                                const ok = await onUpdateCampaignBanner(c.id, '');
+                                if (ok) setEditingBannerCampId(null);
+                                setSavingEditBanner(false);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11px] font-bold"
+                            >
+                              Remover
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="url"
+                            placeholder="Ou cole o link da imagem (https://...)"
+                            value={editBannerUrl}
+                            onChange={(e) => setEditBannerUrl(e.target.value)}
+                            className="flex-1 min-w-0 bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingEditBanner}
+                            onClick={async () => {
+                              setSavingEditBanner(true);
+                              const ok = await onUpdateCampaignBanner(c.id, editBannerUrl.trim());
+                              if (ok) setEditingBannerCampId(null);
+                              setSavingEditBanner(false);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold"
+                          >
+                            Aplicar
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Corpo & Ações */}
                     <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
@@ -27272,7 +28156,7 @@ function CampaignsHubSection({
                             type="button"
                             onClick={() => onCopyCode?.(c.inviteCode)}
                             className="font-mono font-black text-cyan-300 hover:text-cyan-200 flex items-center gap-1.5"
-                            title="Copiar código de convite"
+                            title="Copiar código de convite de jogador"
                           >
                             <span>{c.inviteCode}</span>
                             <Copy className="w-3 h-3" />
@@ -27300,9 +28184,9 @@ function CampaignsHubSection({
                           type="button"
                           onClick={() => onLeaveOrDelete?.(c)}
                           className="p-2 rounded-xl bg-slate-900 hover:bg-rose-950/80 border border-slate-700 hover:border-rose-500/50 text-slate-400 hover:text-rose-300 transition"
-                          title={ownerIsMe ? 'Excluir Mesa' : 'Sair da Mesa'}
+                          title={creatorIsMe ? 'Excluir Mesa' : 'Sair da Mesa'}
                         >
-                          {ownerIsMe ? <Trash2 className="w-3.5 h-3.5" /> : <LogOut className="w-3.5 h-3.5" />}
+                          {creatorIsMe ? <Trash2 className="w-3.5 h-3.5" /> : <LogOut className="w-3.5 h-3.5" />}
                         </button>
                       </div>
                     </div>
