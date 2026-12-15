@@ -138,9 +138,7 @@ const parseEmailList = (raw) => {
   const seen = new Set();
   const list = [];
   String(raw || '')
-    .split(/[,;
-
-\s]+/)
+    .split(/[,;\n\r\s]+/)
     .forEach((part) => {
       const em = part.trim().toLowerCase();
       if (em && em.includes('@') && em.includes('.') && !seen.has(em)) {
@@ -1717,7 +1715,7 @@ const matchCanonicalElement = (raw) => {
 
 const splitDualElements = (rawElement, rawElement2 = '') => {
   const parts = String(rawElement || '')
-    .split(/\s*(?:\/|\||,|;|e)\s*/i)
+    .split(/\s*(?:\/|\||,|;| e )\s*/i)
     .map((p) => matchCanonicalElement(p))
     .filter(Boolean);
   const e1 = parts[0] || 'Neutro';
