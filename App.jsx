@@ -681,6 +681,8 @@ const CROSS_COMBO_CHEMICAL_REACTIONS = [
   }
 ];
 
+const CROSS_COMBO_MAX_SUPPORTS = 5; // 1 Líder + até 5 Suportes = máximo de 6 participantes
+
 const detectChemicalReaction = (rawElem1, rawElem2) => {
   const e1 = matchCanonicalElement(rawElem1) || String(rawElem1 || '').trim();
   const e2 = matchCanonicalElement(rawElem2) || String(rawElem2 || '').trim();
@@ -690,6 +692,25 @@ const detectChemicalReaction = (rawElem1, rawElem2) => {
   );
   if (!found) return null;
   return { ...found, elements: [e1, e2] };
+};
+
+// Detecta todas as Reações Químicas distintas formadas entre 2 até 6 participantes no Cross-Combo
+const detectChemicalReactions = (rawElements = []) => {
+  const clean = [];
+  (Array.isArray(rawElements) ? rawElements : []).forEach((el) => {
+    const c = matchCanonicalElement(el) || String(el || '').trim();
+    if (c && c !== 'Neutro' && !clean.includes(c)) clean.push(c);
+  });
+  const foundMap = new Map();
+  for (let i = 0; i < clean.length; i++) {
+    for (let j = i + 1; j < clean.length; j++) {
+      const r = detectChemicalReaction(clean[i], clean[j]);
+      if (r && !foundMap.has(r.name)) {
+        foundMap.set(r.name, r);
+      }
+    }
+  }
+  return Array.from(foundMap.values()).sort((a, b) => Number(b.official) - Number(a.official));
 };
 
 const parseSimpleDiceToken = (diceStr) => {
@@ -702,10 +723,11 @@ const parseSimpleDiceToken = (diceStr) => {
   };
 };
 
-// Motor oficial de matemática do Cross-Combo (suporte total a dados mistos — NUNCA soma atributo do Suporte)
+// Motor oficial de matemática do Cross-Combo (suporte a 1 Líder + até 5 Suportes, dados mistos — NUNCA soma atributo dos Suportes)
 const computeCrossComboMath = ({
   leaderAtk,
-  supportAtk,
+  supportEntries = null,
+  supportAtk = null,
   leaderAttrVal = 0,
   advMod = 0,
   leaderIsX = false,
@@ -714,11 +736,13 @@ const computeCrossComboMath = ({
   leaderSpiritPulso = 0,
   supportIsX = false
 }) => {
+  const normalizedSupports = Array.isArray(supportEntries)
+    ? supportEntries.slice(0, CROSS_COMBO_MAX_SUPPORTS)
+    : (supportAtk ? [{ atk: supportAtk, isX: Boolean(supportIsX) }] : []);
+
   const lDice = parseSimpleDiceToken(leaderAtk?.dice || '');
-  const sDice = parseSimpleDiceToken(supportAtk?.dice || '');
   const lXBonus = getAttackXDiceBonus(leaderAtk, leaderIsX);
   const leaderCost = getAttackEffectivePvin(leaderAtk, leaderIsX);
-  const supportCost = getAttackEffectivePvin(supportAtk, supportIsX);
 
   const pool = {};
   const addDice = (qtd, faces) => {
@@ -731,11 +755,19 @@ const computeCrossComboMath = ({
     const adjLeaderCount = Math.max(0, lDice.count + (Number(advMod) || 0) + lXBonus + (Number(leaderRuinBonus) || 0));
     addDice(adjLeaderCount, lDice.sides);
   }
-  if (sDice.hasDice) {
-    addDice(sDice.count, sDice.sides);
-  }
-  addDice(1, 6); // +1d6 obrigatório de Cross-Combo
 
+  const supportCosts = normalizedSupports.map((sp) => {
+    const sDice = parseSimpleDiceToken(sp?.atk?.dice || '');
+    if (sDice.hasDice) {
+      addDice(sDice.count, sDice.sides);
+    }
+    return getAttackEffectivePvin(sp?.atk, Boolean(sp?.isX));
+  });
+
+  const comboBonusDice = Math.max(1, normalizedSupports.length); // +1d6 por aliado Suporte no Cross-Combo
+  addDice(comboBonusDice, 6);
+
+  const supportCost = supportCosts.reduce((a, b) => a + b, 0);
   const flatBonus = (Number(leaderAttrVal) || 0) + (Number(leaderFortalecimento) || 0) + (Number(leaderSpiritPulso) || 0);
   const sortedFaces = Object.keys(pool).map(Number).sort((a, b) => b - a);
   const diceParts = sortedFaces.map((f) => `${pool[f]}d${f}`);
@@ -759,8 +791,11 @@ const computeCrossComboMath = ({
     minDmg: Math.max(1, minDice + flatBonus),
     maxDmg: Math.max(1, maxDice + flatBonus),
     leaderCost,
+    supportCosts,
     supportCost,
     totalCost: leaderCost + supportCost,
+    comboBonusDice,
+    participantCount: 1 + normalizedSupports.length,
     lXBonus
   };
 };
@@ -8230,7 +8265,7 @@ export default function App() {
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   }, [isGM, selectedBoardToken, bestiary, campaignSheets, sheets, currentSheet, effectiveDigimonIdx, currentActorName, rollMode, addLog]);
 
-  // Abre o modal de Ataque Combinado (Cross-Combo — Livro 1 Base & Livro 2 Frontier)
+  // Abre o modal de Ataque Combinado (Cross-Combo — 1 Líder + até 5 Suportes = máx. 6 participantes)
   const openCrossComboModal = useCallback((leaderSheetOverride = null, leaderDigiIdxOverride = null, preselectedAtkIdx = 0) => {
     const lSheet = leaderSheetOverride || currentSheet;
     if (!lSheet) return;
@@ -8247,9 +8282,7 @@ export default function App() {
       isCampaignSheet: Boolean(activeCampaign && lSheet.campaignId === activeCampaign.id),
       leaderDigiIdx: dIdx,
       leaderAtkIdx: preselectedAtkIdx,
-      supportSheetId: '',
-      supportDigiIdx: 0,
-      supportAtkIdx: 0,
+      supports: [{ sheetId: '', digiIdx: 0, atkIdx: 0 }],
       advMod: 0,
       isCritical: false
     });
@@ -8285,101 +8318,145 @@ export default function App() {
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   }, [addLog]);
 
-  // Executa o Dano Unificado do Cross-Combo (dados mistos + 1d6 + atributo do Líder + Reação Química + PVin)
+  // Executa o Dano Unificado do Cross-Combo (1 Líder + 1 a 5 Suportes, dados mistos + Nd6 + atributo do Líder + Reações Químicas + PVin)
   const handleExecuteCrossComboDamage = useCallback(({
     leaderSheet, leaderDigiIdx, leaderAtk,
-    supportSheet, supportDigiIdx, supportAtk,
+    supports = [],
     advMod = 0, isCritical = false
   }) => {
-    if (!leaderSheet || !leaderAtk || !supportSheet || !supportAtk) return;
+    const validSupports = (Array.isArray(supports) ? supports : [])
+      .filter((sp) => sp && sp.sheet && sp.atk)
+      .slice(0, CROSS_COMBO_MAX_SUPPORTS);
+    if (!leaderSheet || !leaderAtk || validSupports.length === 0) return;
+
     const lSys = getEntitySistema(leaderSheet);
-    const sSys = getEntitySistema(supportSheet);
     const lDigi = leaderSheet.digimons?.[lSys === SISTEMA_FRONTIER ? 0 : leaderDigiIdx] || leaderSheet.digimons?.[0];
-    const sDigi = supportSheet.digimons?.[sSys === SISTEMA_FRONTIER ? 0 : supportDigiIdx] || supportSheet.digimons?.[0];
     const lTamer = leaderSheet.tamer || {};
-    const sTamer = supportSheet.tamer || {};
     const lTc = computeTamerCalc(lTamer, lSys);
     const lDc = computeDigimonCalc(lDigi, lTamer, null, null, lSys);
-    const sDc = computeDigimonCalc(sDigi, sTamer, null, null, sSys);
     const lUInfo = getTamerUnarmedCombatInfo(lTamer, lDigi, lSys);
+
+    const resolvedSupports = validSupports.map((sp, idx) => {
+      const sSys = getEntitySistema(sp.sheet);
+      const sDigi = sp.sheet.digimons?.[sSys === SISTEMA_FRONTIER ? 0 : (Number(sp.digiIdx) || 0)] || sp.sheet.digimons?.[0];
+      const sTamer = sp.sheet.tamer || {};
+      const sDc = computeDigimonCalc(sDigi, sTamer, null, null, sSys);
+      const isX = Boolean(sDc.isAnticorpoX);
+      const cost = getAttackEffectivePvin(sp.atk, isX);
+      const elem = sp.atk.element || sDc.activeForm.element || 'Neutro';
+      const canEdit = isGM || !sp.sheet.ownerId || sp.sheet.ownerId === user?.uid;
+      return {
+        slotIdx: idx,
+        sheet: sp.sheet,
+        name: sDc.activeForm.name || 'Aliado',
+        tamerName: sTamer.name || 'Domador',
+        atk: sp.atk,
+        elem,
+        isX,
+        cost,
+        pvinCur: Number(sTamer.pvinCurrent) || 0,
+        canEdit,
+        deducted: cost <= 0
+      };
+    });
 
     const isBasicZero = (Number(leaderAtk.pvin) || 0) === 0;
     const calc = computeCrossComboMath({
       leaderAtk,
-      supportAtk,
+      supportEntries: resolvedSupports.map((sp) => ({ atk: sp.atk, isX: sp.isX })),
       leaderAttrVal: Number(lDc.eff[leaderAtk.attr || 'forca']) || 0,
       advMod,
       leaderIsX: Boolean(lDc.isAnticorpoX),
       leaderRuinBonus: lDigi?.mode === 'burst' && lDigi?.burst?.ruinMode ? 2 : 0,
       leaderFortalecimento: lUInfo.hasFortalecimento ? lTc.prof : 0,
-      leaderSpiritPulso: lSys === SISTEMA_FRONTIER && !lDc.isHumanForm && lUInfo.hasPulso && isBasicZero ? 1 : 0,
-      supportIsX: Boolean(sDc.isAnticorpoX)
+      leaderSpiritPulso: lSys === SISTEMA_FRONTIER && !lDc.isHumanForm && lUInfo.hasPulso && isBasicZero ? 1 : 0
     });
 
     const canEditLeader = isGM || !leaderSheet.ownerId || leaderSheet.ownerId === user?.uid;
-    const canEditSupport = isGM || !supportSheet.ownerId || supportSheet.ownerId === user?.uid;
     const lPvinCur = Number(lTamer.pvinCurrent) || 0;
-    const sPvinCur = Number(sTamer.pvinCurrent) || 0;
 
-    if (canEditLeader && calc.leaderCost > 0 && lPvinCur < calc.leaderCost) {
-      showToast(`PVin insuficiente para ${lDc.activeForm.name}! Precisa de ${calc.leaderCost} PVin.`, 'error');
-      return;
-    }
-    if (canEditSupport && calc.supportCost > 0 && sPvinCur < calc.supportCost) {
-      showToast(`PVin insuficiente na ficha do Suporte (${sDc.activeForm.name})! Precisa de ${calc.supportCost} PVin.`, 'error');
-      return;
-    }
+    // Agrupa custos por ficha editável para validar corretamente mesmo se 2 Digimons da mesma ficha participarem
+    const costByEditableSheet = new Map();
+    const addEditableCost = (sh, name, cost, curPvin) => {
+      if (cost <= 0) return;
+      const prev = costByEditableSheet.get(sh.id) || { sheet: sh, names: [], totalCost: 0, curPvin };
+      prev.totalCost += cost;
+      if (!prev.names.includes(name)) prev.names.push(name);
+      costByEditableSheet.set(sh.id, prev);
+    };
 
     if (canEditLeader && calc.leaderCost > 0) {
-      const deductLeader = (s) => ({
-        ...s,
-        tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - calc.leaderCost) }
-      });
-      if (activeCampaign && leaderSheet.campaignId === activeCampaign.id) {
-        handleBoardQuickUpdateSheet(leaderSheet, deductLeader);
-      } else if (leaderSheet.id === currentSheet?.id && !isReadOnly) {
-        updateSheet(deductLeader);
+      addEditableCost(leaderSheet, lDc.activeForm.name, calc.leaderCost, lPvinCur);
+    }
+    resolvedSupports.forEach((sp) => {
+      if (sp.canEdit && sp.cost > 0) {
+        addEditableCost(sp.sheet, sp.name, sp.cost, sp.pvinCur);
+      }
+    });
+
+    for (const entry of costByEditableSheet.values()) {
+      if (entry.curPvin < entry.totalCost) {
+        showToast(`PVin insuficiente em ${entry.names.join(' / ')}! Precisa de ${entry.totalCost} PVin (atual: ${entry.curPvin}).`, 'error');
+        return;
       }
     }
 
-    let supportPvinDeducted = calc.supportCost <= 0;
-    if (calc.supportCost > 0 && canEditSupport) {
-      const deductSupport = (s) => ({
+    // Desconta PVin de todas as fichas que o usuário atual pode editar (Líder e Suportes da própria conta ou via Mestre)
+    costByEditableSheet.forEach((entry) => {
+      const deductFn = (s) => ({
         ...s,
-        tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - calc.supportCost) }
+        tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - entry.totalCost) }
       });
-      if (activeCampaign && supportSheet.campaignId === activeCampaign.id) {
-        handleBoardQuickUpdateSheet(supportSheet, deductSupport);
-        supportPvinDeducted = true;
-      } else if (supportSheet.id === currentSheet?.id && !isReadOnly) {
-        updateSheet(deductSupport);
-        supportPvinDeducted = true;
+      if (activeCampaign && entry.sheet.campaignId === activeCampaign.id) {
+        handleBoardQuickUpdateSheet(entry.sheet, deductFn);
+      } else if (entry.sheet.id === currentSheet?.id && !isReadOnly) {
+        updateSheet(deductFn);
       }
-    }
+    });
+
+    resolvedSupports.forEach((sp) => {
+      if (sp.cost > 0 && sp.canEdit) {
+        if ((activeCampaign && sp.sheet.campaignId === activeCampaign.id) || (sp.sheet.id === currentSheet?.id && !isReadOnly)) {
+          sp.deducted = true;
+        }
+      }
+    });
 
     const rolled = rollCrossComboPool(calc.pool, calc.flatBonus, isCritical);
     const lElem = leaderAtk.element || lDc.activeForm.element || 'Neutro';
-    const sElem = supportAtk.element || sDc.activeForm.element || 'Neutro';
-    const reaction = detectChemicalReaction(lElem, sElem);
+    const reactions = detectChemicalReactions([lElem, ...resolvedSupports.map((sp) => sp.elem)]);
     const saveInfo = extractSavingThrowInfo(leaderAtk, lDc.cd, lDc.eff, lTc.prof, { disadvantage: true });
     const modOpt = DAMAGE_ADV_OPTIONS.find((o) => o.mod === advMod) || DAMAGE_ADV_OPTIONS[2];
 
-    const pvinSummary = `PVin: Líder -${calc.leaderCost} | Suporte -${calc.supportCost}${calc.supportCost > 0 && !supportPvinDeducted ? ' (aguardando clique do Suporte)' : ''}`;
+    const allNamesStr = [lDc.activeForm.name, ...resolvedSupports.map((sp) => sp.name)].join(' + ');
+    const attacksSummary = [
+      `${leaderAtk.name} (${lElem})`,
+      ...resolvedSupports.map((sp) => `${sp.atk.name} (${sp.elem})`)
+    ].join(' + ');
+    const pvinParts = [
+      `Líder -${calc.leaderCost}`,
+      ...resolvedSupports.map((sp) => `${sp.name} -${sp.cost}${sp.cost > 0 && !sp.deducted ? ' (pendente)' : ''}`)
+    ];
+    const pvinSummary = `PVin: ${pvinParts.join(' | ')}`;
 
     addLog({
       type: isCritical ? 'crit' : 'damage',
-      title: `🤝 CROSS-COMBO${isCritical ? ' CRÍTICO!' : ''}: ${lDc.activeForm.name} + ${sDc.activeForm.name}`,
+      title: `🤝 CROSS-COMBO (${1 + resolvedSupports.length}×)${isCritical ? ' CRÍTICO!' : ''}: ${allNamesStr}`,
       total: rolled.total,
-      detail: `${rolled.formulaRolled} → ${rolled.breakdown}${calc.flatBonus !== 0 ? (calc.flatBonus > 0 ? ` + ${calc.flatBonus} (Atrib. Líder)` : ` - ${Math.abs(calc.flatBonus)}`) : ''} | Golpes: ${leaderAtk.name} (${lElem}) + ${supportAtk.name} (${sElem}) + 1d6 Combo${advMod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ''} | ${pvinSummary} | Suporte gastou Reação`,
+      detail: `${rolled.formulaRolled} → ${rolled.breakdown}${calc.flatBonus !== 0 ? (calc.flatBonus > 0 ? ` + ${calc.flatBonus} (Atrib. Líder)` : ` - ${Math.abs(calc.flatBonus)}`) : ''} | Golpes: ${attacksSummary} + ${calc.comboBonusDice}d6 Combo${advMod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ''} | ${pvinSummary} | ${resolvedSupports.length} Suporte${resolvedSupports.length > 1 ? 's gastaram' : ' gastou'} Reação`,
       saveInfo: saveInfo ? { ...saveInfo, fromEnemy: false, attackName: `Cross-Combo (${leaderAtk.name})`, attackerName: lDc.activeForm.name } : null,
       crossComboInfo: {
+        participantCount: 1 + resolvedSupports.length,
         leaderName: lDc.activeForm.name,
-        supportName: sDc.activeForm.name,
-        supportSheetId: supportSheet.id,
-        supportOwnerId: supportSheet.ownerId || '',
-        supportPvinCost: calc.supportCost,
-        supportPvinDeducted,
-        reaction: reaction ? { name: reaction.name, official: reaction.official, effect: reaction.effect, elements: reaction.elements } : null
+        supports: resolvedSupports.map((sp) => ({
+          slotIdx: sp.slotIdx,
+          name: sp.name,
+          sheetId: sp.sheet.id,
+          ownerId: sp.sheet.ownerId || '',
+          pvinCost: sp.cost,
+          pvinDeducted: sp.deducted
+        })),
+        reactions: reactions.map((r) => ({ name: r.name, official: r.official, effect: r.effect, elements: r.elements }))
       },
       dice3d: { sides: rolled.primarySides, rolls: rolled.allRolls, bonus: calc.flatBonus, mode: 'damage' }
     });
@@ -8388,12 +8465,20 @@ export default function App() {
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   }, [isGM, user, activeCampaign, currentSheet, isReadOnly, handleBoardQuickUpdateSheet, updateSheet, addLog, showToast]);
 
-  // Botão 1-clique no Chat para o jogador Suporte (ou Mestre) confirmar e descontar o PVin da Reação no Cross-Combo
-  const handleConfirmCrossComboSupport = useCallback((logItem) => {
+  // Botão 1-clique no Chat para cada jogador Suporte (ou Mestre) confirmar e descontar seu próprio PVin da Reação no Cross-Combo
+  const handleConfirmCrossComboSupport = useCallback((logItem, supportEntry = null) => {
     const info = logItem?.crossComboInfo;
-    if (!info || !info.supportSheetId || !(Number(info.supportPvinCost) > 0)) return;
+    if (!info) return;
+    const sp = supportEntry || {
+      slotIdx: 0,
+      name: info.supportName || 'Suporte',
+      sheetId: info.supportSheetId,
+      ownerId: info.supportOwnerId || '',
+      pvinCost: Number(info.supportPvinCost) || 0
+    };
+    if (!sp.sheetId || !(Number(sp.pvinCost) > 0)) return;
     const pool = activeCampaign ? campaignSheets : sheets;
-    const targetSh = pool.find((s) => s.id === info.supportSheetId);
+    const targetSh = pool.find((s) => s.id === sp.sheetId);
     if (!targetSh) {
       showToast('Ficha do aliado Suporte não encontrada na mesa atual.', 'error');
       return;
@@ -8404,21 +8489,22 @@ export default function App() {
       return;
     }
     const curPvin = Number(targetSh.tamer?.pvinCurrent) || 0;
-    if (curPvin < info.supportPvinCost) {
-      showToast(`PVin insuficiente em ${info.supportName} (${curPvin}/${info.supportPvinCost} PVin).`, 'error');
+    if (curPvin < sp.pvinCost) {
+      showToast(`PVin insuficiente em ${sp.name} (${curPvin}/${sp.pvinCost} PVin).`, 'error');
       return;
     }
     handleBoardQuickUpdateSheet(targetSh, (s) => ({
       ...s,
-      tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - info.supportPvinCost) }
+      tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - sp.pvinCost) }
     }));
-    setConfirmedCrossComboIds((prev) => ({ ...prev, [logItem.id]: true }));
+    const confirmKey = `${logItem.id}::${sp.sheetId}::${sp.slotIdx ?? 0}`;
+    setConfirmedCrossComboIds((prev) => ({ ...prev, [logItem.id]: true, [confirmKey]: true }));
     addLog({
       type: 'power',
-      title: `⚡ Reação Cross-Combo Confirmada (${info.supportName})`,
-      detail: `Descontou -${info.supportPvinCost} PVin da ficha de ${targetSh.tamer?.name || info.supportName} e consumiu a Reação da rodada.`
+      title: `⚡ Reação Cross-Combo Confirmada (${sp.name})`,
+      detail: `Descontou -${sp.pvinCost} PVin da ficha de ${targetSh.tamer?.name || sp.name} e consumiu a Reação da rodada.`
     });
-    showToast(`-${info.supportPvinCost} PVin descontado de ${info.supportName}!`, 'success');
+    showToast(`-${sp.pvinCost} PVin descontado de ${sp.name}!`, 'success');
   }, [activeCampaign, campaignSheets, sheets, isGM, user, handleBoardQuickUpdateSheet, addLog, showToast]);
 
   const handleEvolveNormal = (stageId) => {
@@ -14050,35 +14136,58 @@ function RollerPanel({
                 </button>
               )}
 
-              {/* REAÇÃO QUÍMICA ELEMENTAL & CONFIRMAÇÃO DE PVIN DO SUPORTE (CROSS-COMBO) */}
-              {item.crossComboInfo && (
-                <div className="mt-2 space-y-1.5">
-                  {item.crossComboInfo.reaction && (
-                    <div className="p-2 rounded-lg bg-gradient-to-r from-fuchsia-950/75 via-amber-950/60 to-orange-950/70 border border-amber-400/60 space-y-0.5">
-                      <div className="text-[10px] font-black text-amber-200 flex items-center gap-1 flex-wrap">
-                        <Zap className="w-3 h-3 text-amber-400 shrink-0" />
-                        <span>Reação Química: {item.crossComboInfo.reaction.name}</span>
-                        <span className="text-[9px] px-1 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
-                          {item.crossComboInfo.reaction.elements?.join(' + ')}
-                        </span>
+              {/* REAÇÕES QUÍMICAS ELEMENTAIS & CONFIRMAÇÃO DE PVIN DOS SUPORTES (CROSS-COMBO ATÉ 6 ALIADOS) */}
+              {item.crossComboInfo && (() => {
+                const ccReactions = Array.isArray(item.crossComboInfo.reactions)
+                  ? item.crossComboInfo.reactions
+                  : (item.crossComboInfo.reaction ? [item.crossComboInfo.reaction] : []);
+                const ccSupports = Array.isArray(item.crossComboInfo.supports)
+                  ? item.crossComboInfo.supports
+                  : (item.crossComboInfo.supportSheetId
+                      ? [{
+                          slotIdx: 0,
+                          name: item.crossComboInfo.supportName,
+                          sheetId: item.crossComboInfo.supportSheetId,
+                          ownerId: item.crossComboInfo.supportOwnerId || '',
+                          pvinCost: Number(item.crossComboInfo.supportPvinCost) || 0,
+                          pvinDeducted: Boolean(item.crossComboInfo.supportPvinDeducted)
+                        }]
+                      : []);
+                const pendingButtons = ccSupports.filter((sp) => {
+                  const key = `${item.id}::${sp.sheetId}::${sp.slotIdx ?? 0}`;
+                  const alreadyConfirmed = Boolean(confirmedCrossComboIds[key] || (!Array.isArray(item.crossComboInfo.supports) && confirmedCrossComboIds[item.id]));
+                  const canConfirm = isGM || !sp.ownerId || sp.ownerId === currentUserId;
+                  return Number(sp.pvinCost) > 0 && !sp.pvinDeducted && !alreadyConfirmed && canConfirm;
+                });
+                if (ccReactions.length === 0 && pendingButtons.length === 0) return null;
+                return (
+                  <div className="mt-2 space-y-1.5">
+                    {ccReactions.map((rx, rIdx) => (
+                      <div key={rx.name || rIdx} className="p-2 rounded-lg bg-gradient-to-r from-fuchsia-950/75 via-amber-950/60 to-orange-950/70 border border-amber-400/60 space-y-0.5">
+                        <div className="text-[10px] font-black text-amber-200 flex items-center gap-1 flex-wrap">
+                          <Zap className="w-3 h-3 text-amber-400 shrink-0" />
+                          <span>Reação Química: {rx.name}</span>
+                          <span className="text-[9px] px-1 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                            {rx.elements?.join(' + ')}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-amber-100/85 leading-snug">{rx.effect}</p>
                       </div>
-                      <p className="text-[10px] text-amber-100/85 leading-snug">{item.crossComboInfo.reaction.effect}</p>
-                    </div>
-                  )}
-                  {Number(item.crossComboInfo.supportPvinCost) > 0 && !item.crossComboInfo.supportPvinDeducted && !confirmedCrossComboIds[item.id] && onConfirmCrossComboSupport && (
-                    (isGM || !item.crossComboInfo.supportOwnerId || item.crossComboInfo.supportOwnerId === currentUserId) && (
+                    ))}
+                    {onConfirmCrossComboSupport && pendingButtons.map((sp) => (
                       <button
+                        key={`${sp.sheetId}-${sp.slotIdx}`}
                         type="button"
-                        onClick={() => onConfirmCrossComboSupport(item)}
+                        onClick={() => onConfirmCrossComboSupport(item, sp)}
                         className="w-full px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-purple-600 hover:from-cyan-500 hover:to-purple-500 text-white text-[10px] font-black flex items-center justify-center gap-1.5 shadow"
                       >
                         <Sparkles className="w-3 h-3" />
-                        Confirmar Reação de {item.crossComboInfo.supportName} (-{item.crossComboInfo.supportPvinCost} PVin)
+                        Confirmar Reação de {sp.name} (-{sp.pvinCost} PVin)
                       </button>
-                    )
-                  )}
-                </div>
-              )}
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           );
         })}
@@ -14700,7 +14809,7 @@ function DamageRollModal({
 }
 
 // ============================================================================
-// SUBCOMPONENTE: MODAL DE ATAQUE COMBINADO (CROSS-COMBO — LIVRO 1 & FRONTIER)
+// SUBCOMPONENTE: MODAL DE ATAQUE COMBINADO (CROSS-COMBO — ATÉ 6 PARTICIPANTES)
 // ============================================================================
 function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirmDamage, onClose }) {
   useEffect(() => {
@@ -14757,49 +14866,134 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
   const leaderAttacks = Array.isArray(lDc.activeForm?.attacks) ? lDc.activeForm.attacks : [];
   const leaderAtk = leaderAttacks[modal.leaderAtkIdx] || leaderAttacks[0] || null;
 
-  const selectedSupport = supportOptions.find(
-    (o) => o.sheet.id === modal.supportSheetId && o.digiIdx === (Number(modal.supportDigiIdx) || 0)
-  ) || supportOptions[0] || null;
+  // Normaliza lista de slots de Suporte (1 a 5 aliados — máx. 6 participantes com o Líder)
+  const rawSupportSlots = Array.isArray(modal.supports) && modal.supports.length > 0
+    ? modal.supports.slice(0, CROSS_COMBO_MAX_SUPPORTS)
+    : [{ sheetId: modal.supportSheetId || '', digiIdx: Number(modal.supportDigiIdx) || 0, atkIdx: Number(modal.supportAtkIdx) || 0 }];
 
-  const supportAttacks = selectedSupport?.attacks || [];
-  const supportAtk = supportAttacks[modal.supportAtkIdx] || supportAttacks[0] || null;
+  const usedKeys = new Set();
+  const resolvedSlots = rawSupportSlots.map((slot, slotIdx) => {
+    const requestedKey = slot.sheetId ? `${slot.sheetId}::${Number(slot.digiIdx) || 0}` : '';
+    let matched = requestedKey && !usedKeys.has(requestedKey)
+      ? supportOptions.find((o) => o.key === requestedKey)
+      : null;
+    if (!matched) {
+      matched = supportOptions.find((o) => !usedKeys.has(o.key)) || null;
+    }
+    if (matched) usedKeys.add(matched.key);
+    const attacks = matched?.attacks || [];
+    const safeAtkIdx = Math.max(0, Math.min(attacks.length - 1, Number(slot.atkIdx) || 0));
+    const atk = attacks[safeAtkIdx] || null;
+    const elem = atk?.element || matched?.dc?.activeForm?.element || 'Neutro';
+    return {
+      slotIdx,
+      option: matched,
+      attacks,
+      atkIdx: safeAtkIdx,
+      atk,
+      elem
+    };
+  }).filter((s) => Boolean(s.option && s.atk));
+
+  const maxSlotsAllowed = Math.min(CROSS_COMBO_MAX_SUPPORTS, supportOptions.length);
+  const canAddSupport = resolvedSlots.length < maxSlotsAllowed;
+
+  const commitSupportSlots = (nextSlots) => {
+    onChange({ supports: nextSlots.slice(0, CROSS_COMBO_MAX_SUPPORTS) });
+  };
+
+  const handleAddSupportSlot = () => {
+    if (!canAddSupport) return;
+    const currentKeys = new Set(resolvedSlots.map((s) => s.option.key));
+    const nextOpt = supportOptions.find((o) => !currentKeys.has(o.key));
+    if (!nextOpt) return;
+    const baseList = resolvedSlots.map((s) => ({
+      sheetId: s.option.sheet.id,
+      digiIdx: s.option.digiIdx,
+      atkIdx: s.atkIdx
+    }));
+    commitSupportSlots([...baseList, { sheetId: nextOpt.sheet.id, digiIdx: nextOpt.digiIdx, atkIdx: 0 }]);
+  };
+
+  const handleRemoveSupportSlot = (idxToRemove) => {
+    if (resolvedSlots.length <= 1) return;
+    const nextList = resolvedSlots
+      .filter((_, idx) => idx !== idxToRemove)
+      .map((s) => ({ sheetId: s.option.sheet.id, digiIdx: s.option.digiIdx, atkIdx: s.atkIdx }));
+    commitSupportSlots(nextList);
+  };
+
+  const handleUpdateSupportSlot = (idxToUpdate, patch) => {
+    const nextList = resolvedSlots.map((s, idx) => {
+      const base = { sheetId: s.option.sheet.id, digiIdx: s.option.digiIdx, atkIdx: s.atkIdx };
+      return idx === idxToUpdate ? { ...base, ...patch } : base;
+    });
+    commitSupportSlots(nextList);
+  };
 
   const lElem = leaderAtk?.element || lDc.activeForm?.element || 'Neutro';
-  const sElem = supportAtk?.element || selectedSupport?.dc?.activeForm?.element || 'Neutro';
-  const reaction = leaderAtk && supportAtk ? detectChemicalReaction(lElem, sElem) : null;
+  const reactions = leaderAtk && resolvedSlots.length > 0
+    ? detectChemicalReactions([lElem, ...resolvedSlots.map((s) => s.elem)])
+    : [];
   const saveInfo = leaderAtk ? extractSavingThrowInfo(leaderAtk, lDc.cd, lDc.eff, lTc.prof, { disadvantage: true }) : null;
 
   const isBasicZero = (Number(leaderAtk?.pvin) || 0) === 0;
-  const comboMath = leaderAtk && supportAtk
+  const comboMath = leaderAtk && resolvedSlots.length > 0
     ? computeCrossComboMath({
         leaderAtk,
-        supportAtk,
+        supportEntries: resolvedSlots.map((s) => ({ atk: s.atk, isX: Boolean(s.option?.dc?.isAnticorpoX) })),
         leaderAttrVal: Number(lDc.eff[leaderAtk.attr || 'forca']) || 0,
         advMod: Number(modal.advMod) || 0,
         leaderIsX: Boolean(lDc.isAnticorpoX),
         leaderRuinBonus: lDigi?.mode === 'burst' && lDigi?.burst?.ruinMode ? 2 : 0,
         leaderFortalecimento: lUInfo.hasFortalecimento ? lTc.prof : 0,
-        leaderSpiritPulso: lSys === SISTEMA_FRONTIER && !lDc.isHumanForm && lUInfo.hasPulso && isBasicZero ? 1 : 0,
-        supportIsX: Boolean(selectedSupport?.dc?.isAnticorpoX)
+        leaderSpiritPulso: lSys === SISTEMA_FRONTIER && !lDc.isHumanForm && lUInfo.hasPulso && isBasicZero ? 1 : 0
       })
     : null;
 
   const lPvinCur = Number(lTamer.pvinCurrent) || 0;
-  const sPvinCur = selectedSupport ? selectedSupport.pvinCurrent : 0;
   const leaderInsufficient = Boolean(comboMath && comboMath.leaderCost > 0 && lPvinCur < comboMath.leaderCost);
-  const supportInsufficient = Boolean(comboMath && comboMath.supportCost > 0 && sPvinCur < comboMath.supportCost);
+
+  // Checa PVin insuficiente em cada Suporte (agrupando se 2 parceiros forem da mesma ficha)
+  const insufficientSupportLabels = [];
+  if (comboMath) {
+    const pvinBySheet = new Map();
+    if (comboMath.leaderCost > 0) {
+      pvinBySheet.set(leaderSheet.id, { used: comboMath.leaderCost, cur: lPvinCur, names: [lDc.activeForm.name] });
+    }
+    resolvedSlots.forEach((s, idx) => {
+      const cost = comboMath.supportCosts?.[idx] || 0;
+      if (cost <= 0) return;
+      const shId = s.option.sheet.id;
+      const prev = pvinBySheet.get(shId) || { used: 0, cur: s.option.pvinCurrent, names: [] };
+      prev.used += cost;
+      if (!prev.names.includes(s.option.name)) prev.names.push(s.option.name);
+      pvinBySheet.set(shId, prev);
+    });
+    pvinBySheet.forEach((v, shId) => {
+      if (shId !== leaderSheet.id && v.cur < v.used) {
+        insufficientSupportLabels.push(`${v.names.join(' + ')} (${v.cur}/${v.used} PVin)`);
+      }
+    });
+  }
+
+  const totalParticipants = 1 + resolvedSlots.length;
+  const supportNamesJoined = resolvedSlots.map((s) => s.option.name).join(' + ');
 
   return (
     <div className="fixed inset-0 z-[68] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-fuchsia-500/50 rounded-2xl max-w-2xl w-full p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div className="bg-slate-900 border border-fuchsia-500/50 rounded-2xl max-w-3xl w-full p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-black text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-fuchsia-400" />
-              <span>Ataque Combinado (Cross-Combo)</span>
-            </h2>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Sparkles className="w-5 h-5 text-fuchsia-400 shrink-0" />
+              <h2 className="text-base font-black text-white">Ataque Combinado (Cross-Combo)</h2>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200">
+                {totalParticipants} / {1 + CROSS_COMBO_MAX_SUPPORTS} Participantes
+              </span>
+            </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              Líder usa <strong className="text-cyan-300">Ação Padrão</strong> • Suporte gasta <strong className="text-fuchsia-300">Reação</strong> • Apenas o atributo do Líder entra no bônus fixo (+1d6 de combo).
+              Líder usa <strong className="text-cyan-300">Ação Padrão</strong> • Até <strong className="text-fuchsia-300">5 Suportes</strong> gastam <strong className="text-fuchsia-300">Reação</strong> • Apenas o atributo do Líder entra no bônus fixo (+1d6 de combo por suporte).
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800">
@@ -14813,20 +15007,23 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
             {leaderAttacks.length === 0 ? (
               <p>O Líder ({lDc.activeForm.name}) não possui ataques cadastrados nesta fase.</p>
             ) : (
-              <p>Nenhum aliado com ataques disponíveis foi encontrado na mesa (no Livro 2 Frontier, o aliado Suporte precisa estar na Forma Espiritual).</p>
+              <p>Nenhum aliado com ataques disponíveis foi encontrado na mesa (no Livro 2 Frontier, os aliados Suporte precisam estar na Forma Espiritual).</p>
             )}
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="bg-slate-950/90 border border-cyan-500/35 rounded-xl p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-black uppercase text-cyan-300">1. Líder (Ação Padrão)</span>
-                  <span className="text-[10px] font-bold text-sky-300">PVin: {lPvinCur}/{lTc.pvinMax}</span>
+            {/* 1. LÍDER (AÇÃO PADRÃO) */}
+            <div className="bg-slate-950/90 border border-cyan-500/35 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[10px] font-black uppercase text-cyan-300">1. Líder (Ação Padrão — Soma Atributo)</span>
+                <span className="text-[10px] font-bold text-sky-300">PVin: {lPvinCur}/{lTc.pvinMax}</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <div className="sm:col-span-4">
+                  <div className="text-sm font-black text-white truncate">{lDc.activeForm.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{lTamer.name || 'Domador'}</div>
                 </div>
-                <div className="text-sm font-black text-white">{lDc.activeForm.name}</div>
-                <label className="block space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Golpe do Líder</span>
+                <div className="sm:col-span-8">
                   <select
                     value={modal.leaderAtkIdx}
                     onChange={(e) => onChange({ leaderAtkIdx: Number(e.target.value) })}
@@ -14838,73 +15035,129 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                       </option>
                     ))}
                   </select>
-                </label>
-                {leaderAtk && (
-                  <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
-                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 font-mono font-bold">
-                      {leaderAtk.dice} + {(leaderAtk.attr || 'forca').slice(0, 3).toUpperCase()} ({formatMod(lDc.eff[leaderAtk.attr || 'forca'])})
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-200 font-bold">{lElem}</span>
-                  </div>
-                )}
+                </div>
+              </div>
+              {leaderAtk && (
+                <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 font-mono font-bold">
+                    {leaderAtk.dice} + {(leaderAtk.attr || 'forca').slice(0, 3).toUpperCase()} ({formatMod(lDc.eff[leaderAtk.attr || 'forca'])})
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-200 font-bold">{lElem}</span>
+                </div>
+              )}
+            </div>
+
+            {/* 2. ALIADOS SUPORTE (1 ATÉ 5 ALIADOS — MÁX. 6 JOGADORES NO TOTAL) */}
+            <div className="bg-slate-950/90 border border-fuchsia-500/35 rounded-xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <span className="text-[10px] font-black uppercase text-fuchsia-300">
+                    2. Aliados Suporte ({resolvedSlots.length}/{CROSS_COMBO_MAX_SUPPORTS} • Cada um gasta Reação e soma só dados puros)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={!canAddSupport}
+                  onClick={handleAddSupportSlot}
+                  className="px-2.5 py-1 rounded-lg bg-fuchsia-600/35 hover:bg-fuchsia-500/55 disabled:opacity-35 border border-fuchsia-400/55 text-fuchsia-100 text-[11px] font-black flex items-center gap-1 transition"
+                  title={
+                    resolvedSlots.length >= CROSS_COMBO_MAX_SUPPORTS
+                      ? 'Limite máximo de 5 aliados Suporte (6 participantes no total) atingido'
+                      : supportOptions.length <= resolvedSlots.length
+                        ? 'Todos os aliados disponíveis da mesa já estão participando'
+                        : 'Adicionar outro jogador aliado ao Cross-Combo'
+                  }
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Adicionar Aliado ({resolvedSlots.length}/{CROSS_COMBO_MAX_SUPPORTS})</span>
+                </button>
               </div>
 
-              <div className="bg-slate-950/90 border border-fuchsia-500/35 rounded-xl p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-black uppercase text-fuchsia-300">2. Suporte (Gasta Reação)</span>
-                  <span className="text-[10px] font-bold text-sky-300">PVin: {sPvinCur}</span>
-                </div>
-                <select
-                  value={selectedSupport ? `${selectedSupport.sheet.id}::${selectedSupport.digiIdx}` : ''}
-                  onChange={(e) => {
-                    const [shId, dIdxStr] = e.target.value.split('::');
-                    onChange({ supportSheetId: shId, supportDigiIdx: Number(dIdxStr) || 0, supportAtkIdx: 0 });
-                  }}
-                  className="w-full bg-slate-900 border border-slate-700 focus:border-fuchsia-400 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none"
-                >
-                  {supportOptions.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.name} ({opt.tamerName} • {opt.pvinCurrent} PVin)
-                    </option>
-                  ))}
-                </select>
-                <label className="block space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Golpe do Suporte (só dados puros)</span>
-                  <select
-                    value={modal.supportAtkIdx}
-                    onChange={(e) => onChange({ supportAtkIdx: Number(e.target.value) })}
-                    className="w-full bg-slate-900 border border-slate-700 focus:border-fuchsia-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
-                  >
-                    {supportAttacks.map((a, idx) => (
-                      <option key={a.id || idx} value={idx}>
-                        {a.name} ({a.dice || 'Efeito'} • {a.element || selectedSupport?.dc?.activeForm?.element} • {getAttackEffectivePvin(a, selectedSupport?.dc?.isAnticorpoX)} PVin)
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {supportAtk && (
-                  <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
-                    <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/15 text-fuchsia-200 font-mono font-bold">
-                      +{supportAtk.dice || '0'} (sem atributo)
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-200 font-bold">{sElem}</span>
-                  </div>
-                )}
+              <div className="space-y-2">
+                {resolvedSlots.map((slot, idx) => {
+                  const otherUsedKeys = new Set(
+                    resolvedSlots.filter((_, i) => i !== idx).map((s) => s.option.key)
+                  );
+                  const costThis = comboMath?.supportCosts?.[idx] || 0;
+                  return (
+                    <div key={`${slot.option.key}-${idx}`} className="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200">
+                            Suporte #{idx + 1}
+                          </span>
+                          <span className="text-[10px] font-bold text-sky-300">
+                            PVin: {slot.option.pvinCurrent}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-fuchsia-500/15 text-fuchsia-200">
+                            +{slot.atk?.dice || '0'} (sem atrib.)
+                          </span>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-200">
+                            {slot.elem}
+                          </span>
+                          {costThis > 0 && (
+                            <span className="text-[10px] font-bold text-cyan-300">• -{costThis} PVin</span>
+                          )}
+                        </div>
+                        {resolvedSlots.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSupportSlot(idx)}
+                            title="Remover este aliado do Cross-Combo"
+                            className="p-1 rounded-lg bg-slate-800 hover:bg-rose-600/80 text-slate-400 hover:text-white transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          value={slot.option.key}
+                          onChange={(e) => {
+                            const [shId, dIdxStr] = e.target.value.split('::');
+                            handleUpdateSupportSlot(idx, { sheetId: shId, digiIdx: Number(dIdxStr) || 0, atkIdx: 0 });
+                          }}
+                          className="w-full bg-slate-950 border border-slate-700 focus:border-fuchsia-400 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none"
+                        >
+                          {supportOptions.map((opt) => (
+                            <option key={opt.key} value={opt.key} disabled={otherUsedKeys.has(opt.key)}>
+                              {opt.name} ({opt.tamerName} • {opt.pvinCurrent} PVin){otherUsedKeys.has(opt.key) ? ' — já no combo' : ''}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={slot.atkIdx}
+                          onChange={(e) => handleUpdateSupportSlot(idx, { atkIdx: Number(e.target.value) })}
+                          className="w-full bg-slate-950 border border-slate-700 focus:border-fuchsia-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                        >
+                          {slot.attacks.map((a, aIdx) => (
+                            <option key={a.id || aIdx} value={aIdx}>
+                              {a.name} ({a.dice || 'Efeito'} • {a.element || slot.option.dc?.activeForm?.element} • {getAttackEffectivePvin(a, slot.option.dc?.isAnticorpoX)} PVin)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
+            {/* 3. PRÉVIA DE PRECISÃO, VANTAGEM, CRÍTICO E REAÇÕES QUÍMICAS */}
             {comboMath && (
               <div className="bg-slate-950/95 border border-slate-800 rounded-xl p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="text-[10px] uppercase font-black text-slate-400 block">3. Fórmula Final Combinada</span>
+                    <span className="text-[10px] uppercase font-black text-slate-400 block">
+                      3. Fórmula Final Combinada ({totalParticipants} combatentes • +{comboMath.comboBonusDice}d6 de combo)
+                    </span>
                     <div className="text-xl font-black font-mono text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-fuchsia-300 to-amber-300">
                       {modal.isCritical
                         ? `${Object.keys(comboMath.pool).map(Number).sort((a, b) => b - a).map((f) => `${comboMath.pool[f] * 2}d${f}`).join(' + ')}${comboMath.flatBonus !== 0 ? (comboMath.flatBonus > 0 ? ` + ${comboMath.flatBonus}` : ` - ${Math.abs(comboMath.flatBonus)}`) : ''}`
                         : comboMath.formulaText}
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      Mín {modal.isCritical ? Math.max(1, (comboMath.minDmg - comboMath.flatBonus) * 2 + comboMath.flatBonus) : comboMath.minDmg} • Máx {modal.isCritical ? Math.max(1, (comboMath.maxDmg - comboMath.flatBonus) * 2 + comboMath.flatBonus) : comboMath.maxDmg} • Custo: Líder <strong className="text-cyan-300">{comboMath.leaderCost} PVin</strong> + Suporte <strong className="text-fuchsia-300">{comboMath.supportCost} PVin</strong>
+                      Mín {modal.isCritical ? Math.max(1, (comboMath.minDmg - comboMath.flatBonus) * 2 + comboMath.flatBonus) : comboMath.minDmg} • Máx {modal.isCritical ? Math.max(1, (comboMath.maxDmg - comboMath.flatBonus) * 2 + comboMath.flatBonus) : comboMath.maxDmg} • Custo: Líder <strong className="text-cyan-300">{comboMath.leaderCost} PVin</strong> + Suportes <strong className="text-fuchsia-300">{comboMath.supportCost} PVin</strong> (Total: {comboMath.totalCost} PVin)
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -14914,7 +15167,7 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                         leaderSheet,
                         leaderDigiIdx: lDigiIdx,
                         leaderAtk,
-                        supportLabel: selectedSupport.name
+                        supportLabel: supportNamesJoined
                       })}
                       className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-black flex items-center gap-1.5 shadow"
                     >
@@ -14961,26 +15214,30 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                   </div>
                 )}
 
-                {reaction && (
-                  <div className="p-2.5 rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-amber-950/60 to-orange-950/70 border border-amber-400/65 space-y-1">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-xs font-black text-amber-200 flex items-center gap-1.5">
-                        <Zap className="w-4 h-4 text-amber-400" /> Reação Química Elemental: {reaction.name}
-                      </span>
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200">
-                        {reaction.elements.join(' + ')}{reaction.official ? ' • Oficial' : ' • Fusão'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-amber-100/90 leading-snug">{reaction.effect}</p>
+                {reactions.length > 0 && (
+                  <div className="space-y-1.5">
+                    {reactions.map((rx) => (
+                      <div key={rx.name} className="p-2.5 rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-amber-950/60 to-orange-950/70 border border-amber-400/65 space-y-1">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-black text-amber-200 flex items-center gap-1.5">
+                            <Zap className="w-4 h-4 text-amber-400" /> Reação Química Elemental: {rx.name}
+                          </span>
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                            {rx.elements.join(' + ')}{rx.official ? ' • Oficial' : ' • Fusão'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-amber-100/90 leading-snug">{rx.effect}</p>
+                      </div>
+                    ))}
                   </div>
                 )}
 
-                {(leaderInsufficient || supportInsufficient) && (
+                {(leaderInsufficient || insufficientSupportLabels.length > 0) && (
                   <div className="p-2 rounded-lg bg-rose-950/65 border border-rose-500/45 text-[11px] text-rose-200 flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                     <span>
                       {leaderInsufficient ? `PVin insuficiente no Líder (${lPvinCur}/${comboMath.leaderCost}). ` : ''}
-                      {supportInsufficient ? `PVin insuficiente no Suporte (${sPvinCur}/${comboMath.supportCost}).` : ''}
+                      {insufficientSupportLabels.length > 0 ? `PVin insuficiente nos Suportes: ${insufficientSupportLabels.join(', ')}.` : ''}
                     </span>
                   </div>
                 )}
@@ -15002,16 +15259,18 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                   leaderSheet,
                   leaderDigiIdx: lDigiIdx,
                   leaderAtk,
-                  supportSheet: selectedSupport.sheet,
-                  supportDigiIdx: selectedSupport.digiIdx,
-                  supportAtk,
+                  supports: resolvedSlots.map((s) => ({
+                    sheet: s.option.sheet,
+                    digiIdx: s.option.digiIdx,
+                    atk: s.atk
+                  })),
                   advMod: Number(modal.advMod) || 0,
                   isCritical: Boolean(modal.isCritical)
                 })}
                 className="px-5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 via-purple-600 to-orange-500 hover:from-fuchsia-500 hover:to-orange-400 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1.5 shadow-lg"
               >
                 <Flame className="w-4 h-4" />
-                Disparar Cross-Combo!
+                Disparar Cross-Combo ({totalParticipants}×)!
               </button>
             </div>
           </div>
