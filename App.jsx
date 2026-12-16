@@ -1826,24 +1826,24 @@ const FALLBACK_POWERS = [
 ];
 
 const FALLBACK_CONDITIONS = [
-  { id: 'queimado', name: 'Queimado', desc: 'Sofre 1d4 de dano de fogo no início de cada turno; teste de Fortitude para apagar.' },
-  { id: 'envenenado', name: 'Envenenado', desc: 'Desvantagem em testes de ataque e habilidade; pode sofrer dano contínuo.' },
-  { id: 'corrompido', name: 'Corrompido', desc: 'Dados instáveis: sofre dano extra de Luz/Vacina e penalidade em Vontade.' },
-  { id: 'sangrando', name: 'Sangrando', desc: 'Perde 1d4 PV no início de cada turno até receber cura ou sucesso em Medicina.' },
-  { id: 'lento', name: 'Lento', desc: 'Deslocamento reduzido à metade e -2 em Reflexos e Defesa.' },
-  { id: 'agarrado', name: 'Agarrado', desc: 'Deslocamento 0; exige teste resistido de Atletismo/Luta para escapar.' },
-  { id: 'enraizado', name: 'Enraizado/Imobilizado', desc: 'Deslocamento 0; ataques contra o alvo têm Vantagem.' },
-  { id: 'caido', name: 'Caído', desc: 'Desvantagem em ataques corpo a corpo; inimigos adjacentes têm Vantagem.' },
-  { id: 'cego', name: 'Cego', desc: 'Falha automática em testes de visão; Desvantagem em ataques.' },
-  { id: 'surdo', name: 'Surdo', desc: 'Falha automática em testes auditivos; não pode receber comandos verbais.' },
-  { id: 'assustado', name: 'Assustado', desc: 'Desvantagem em testes enquanto a fonte do medo estiver visível.' },
-  { id: 'enfeiticado', name: 'Enfeitiçado', desc: 'Não pode atacar o encantador; encantador tem Vantagem social.' },
-  { id: 'bugado', name: 'Bugado/Confuso', desc: 'Ações erráticas; role 1d6 no início do turno para agir.' },
-  { id: 'vulneravel', name: 'Vulnerável', desc: 'Sofre +1 dado de dano adicional em todos os ataques recebidos.' },
-  { id: 'atordoado', name: 'Atordoado', desc: 'Incapacitado; falha automática em Reflexos e Força.' },
-  { id: 'adormecido', name: 'Adormecido', desc: 'Incapacitado e Caído; ataques corpo a corpo são Críticos automáticos.' },
-  { id: 'paralisado', name: 'Congelado/Paralisado', desc: 'Incapacitado, não se move nem fala; ataques adjacentes são Críticos.' },
-  { id: 'exausto', name: 'Exausto', desc: 'Corpo/Espírito sobrecarregado: impede Evolução Espiritual e Slide Evolution até estabilizar (Descanso Curto, Cura Digital, Pílula do Despertar ou Medicina CD 15).' }
+  { id: 'queimado', name: 'Queimado', desc: '[Duração: 3 turnos] O alvo está em chamas e sofre 1d4 de dano de Fogo no início do turno (1d6 Perfeito / 1d8 Mega). Encerra automaticamente ao fim do 3º turno, ou antes com Ação Padrão, água ou remoção de status.' },
+  { id: 'envenenado', name: 'Envenenado', desc: '[Duração: 3 turnos] Toxinas enfraquecem o corpo. Sofre 1d4 de dano de Veneno no início do turno e tem Desvantagem em testes/ataques de Força. Encerra ao fim do 3º turno, ou antes com Medicina, item ou Reconfigurar Código.' },
+  { id: 'corrompido', name: 'Corrompido', desc: '[Duração: 3 turnos] Um vírus corrói os dados da criatura. Sofre 1d6 de dano de Trevas no início do turno e o Domador perde 1 PVin por rodada. Encerra ao fim do 3º turno, ou antes com Computação ou Reconfigurar Código.' },
+  { id: 'sangrando', name: 'Sangrando', desc: '[Duração: 3 turnos] Sofre 1d4 de dano Físico no início do turno. Encerra ao fim do 3º turno, ou imediatamente ao receber qualquer cura ou Ação Padrão (Medicina/Intelecto) para estancar.' },
+  { id: 'lento', name: 'Lento', desc: '[Duração: 2 turnos] Deslocamento reduzido pela metade e não pode usar "Engajamento Feroz" ou investidas. Encerra automaticamente ao fim do 2º turno do alvo.' },
+  { id: 'agarrado', name: 'Agarrado', desc: '[Duração: Enquanto preso] Deslocamento zera. Precisa usar Ação Padrão (Força ou Agilidade resistida) para escapar; solta automaticamente se o agarrador cair, for empurrado ou ficar incapacitado.' },
+  { id: 'enraizado', name: 'Enraizado / Imobilizado', desc: '[Duração: 1 turno] Deslocamento zera, Desvantagem em Reflexos e ataques contra ele têm Vantagem. Encerra automaticamente ao fim do turno do alvo (ou 2 turnos em golpes focados em controle, podendo usar Ação Padrão para se soltar).' },
+  { id: 'caido', name: 'Caído', desc: '[Duração: Até levantar] Deslocamento zera (exceto rastejar). Levantar gasta Ação de Movimento. Ataques corpo a corpo contra ele têm Vantagem; ataques à distância têm Desvantagem.' },
+  { id: 'cego', name: 'Cego', desc: '[Duração: 1 turno] Visão obscurecida. Desvantagem em Acerto e Percepção; ataques contra ele ganham Vantagem. Encerra automaticamente ao fim do turno do alvo.' },
+  { id: 'surdo', name: 'Surdo', desc: '[Duração: 2 turnos] Falha em Percepção auditiva, imune a ataques sonoros e não pode receber comandos verbais do Domador. Encerra automaticamente ao fim do 2º turno do alvo.' },
+  { id: 'assustado', name: 'Assustado / Amedrontado', desc: '[Duração: 2 turnos] Não pode se mover na direção da fonte do medo e sofre Desvantagem em rolagens enquanto a vir. Encerra ao fim do 2º turno (ou antes se passar em Vontade no fim do turno).' },
+  { id: 'enfeiticado', name: 'Enfeitiçado', desc: '[Duração: 2 turnos] Não pode atacar quem o enfeitiçou e tem Desvantagem em outros ataques. Encerra ao fim do 2º turno ou imediatamente se sofrer dano do conjurador/aliados.' },
+  { id: 'bugado', name: 'Bugado / Confuso', desc: '[Duração: 2 turnos] Não pode usar Reações. No início do turno rola 1d4: 1 (perde turno), 2 (move-se aleatoriamente), 3 (ataca o mais próximo com básico) ou 4 (age normal). Encerra ao fim do 2º turno ou se sofrer dano.' },
+  { id: 'vulneravel', name: 'Vulnerável', desc: '[Duração: 1 turno] Recebe -2 na Armadura e sofre +1d4 de dano extra de qualquer fonte. Encerra automaticamente ao fim do turno do alvo.' },
+  { id: 'atordoado', name: 'Atordoado', desc: '[Duração: 1 turno] Não pode agir (Padrão, Movimento ou Reação), -2 na Armadura e falha em resistências de Força e Reflexos. Encerra ao fim do turno e ativa Adaptação de Código (imune a incapacitação por 1 rodada).' },
+  { id: 'adormecido', name: 'Adormecido / Inconsciente', desc: '[Duração: 2 turnos em sono] Cai Caído e incapaz de agir; ataques corpo a corpo acertam automaticamente com Crítico. Acorda se sofrer dano, com Ação Padrão ou ao fim de 2 turnos (0 PV segue regra de Nocaute). Ativa Adaptação de Código ao acordar de golpe.' },
+  { id: 'paralisado', name: 'Congelado / Paralisado', desc: '[Duração: 1 turno] Incapaz de se mover ou agir (funciona como Adormecido), podendo tentar Brutalidade no turno para quebrar antes. Encerra automaticamente ao fim do turno e ativa Adaptação de Código (imune a incapacitação por 1 rodada).' },
+  { id: 'exausto', name: 'Exausto', desc: '[Duração: Até descansar / estabilizar] Age normalmente no turno (sem penalidade em ações/rolagens), mas não pode digievoluir (ou usar Evolução Espiritual/Slide Evolution no Livro 2). Termina ao descansar em Zona Segura e recuperar PVin (Livro 1) ou com Descanso Curto/Longo, Pílula do Despertar, Cura Digital ou Medicina CD 15 (Livro 2).' }
 ];
 
 const ensureOfficialConditions = (list) => {
@@ -1869,7 +1869,7 @@ const FRONTIER_STAGES = [
 
 const FRONTIER_ARCHETYPES = [{"id": "farq_0_o_gnio_da_rede", "name": "O Gênio da Rede", "desc": "Você recebe proficiência em Computação/Hackear. Além disso, tem Vantagem em qualquer teste para acessar portas digitais, procurar informações em terminais ou interceptar sinais de comunicação. → Aumento de Atributo: +1 em INTELECTO.", "alteredFromL1": false}, {"id": "farq_1_o_atleta", "name": "O Atleta", "desc": "Você ganha proficiência em Atletismo. Seu deslocamento base no tabuleiro aumenta em +3 metros e você tem Vantagem em testes de resistência contra exaustão física, aplicando-se tanto na Forma Humana quanto na Forma Espiritual. → Aumento de Atributo: +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_2_o_rebelde", "name": "O Rebelde", "desc": "Você recebe proficiência em Furtividade. Sua vivência nas ruas te deu uma lábia natural, garantindo grande facilidade em abordar pessoas estranhas para extrair rumores, segredos ou informações úteis através de conversas informais, sem levantar suspeitas. → Aumento de Atributo: +1 em CORAGEM ou +1 em CORAÇÃO.", "alteredFromL1": false}, {"id": "farq_3_o_invisvel", "name": "O Invisível", "desc": "Você recebe proficiência em Furtividade. Sua habilidade de passar despercebido é quase sobrenatural: você rola com Vantagem qualquer teste para se esconder ou despistar perseguidores. Além disso, pode tentar se esconder mesmo sem cobertura total, usando distrações do ambiente ou multidões. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO.", "alteredFromL1": false}, {"id": "farq_4_o_lder_nato", "name": "O Líder Nato", "desc": "Você recebe proficiência em Diplomacia. Uma vez por combate, como uma Ação Livre, você pode discursar ou gritar para o grupo e transferir 1 Ponto de Vínculo (PVin) seu diretamente para o D-Tector de outro Guerreiro aliado. → Aumento de Atributo: +1 em CORAÇÃO ou +1 em CORAGEM.", "alteredFromL1": false}, {"id": "farq_5_o_herdeiro_corporati", "name": "O Herdeiro Corporativo", "desc": "Você ganha proficiência em Diplomacia ou Enganação. Começa a campanha com o dobro do dinheiro inicial (2.000 Bits) e possui Credibilidade Mercantil, recebendo Vantagem ao negociar com guildas, mercados digitais e estações de Trailmon, além de acesso e hospedagem facilitados. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO.", "alteredFromL1": true}, {"id": "farq_6_o_escolhido_precoce", "name": "O Escolhido Precoce", "desc": "Você recebe proficiência em Instinto Ancestral. Uma vez por combate, como uma Ação Livre, um flash de memória do seu Digiespírito orienta seu próprio corpo, concedendo Vantagem no seu próximo teste de ataque ou Teste de Resistência naquele turno. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO.", "alteredFromL1": true}, {"id": "farq_7_o_prodgio_arruinado", "name": "O Prodígio Arruinado", "desc": "Você recebe proficiência em Vontade. Uma vez por combate, quando um aliado sofre Quebra do Espírito/cai a 0 PV ou quando você sofre um Acerto Crítico, sua carga emocional se transforma em foco: como Ação Livre, você recupera 2 PVin instantaneamente e rola com Vantagem seu próximo teste de ataque. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_8_o_veterano_assombrad", "name": "O Veterano Assombrado", "desc": "Você recebe proficiência em Sobrevivência. Uma vez por cena, quando seu PV Espiritual (ou Humano) cair abaixo da metade, você pode usar uma Ação Livre para receber +3 na Armadura e imunidade à condição Amedrontado até o final do combate. → Aumento de Atributo: +1 em CORAÇÃO ou +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_9_o_pesquisador_proibi", "name": "O Pesquisador Proibido", "desc": "Você recebe proficiência em Conhecimento. Como uma Ação de Movimento e gastando 1 PVin, você pode ler a aura de dados de um inimigo para descobrir instantaneamente seu Elemento, seu Tipo (Vacina, Data, Vírus) e sua principal vulnerabilidade. → Aumento de Atributo: +1 em INTELECTO ou +1 em CORAÇÃO.", "alteredFromL1": false}, {"id": "farq_10_o_combatente_endivid", "name": "O Combatente Endividado", "desc": "Você recebe proficiência em Atletismo. Uma vez por cena, se você falhar em um teste decisivo que possa custar a missão ou a sua vida, pode invocar sua determinação para rolar o dado novamente, aceitando o novo resultado. Se escolher +1 em Força, soma esse ponto no Corpo Digital. → Aumento de Atributo: +1 em CORAGEM ou +1 em FORÇA (Corpo Digital).", "alteredFromL1": true}, {"id": "farq_11_o_brigo", "name": "O Brigão", "desc": "Você recebe proficiência em Atletismo. Na Forma Humana, seus ataques desarmados atingem Digimons e causam 1d6 + CORAGEM de dano físico. Na Forma Espiritual, 1x por combate ao acertar um ataque corpo a corpo, você pode gastar 2 PVin para ativar Golpe Espiritual: causa +2d6 de dano extra e o próximo ataque corpo a corpo contra esse alvo (seu ou de um aliado, até o início do seu próximo turno) recebe Vantagem. → Aumento de Atributo: +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_12_o_domador_de_cartas", "name": "O Domador de Cartas", "desc": "Você recebe proficiência em Computação/Hackear. Uma vez por combate, ao ativar um Plug-in (Chip de Código) no D-Tector, escolha: aumentar sua duração em 1 rodada ou aumentar em +1 qualquer bônus numérico concedido pelo Plug-in. → Aumento de Atributo: +1 em INTELECTO.", "alteredFromL1": false}, {"id": "farq_13_o_pacificador", "name": "O Pacificador", "desc": "Você recebe proficiência em Diplomacia. Sempre que iniciar uma interação com um NPC ou Digimon inteligente, realiza o primeiro teste social com Vantagem. Além disso, 1x por cena, ao evitar um combate através do diálogo, todos os Guerreiros aliados recuperam 1 PVin. → Aumento de Atributo: +1 em CORAÇÃO.", "alteredFromL1": false}, {"id": "farq_14_o_impulsivo", "name": "O Impulsivo", "desc": "Você recebe proficiência em Vontade. Uma vez por cena, quando seu PV Espiritual estiver abaixo da metade, você recebe +1 em todos os testes de Ataque e Testes de Resistência até o final do combate. → Aumento de Atributo: +1 em CORAGEM.", "alteredFromL1": true}, {"id": "farq_15_o_estrategista", "name": "O Estrategista", "desc": "Você recebe proficiência em Investigação ou Percepção (à sua escolha). Uma vez por combate, como uma Ação Livre, escolha um inimigo visível: até o início do seu próximo turno, o primeiro ataque realizado contra esse alvo (por você ou por um aliado à sua escolha) recebe Vantagem. → Aumento de Atributo: +1 em INTELECTO.", "alteredFromL1": true}, {"id": "farq_16_o_mecnico", "name": "O Mecânico", "desc": "Você recebe proficiência em Mecânica/Ofício. Durante um Descanso Curto, você pode reparar um equipamento danificado ou restaurar um Plug-in inutilizado. Além disso, recebe Vantagem em qualquer teste envolvendo equipamentos eletrônicos. → Aumento de Atributo: +1 em INTELECTO.", "alteredFromL1": false}, {"id": "farq_17_o_cuidador", "name": "O Cuidador", "desc": "Você recebe proficiência em Medicina. Sempre que utilizar Medicina ou um Item Consumível para recuperar PV (em um aliado ou em si mesmo, humano ou transformado), o alvo recupera PV adicionais iguais ao seu atributo Coração. → Aumento de Atributo: +1 em CORAÇÃO.", "alteredFromL1": true}];
 
-const FRONTIER_POWERS = [{"id": "fpow_0_ataque_sincronizado", "name": "Ataque Sincronizado", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Quando você acerta um ataque na Forma Espiritual, canaliza sua determinação no impacto e adiciona o seu atributo Coragem ou Coração ao dano final daquele ataque."}, {"id": "fpow_1_foco_de_batalha", "name": "Foco de Batalha", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação de Movimento", "category": "rebalanceado_1_corpo", "desc": "Você trava a mira em um único alvo. Até o fim da cena (ou até o alvo ser derrotado), você recebe +2 em todas as rolagens de Acerto (Ataque) contra aquele inimigo específico."}, {"id": "fpow_2_postura_defensiva", "name": "Postura Defensiva", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando você for ser atacado, antecipa o perigo e recebe +5 na Defesa (Esquiva) contra aquele ataque específico. Deve ser usado antes do Mestre declarar se o ataque acertou ou errou."}, {"id": "fpow_3_cura_digital", "name": "Cura Digital", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você canaliza a energia do D-Tector para restaurar dados vitais. Você mesmo ou um aliado adjacente recupera 2d8 + seu atributo Coração em Pontos de Vida (PV) Espirituais."}, {"id": "fpow_4_despertar", "name": "Despertar!", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando você falha em um teste de Vontade ou recebe uma condição negativa mental (como Atordoado, Assustado, Confuso), canaliza sua força interior para rolar o teste novamente com Vantagem ou encerrar a condição mental."}, {"id": "fpow_5_escudo_do_guerreiro", "name": "Escudo do Guerreiro", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Se você estiver adjacente a outro Guerreiro aliado quando ele for sofrer um ataque que causaria Quebra do Espírito ou 0 PV, você salta na frente e absorve 100% do dano no lugar dele (sem direito a defesa)."}, {"id": "fpow_6_anlise_de_fraqueza", "name": "Análise de Fraqueza", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação de Movimento", "category": "mantido_autoaplicacao", "desc": "Você usa o D-Tector para vasculhar os dados do inimigo com um teste de Conhecimento (CD do Mestre). Se passar, descobre uma imunidade, resistência ou vulnerabilidade do alvo, e seu próximo ataque contra ele rola o dado de dano com Vantagem (rola dois dados de dano e pega o maior)."}, {"id": "fpow_7_manobra_evasiva", "name": "Manobra Evasiva", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você mapeia a rota de fuga perfeita. Neste turno, você ganha deslocamento extra e pode se mover pelo campo de batalha sem provocar ataques de oportunidade dos inimigos."}, {"id": "fpow_8_sobrecarga_de_dados_", "name": "Sobrecarga de Dados (Overclock)", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você força o limite do seu D-Tector. O seu próximo Ataque Especial neste turno tem seu dano maximizado (assume o valor máximo possível dos dados), mas no próximo turno você não poderá realizar ações de ataque por fadiga."}, {"id": "fpow_9_surto_de_vnculo", "name": "Surto de Vínculo", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Ação Livre", "category": "mantido_autoaplicacao", "desc": "Como uma Ação Livre, você infunde seu Digiespírito com pura determinação e ganha uma Ação Padrão extra neste turno."}, {"id": "fpow_10_sincronia_defensiva", "name": "Sincronia Defensiva", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Sempre que você estiver adjacente a outro Guerreiro Escolhido no grid, ambos recebem +2 na Armadura."}, {"id": "fpow_11_vigor_compartilhado", "name": "Vigor Compartilhado", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Como uma Ação Padrão, você pode sacrificar seus próprios Pontos de Vida atuais para curar um aliado adjacente na mesma proporção."}, {"id": "fpow_12_reconfigurar_cdigo", "name": "Reconfigurar Código", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Utilizando o D-Tector, você reorganiza a estrutura digital sua ou de um aliado adjacente, removendo imediatamente uma das seguintes condições: Queimado, Envenenado, Corrompido, Bugado ou Confuso."}, {"id": "fpow_13_transferncia_de_ener", "name": "Transferência de Energia", "cost": 0, "rawCost": "Variável", "variableCost": true, "action": "Livre (1x/rodada)", "category": "rebalanceado_1_corpo", "desc": "Você converte sua própria vitalidade em energia para o D-Tector. Sofra até 5 PV da sua barra ativa atual para recuperar 1 PVin a cada 2 PV perdidos (1x por rodada; esse dano não pode ser curado pela ativação de uma evolução)."}, {"id": "fpow_14_interceptar", "name": "Interceptar", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando um inimigo entrar voluntariamente no seu alcance corpo a corpo, você realiza imediatamente um Ataque Básico contra ele. Se acertar, o inimigo encerra seu movimento naquele espaço."}, {"id": "fpow_15_ltima_ordem", "name": "Última Ordem", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você sofrer Quebra do Espírito (0 PV Espiritual), antes de reverter para a Forma Humana, realiza imediatamente um Ataque Básico."}, {"id": "fpow_16_ltimo_batimento_do_v", "name": "Último Batimento do Vínculo", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você sofreria Quebra do Espírito (0 PV Espiritual), força o código a se manter com 1 PV Espiritual, mas recebe a condição Vulnerável e não pode evoluir ou usar Slide Evolution até o final do próximo turno."}, {"id": "fpow_17_evoluo_interceptora", "name": "Evolução Interceptora", "cost": 0, "rawCost": "1 PVin + custo da forma", "variableCost": true, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você for escolhido como alvo de um ataque (antes da rolagem), pode ativar Evolução Espiritual (mesmo partindo da Forma Humana) ou subir de estágio imediatamente. O ataque inimigo é resolvido contra a nova forma."}, {"id": "fpow_18_elo_sensorial", "name": "Elo Sensorial", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você sincroniza seu D-Tector com o de outro Guerreiro aliado (até 1 km), passando a enxergar e ouvir pelos sentidos dele por até 10 minutos (enquanto usa, fica alheio ao próprio entorno)."}, {"id": "fpow_19_varredura_de_rastro_", "name": "Varredura de Rastro Digital", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Você usa o D-Tector como scanner tático realizando um teste de Investigação ou Computação (CD do Mestre). Em caso de sucesso, identifica eventos digitais ocorridos ali nas últimas 24h (fendas, evoluções, Plug-ins ou combates) e a direção do rastro principal."}, {"id": "fpow_20_pulso_de_estabilizao", "name": "Pulso de Estabilização", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Você projeta uma frequência do D-Tector com um teste de Vontade (somando Coração) contra a CD do perigo ambiental. Se passar, cria uma zona segura de 3x3 metros que suprime danos ou penalidades ambientais até o início do seu próximo turno."}, {"id": "fpow_21_pulso_de_combate", "name": "Pulso de Combate", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Na Forma Humana, seus ataques desarmados atingem Digimons causando 1d4 + Coragem (ou +1 dado se for O Brigão) com o elemento do seu Espírito. Na Forma Espiritual, seus ataques básicos corpo a corpo causam +1 de dano e podem adotar o elemento do seu Espírito."}, {"id": "fpow_22_eco_marcial", "name": "Eco Marcial", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Livre", "category": "rebalanceado_1_corpo", "desc": "Você canaliza sua técnica de luta humana dentro da Forma Espiritual, realizando um golpe extra rápido neste turno que causa 1d6 + Coragem de dano (do elemento do seu Espírito)."}, {"id": "fpow_23_mpeto_acelerado", "name": "Ímpeto Acelerado", "cost": 4, "rawCost": "4 PVin", "variableCost": false, "action": "Ação Livre", "category": "rebalanceado_1_corpo", "desc": "No seu turno, ao usar sua Ação Padrão para atacar, você sobrecarrega sua velocidade para desferir dois Ataques Básicos consecutivos."}, {"id": "fpow_24_sincronia_letal", "name": "Sincronia Letal", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Sua sintonia com o Digiespírito atinge nível cirúrgico. Sua margem de ameaça aumenta, causando Acertos Críticos ao rolar 19 ou 20 no d20."}, {"id": "fpow_25_postura_temerria", "name": "Postura Temerária", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você abandona a guarda para causar estrago máximo: recebe Vantagem na rolagem de Ataque e soma +1d4 no Dano, mas inimigos também ganham Vantagem para atacar você até o início do seu próximo turno."}, {"id": "fpow_26_aura_de_pavor", "name": "Aura de Pavor", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você libera uma aura aterradora: todos os inimigos em uma área circular de 6 metros ao seu redor fazem Teste de Resistência de Vontade (CD 8 + ESPÍRITO + PROF) ou ficam Amedrontados até o final do próximo turno deles."}, {"id": "fpow_27_re_data_marcial", "name": "Re-Data Marcial", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Pré-requisito: O Brigão e Pulso de Combate. Sempre que causar dano com Ataque Desarmado humano ou Ataque Básico corpo a corpo (0 PVin) na Forma Espiritual, recupera metade do dano em PVin (máximo de 2 PVin por turno, respeitando o teto de metade do seu PVin Máximo por cena)."}, {"id": "fpow_28_imploso_condicional", "name": "Implosão Condicional", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Quando você realizar um ataque capaz de aplicar uma condição ou efeito negativo, força o inimigo alvo a rolar o Teste de Resistência duas vezes e ficar com o pior resultado."}, {"id": "fpow_29_re_data_estratgica", "name": "Re-Data Estratégica", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Pré-requisito: Análise de Fraqueza. Após usar Análise de Fraqueza em um alvo, sempre que você causar dano nesse alvo com um Ataque Básico, recupera PVin igual à metade do dano causado (teto de metade do seu PVin Máximo por cena)."}, {"id": "fpow_30_fortalecimento_comba", "name": "Fortalecimento Combativo", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Seu domínio sobre o Digiespírito cresce continuamente: qualquer dano causado por você (na Forma Humana ou Espiritual) passa a somar o seu bônus de proficiência no valor total."}, {"id": "fpow_31_ressonncia_estabiliz", "name": "Ressonância Estabilizada", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Pré-requisito: Nível 5+. Seu corpo harmoniza-se ao Digiespírito: ativar o Espírito Humano passa a custar 0 PVin e o custo do Espírito Fera cai em 1 PVin (de 2 para 1 PVin a partir do H-Spirit, ou 1 PVin direto da Forma Humana)."}, {"id": "fpow_32_memria_expandida_esp", "name": "Memória Expandida: Espírito Humano", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Seu Espírito Humano (H-Spirit) destrava permanentemente um 3º slot de técnica: pode ser um segundo Ataque Básico (0 PVin) ou um novo Ataque Especial alternativo (2 PVin, 2d6 + Atributo)."}, {"id": "fpow_33_memria_expandida_esp", "name": "Memória Expandida: Espírito Fera", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Seu Espírito Fera (B-Spirit) destrava permanentemente um 3º slot de técnica: pode ser um ataque de controle sem custo (0 PVin) ou um novo Ataque Especial alternativo (4 PVin, 3d8 + Atributo)."}, {"id": "fpow_34_maestria_em_slide_ev", "name": "Maestria em Slide Evolution", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Pré-requisito: Nível 5+. Alternar entre Espírito Humano e Espírito Fera via Slide Evolution passa a custar 0 PVin (1x por turno, mantendo a Ação de Movimento) — ou pode ser feito como Ação Livre pagando 1 PVin."}, {"id": "fpow_35_assalto_em_mudana_sl", "name": "Assalto em Mudança (Slide Combo)", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "novo_exclusivo_frontier", "desc": "Pré-requisito: Nível 5+. No turno em que realizar uma Slide Evolution, seu primeiro ataque na nova forma recebe Vantagem na rolagem de acerto e causa +1 dado de dano extra."}, {"id": "fpow_36_formao_dos_guerreiro", "name": "Formação dos Guerreiros", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Sempre que você e outro Guerreiro aliado estiverem adjacentes ao mesmo inimigo (flanqueamento), você recebe +2 nas rolagens de Ataque contra aquele alvo."}, {"id": "fpow_37_escudo_de_esquadro", "name": "Escudo de Esquadrão", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Reação", "category": "novo_exclusivo_frontier", "desc": "Quando outro Guerreiro aliado a até 3 metros for alvo de um ataque que causaria dano, você se projeta na frente do golpe, sofrendo o ataque no lugar dele com Resistência (metade do dano)."}, {"id": "fpow_38_sincronia_de_esquadr", "name": "Sincronia de Esquadrão", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "novo_exclusivo_frontier", "desc": "Quando outro Guerreiro aliado acertar um ataque contra um inimigo que esteja ao seu alcance, você gasta sua Reação e 1 PVin para desferir um Ataque Básico imediato contra o mesmo alvo."}, {"id": "fpow_39_corao_dos_guerreiros", "name": "Coração dos Guerreiros", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Sempre que um aliado acertar um ataque ou aplicar uma condição em um inimigo nesta rodada, seu próximo ataque contra esse mesmo alvo recebe +1 cumulativo no acerto (máximo igual ao seu Coração; zera ao fim da rodada)."}, {"id": "fpow_40_purificao_energizant", "name": "Purificação Energizante", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Ao executar Purificação de Código (Scan) em um inimigo derrotado, você recupera 2 PVin (em vez de 1 PVin) e restaura 1d8 + Coração em PV Espirituais."}];
+const FRONTIER_POWERS = [{"id": "fpow_0_ataque_sincronizado", "name": "Ataque Sincronizado", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Quando você acerta um ataque na Forma Espiritual, canaliza sua determinação no impacto e adiciona o seu atributo Coragem ou Coração ao dano final daquele ataque."}, {"id": "fpow_1_foco_de_batalha", "name": "Foco de Batalha", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação de Movimento", "category": "rebalanceado_1_corpo", "desc": "Você trava a mira em um único alvo. Até o fim da cena (ou até o alvo ser derrotado), você recebe +2 em todas as rolagens de Acerto (Ataque) contra aquele inimigo específico."}, {"id": "fpow_2_postura_defensiva", "name": "Postura Defensiva", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando você for ser atacado, antecipa o perigo e recebe +5 na Defesa (Esquiva) contra aquele ataque específico. Deve ser usado antes do Mestre declarar se o ataque acertou ou errou."}, {"id": "fpow_3_cura_digital", "name": "Cura Digital", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você canaliza a energia do D-Tector para restaurar dados vitais. Você mesmo ou um aliado adjacente recupera 2d8 + seu atributo Coração em Pontos de Vida (PV) Espirituais."}, {"id": "fpow_4_despertar", "name": "Despertar!", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando você falha em um teste de Vontade ou recebe uma condição negativa mental (como Atordoado, Assustado, Confuso), canaliza sua força interior para rolar o teste novamente com Vantagem ou encerrar a condição mental."}, {"id": "fpow_5_escudo_do_guerreiro", "name": "Escudo do Guerreiro", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Se você estiver adjacente a outro Guerreiro aliado quando ele for sofrer um ataque que causaria Quebra do Espírito ou 0 PV, você salta na frente e absorve 100% do dano no lugar dele (sem direito a defesa)."}, {"id": "fpow_6_anlise_de_fraqueza", "name": "Análise de Fraqueza", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação de Movimento", "category": "mantido_autoaplicacao", "desc": "Você usa o D-Tector para vasculhar os dados do inimigo com um teste de Conhecimento (CD do Mestre). Se passar, descobre uma imunidade, resistência ou vulnerabilidade do alvo, e seu próximo ataque contra ele rola o dado de dano com Vantagem (rola dois dados de dano e pega o maior)."}, {"id": "fpow_7_manobra_evasiva", "name": "Manobra Evasiva", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você mapeia a rota de fuga perfeita. Neste turno, você ganha deslocamento extra e pode se mover pelo campo de batalha sem provocar ataques de oportunidade dos inimigos."}, {"id": "fpow_8_sobrecarga_de_dados_", "name": "Sobrecarga de Dados (Overclock)", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você força o limite do seu D-Tector. O seu próximo Ataque Especial neste turno tem seu dano maximizado (assume o valor máximo possível dos dados), mas no próximo turno você não poderá realizar ações de ataque por fadiga."}, {"id": "fpow_9_surto_de_vnculo", "name": "Surto de Vínculo", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Ação Livre", "category": "mantido_autoaplicacao", "desc": "Como uma Ação Livre, você infunde seu Digiespírito com pura determinação e ganha uma Ação Padrão extra neste turno."}, {"id": "fpow_10_sincronia_defensiva", "name": "Sincronia Defensiva", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Sempre que você estiver adjacente a outro Guerreiro Escolhido no grid, ambos recebem +2 na Armadura."}, {"id": "fpow_11_vigor_compartilhado", "name": "Vigor Compartilhado", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Como uma Ação Padrão, você pode sacrificar seus próprios Pontos de Vida atuais para curar um aliado adjacente na mesma proporção."}, {"id": "fpow_12_reconfigurar_cdigo", "name": "Reconfigurar Código", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Utilizando o D-Tector, você reorganiza a estrutura digital sua ou de um aliado adjacente, removendo imediatamente uma das seguintes condições: Queimado, Envenenado, Corrompido, Bugado ou Confuso."}, {"id": "fpow_13_transferncia_de_ener", "name": "Transferência de Energia", "cost": 0, "rawCost": "Variável", "variableCost": true, "action": "Livre (1x/rodada)", "category": "rebalanceado_1_corpo", "desc": "Você converte sua própria vitalidade em energia para o D-Tector. Sofra até 6 PV da sua barra ativa atual para recuperar 1 PVin a cada 2 PV perdidos (1x por rodada; esse dano não pode ser curado pela ativação de uma evolução)."}, {"id": "fpow_14_interceptar", "name": "Interceptar", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Reação", "category": "mantido_autoaplicacao", "desc": "Quando um inimigo entrar voluntariamente no seu alcance corpo a corpo, você realiza imediatamente um Ataque Básico contra ele. Se acertar, o inimigo encerra seu movimento naquele espaço."}, {"id": "fpow_15_ltima_ordem", "name": "Última Ordem", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você sofrer Quebra do Espírito (0 PV Espiritual), antes de reverter para a Forma Humana, realiza imediatamente um Ataque Básico."}, {"id": "fpow_16_ltimo_batimento_do_v", "name": "Último Batimento do Vínculo", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você sofreria Quebra do Espírito (0 PV Espiritual), força o código a se manter com 1 PV Espiritual, mas recebe a condição Vulnerável e não pode evoluir ou usar Slide Evolution até o final do próximo turno."}, {"id": "fpow_17_evoluo_interceptora", "name": "Evolução Interceptora", "cost": 0, "rawCost": "1 PVin + custo da forma", "variableCost": true, "action": "Reação", "category": "rebalanceado_1_corpo", "desc": "Quando você for escolhido como alvo de um ataque (antes da rolagem), pode ativar Evolução Espiritual (mesmo partindo da Forma Humana) ou subir de estágio imediatamente. O ataque inimigo é resolvido contra a nova forma."}, {"id": "fpow_18_elo_sensorial", "name": "Elo Sensorial", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você sincroniza seu D-Tector com o de outro Guerreiro aliado (até 1 km), passando a enxergar e ouvir pelos sentidos dele por até 10 minutos (enquanto usa, fica alheio ao próprio entorno)."}, {"id": "fpow_19_varredura_de_rastro_", "name": "Varredura de Rastro Digital", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Você usa o D-Tector como scanner tático realizando um teste de Investigação ou Computação (CD do Mestre). Em caso de sucesso, identifica eventos digitais ocorridos ali nas últimas 24h (fendas, evoluções, Plug-ins ou combates) e a direção do rastro principal."}, {"id": "fpow_20_pulso_de_estabilizao", "name": "Pulso de Estabilização", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Ação Padrão", "category": "mantido_autoaplicacao", "desc": "Você projeta uma frequência do D-Tector com um teste de Vontade (somando Coração) contra a CD do perigo ambiental. Se passar, cria uma zona segura de 3x3 metros que suprime danos ou penalidades ambientais até o início do seu próximo turno."}, {"id": "fpow_21_pulso_de_combate", "name": "Pulso de Combate", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Na Forma Humana, seus ataques desarmados atingem Digimons causando 1d4 + Coragem (ou +1 dado se for O Brigão) com o elemento do seu Espírito. Na Forma Espiritual, seus ataques básicos corpo a corpo causam +1 de dano e podem adotar o elemento do seu Espírito."}, {"id": "fpow_22_eco_marcial", "name": "Eco Marcial", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Livre", "category": "rebalanceado_1_corpo", "desc": "Você canaliza sua técnica de luta humana dentro da Forma Espiritual, realizando um golpe extra rápido neste turno que causa 1d6 + Coragem de dano (do elemento do seu Espírito)."}, {"id": "fpow_23_mpeto_acelerado", "name": "Ímpeto Acelerado", "cost": 4, "rawCost": "4 PVin", "variableCost": false, "action": "Ação Livre", "category": "rebalanceado_1_corpo", "desc": "No seu turno, ao usar sua Ação Padrão para atacar, você sobrecarrega sua velocidade para desferir dois Ataques Básicos consecutivos."}, {"id": "fpow_24_sincronia_letal", "name": "Sincronia Letal", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Sua sintonia com o Digiespírito atinge nível cirúrgico. Sua margem de ameaça aumenta, causando Acertos Críticos ao rolar 19 ou 20 no d20."}, {"id": "fpow_25_postura_temerria", "name": "Postura Temerária", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Você abandona a guarda para causar estrago máximo: recebe Vantagem na rolagem de Ataque e soma +1d4 no Dano, mas inimigos também ganham Vantagem para atacar você até o início do seu próximo turno."}, {"id": "fpow_26_aura_de_pavor", "name": "Aura de Pavor", "cost": 3, "rawCost": "3 PVin", "variableCost": false, "action": "Ação Padrão", "category": "rebalanceado_1_corpo", "desc": "Você libera uma aura aterradora: todos os inimigos em uma área circular de 6 metros ao seu redor fazem Teste de Resistência de Vontade (CD 8 + ESPÍRITO + PROF) ou ficam Amedrontados até o final do próximo turno deles."}, {"id": "fpow_27_re_data_marcial", "name": "Re-Data Marcial", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Pré-requisito: O Brigão e Pulso de Combate. Sempre que causar dano com Ataque Desarmado humano ou Ataque Básico corpo a corpo (0 PVin) na Forma Espiritual, recupera metade do dano em PVin (máximo de 2 PVin por turno, respeitando o teto de metade do seu PVin Máximo por cena)."}, {"id": "fpow_28_imploso_condicional", "name": "Implosão Condicional", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "mantido_autoaplicacao", "desc": "Quando você realizar um ataque capaz de aplicar uma condição ou efeito negativo, força o inimigo alvo a rolar o Teste de Resistência duas vezes e ficar com o pior resultado."}, {"id": "fpow_29_re_data_estratgica", "name": "Re-Data Estratégica", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Pré-requisito: Análise de Fraqueza. Após usar Análise de Fraqueza em um alvo, sempre que você causar dano nesse alvo com um Ataque Básico, recupera PVin igual à metade do dano causado (teto de metade do seu PVin Máximo por cena)."}, {"id": "fpow_30_fortalecimento_comba", "name": "Fortalecimento Combativo", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "mantido_autoaplicacao", "desc": "Seu domínio sobre o Digiespírito cresce continuamente: qualquer dano causado por você (na Forma Humana ou Espiritual) passa a somar o seu bônus de proficiência no valor total."}, {"id": "fpow_31_ressonncia_estabiliz", "name": "Ressonância Estabilizada", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Pré-requisito: Nível 5+. Seu corpo harmoniza-se ao Digiespírito: ativar o Espírito Humano passa a custar 0 PVin e o custo do Espírito Fera cai em 1 PVin (de 2 para 1 PVin a partir do H-Spirit, ou 1 PVin direto da Forma Humana)."}, {"id": "fpow_32_memria_expandida_esp", "name": "Memória Expandida: Espírito Humano", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Seu Espírito Humano (H-Spirit) destrava permanentemente um 3º slot de técnica: pode ser um segundo Ataque Básico (0 PVin) ou um novo Ataque Especial alternativo (2 PVin, 2d6 + Atributo)."}, {"id": "fpow_33_memria_expandida_esp", "name": "Memória Expandida: Espírito Fera", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "rebalanceado_1_corpo", "desc": "Seu Espírito Fera (B-Spirit) destrava permanentemente um 3º slot de técnica: pode ser um ataque de controle sem custo (0 PVin) ou um novo Ataque Especial alternativo (4 PVin, 3d8 + Atributo)."}, {"id": "fpow_34_maestria_em_slide_ev", "name": "Maestria em Slide Evolution", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Pré-requisito: Nível 5+. Alternar entre Espírito Humano e Espírito Fera via Slide Evolution passa a custar 0 PVin (1x por turno, mantendo a Ação de Movimento) — ou pode ser feito como Ação Livre pagando 1 PVin."}, {"id": "fpow_35_assalto_em_mudana_sl", "name": "Assalto em Mudança (Slide Combo)", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Livre", "category": "novo_exclusivo_frontier", "desc": "Pré-requisito: Nível 5+. No turno em que realizar uma Slide Evolution, seu primeiro ataque na nova forma recebe Vantagem na rolagem de acerto e causa +1 dado de dano extra."}, {"id": "fpow_36_formao_dos_guerreiro", "name": "Formação dos Guerreiros", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Sempre que você e outro Guerreiro aliado estiverem adjacentes ao mesmo inimigo (flanqueamento), você recebe +2 nas rolagens de Ataque contra aquele alvo."}, {"id": "fpow_37_escudo_de_esquadro", "name": "Escudo de Esquadrão", "cost": 2, "rawCost": "2 PVin", "variableCost": false, "action": "Reação", "category": "novo_exclusivo_frontier", "desc": "Quando outro Guerreiro aliado a até 3 metros for alvo de um ataque que causaria dano, você se projeta na frente do golpe, sofrendo o ataque no lugar dele com Resistência (metade do dano)."}, {"id": "fpow_38_sincronia_de_esquadr", "name": "Sincronia de Esquadrão", "cost": 1, "rawCost": "1 PVin", "variableCost": false, "action": "Reação", "category": "novo_exclusivo_frontier", "desc": "Quando outro Guerreiro aliado acertar um ataque contra um inimigo que esteja ao seu alcance, você gasta sua Reação e 1 PVin para desferir um Ataque Básico imediato contra o mesmo alvo."}, {"id": "fpow_39_corao_dos_guerreiros", "name": "Coração dos Guerreiros", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Sempre que um aliado acertar um ataque ou aplicar uma condição em um inimigo nesta rodada, seu próximo ataque contra esse mesmo alvo recebe +1 cumulativo no acerto (máximo igual ao seu Coração; zera ao fim da rodada)."}, {"id": "fpow_40_purificao_energizant", "name": "Purificação Energizante", "cost": 0, "rawCost": "0 PVin", "variableCost": false, "action": "Passiva", "category": "novo_exclusivo_frontier", "desc": "Ao executar Purificação de Código (Scan) em um inimigo derrotado, você recupera 2 PVin (em vez de 1 PVin) e restaura 1d8 + Coração em PV Espirituais."}];
 
 const FRONTIER_REMOVED_L1_POWERS = ["Comando em Dupla", "Comando em Trio", "Sobrecarga Tática", "Sincronia de Impacto", "Formação de Vanguarda", "Escudo de Matilha", "Coração Unido"];
 
@@ -2445,10 +2445,11 @@ const resetSheetTrackers = (sheet, scope = 'combat') => {
         impulsivoActive: false,
         advFlag: null
       },
-      reDataSceneRecovered: nextReData
+      reDataSceneRecovered: nextReData,
+      codeAdaptationTurns: 0
     },
     digimons: Array.isArray(sheet.digimons)
-      ? sheet.digimons.map((d) => ({ ...d, combatHealedStages: [] }))
+      ? sheet.digimons.map((d) => ({ ...d, combatHealedStages: [], codeAdaptationTurns: 0 }))
       : sheet.digimons
   };
 };
@@ -3746,6 +3747,272 @@ const getConditionTurnEffect = (condName, stageHint = '') => {
   return null;
 };
 
+// ============================================================================
+// MOTOR DE CONDIÇÕES POR TEMPO & ANTI-TRAVA (ESPECIFICAÇÃO v1.6)
+// ============================================================================
+const MAX_SIMULTANEOUS_CONDITIONS = 5;
+
+const CONDITION_RULES_V16 = [
+  { key: 'QUEIMADO', matches: ['QUEIMADO'], defaultTurns: 3, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '3t' },
+  { key: 'ENVENENADO', matches: ['ENVENENADO'], defaultTurns: 3, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '3t' },
+  { key: 'CORROMPIDO', matches: ['CORROMPIDO'], defaultTurns: 3, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '3t' },
+  { key: 'SANGRANDO', matches: ['SANGRANDO'], defaultTurns: 3, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '3t' },
+  { key: 'LENTO', matches: ['LENTO'], defaultTurns: 2, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '2t' },
+  { key: 'AGARRADO', matches: ['AGARRADO'], defaultTurns: null, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: 'Preso' },
+  { key: 'ENRAIZADO', matches: ['ENRAIZADO', 'IMOBILIZADO'], defaultTurns: 1, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '1t' },
+  { key: 'CAIDO', matches: ['CAIDO'], defaultTurns: null, countsTowardLimit: false, triggersCodeAdaptation: false, durationLabel: 'Levantar' },
+  { key: 'CEGO', matches: ['CEGO'], defaultTurns: 1, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '1t' },
+  { key: 'SURDO', matches: ['SURDO'], defaultTurns: 2, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '2t' },
+  { key: 'ASSUSTADO', matches: ['ASSUSTADO', 'AMEDRONTADO'], defaultTurns: 2, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '2t' },
+  { key: 'ENFEITICADO', matches: ['ENFEITICADO'], defaultTurns: 2, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '2t' },
+  { key: 'BUGADO', matches: ['BUGADO', 'CONFUSO'], defaultTurns: 2, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '2t' },
+  { key: 'VULNERAVEL', matches: ['VULNERAVEL'], defaultTurns: 1, countsTowardLimit: true, triggersCodeAdaptation: false, durationLabel: '1t' },
+  { key: 'ATORDOADO', matches: ['ATORDOADO'], defaultTurns: 1, countsTowardLimit: true, triggersCodeAdaptation: true, durationLabel: '1t' },
+  { key: 'ADORMECIDO', matches: ['ADORMECIDO', 'INCONSCIENTE'], defaultTurns: 2, countsTowardLimit: true, triggersCodeAdaptation: true, durationLabel: '2t' },
+  { key: 'CONGELADO', matches: ['CONGELADO', 'PARALISADO'], defaultTurns: 1, countsTowardLimit: true, triggersCodeAdaptation: true, durationLabel: '1t' },
+  { key: 'EXAUSTO', matches: ['EXAUSTO'], defaultTurns: null, countsTowardLimit: false, triggersCodeAdaptation: false, durationLabel: 'Descanso' }
+];
+
+const getConditionRule = (condName) => {
+  const norm = normalizeText(condName);
+  const found = CONDITION_RULES_V16.find((r) => r.matches.some((m) => norm.includes(m)));
+  if (found) return found;
+  return {
+    key: norm || 'STATUS',
+    matches: [norm || 'STATUS'],
+    defaultTurns: null,
+    countsTowardLimit: true,
+    triggersCodeAdaptation: false,
+    durationLabel: 'Fixo'
+  };
+};
+
+const getConditionTimerKey = (condName) => getConditionRule(condName).key;
+
+const isSameConditionName = (a, b) => getConditionTimerKey(a) === getConditionTimerKey(b);
+
+const isIncapacitatingCondition = (condName) => Boolean(getConditionRule(condName).triggersCodeAdaptation);
+
+const doesConditionCountTowardLimit = (condName) => Boolean(getConditionRule(condName).countsTowardLimit);
+
+const getCountedConditions = (condList = []) =>
+  (Array.isArray(condList) ? condList : []).filter((c) => doesConditionCountTowardLimit(c));
+
+const getConditionRemainingTurns = (condName, timers = null) => {
+  const rule = getConditionRule(condName);
+  if (timers && typeof timers === 'object') {
+    const val = timers[rule.key];
+    if (val !== undefined && val !== null && Number.isFinite(Number(val))) {
+      return Math.max(0, Math.floor(Number(val)));
+    }
+  }
+  return rule.defaultTurns;
+};
+
+const applyConditionUpdate = (
+  { conditions = [], conditionTimers = {}, codeAdaptationTurns = 0 },
+  condName,
+  {
+    action = 'toggle', // 'toggle' | 'add' | 'renew' | 'remove' | 'replace'
+    replaceTarget = null,
+    isAnticorpoX = false,
+    isVeteranoActive = false,
+    isZeroHpKnockout = false,
+    customTurns = null
+  } = {}
+) => {
+  const list = Array.isArray(conditions) ? [...conditions] : [];
+  const timers = { ...(conditionTimers || {}) };
+  let adapt = Math.max(0, Math.floor(Number(codeAdaptationTurns) || 0));
+
+  const rule = getConditionRule(condName);
+  const key = rule.key;
+  const existingIdx = list.findIndex((c) => isSameConditionName(c, condName));
+  const exists = existingIdx >= 0;
+
+  // Remoção (toggle sobre já ativa ou action === 'remove')
+  if ((action === 'toggle' && exists) || action === 'remove') {
+    if (!exists) {
+      return { changed: false, conditions: list, conditionTimers: timers, codeAdaptationTurns: adapt };
+    }
+    const removedName = list[existingIdx];
+    const nextList = list.filter((_, i) => i !== existingIdx);
+    delete timers[key];
+    let triggeredAdaptation = false;
+    if (rule.triggersCodeAdaptation && !isZeroHpKnockout) {
+      adapt = Math.max(adapt, 1);
+      triggeredAdaptation = true;
+    }
+    return {
+      changed: true,
+      removed: removedName,
+      triggeredAdaptation,
+      conditions: nextList,
+      conditionTimers: timers,
+      codeAdaptationTurns: adapt
+    };
+  }
+
+  // Checagens de Imunidade ao tentar ADICIONAR / RENOVAR
+  if (isConditionBlockedByAnticorpoX(condName, isAnticorpoX)) {
+    return {
+      changed: false,
+      blocked: 'anticorpo_x',
+      reason: `Resiliência Mutante (Anticorpo X): IMUNE a ${condName}!`,
+      conditions: list,
+      conditionTimers: timers,
+      codeAdaptationTurns: adapt
+    };
+  }
+  if (isVeteranoActive && key === 'ASSUSTADO') {
+    return {
+      changed: false,
+      blocked: 'veterano',
+      reason: 'Instinto Protetor (Veterano Assombrado): IMUNE a Assustado / Amedrontado!',
+      conditions: list,
+      conditionTimers: timers,
+      codeAdaptationTurns: adapt
+    };
+  }
+  if (adapt > 0 && rule.triggersCodeAdaptation && !isZeroHpKnockout) {
+    return {
+      changed: false,
+      blocked: 'code_adaptation',
+      reason: `Adaptação de Código ativa (${adapt}t): IMUNE a Atordoado, Congelado/Paralisado e Adormecido até o fim do próximo turno!`,
+      conditions: list,
+      conditionTimers: timers,
+      codeAdaptationTurns: adapt
+    };
+  }
+
+  // Renovação (sem acúmulo de iguais)
+  if (exists) {
+    const turns = customTurns !== null && customTurns !== undefined ? Math.max(1, Math.floor(Number(customTurns))) : rule.defaultTurns;
+    if (turns !== null) timers[key] = turns;
+    return {
+      changed: true,
+      renewed: list[existingIdx],
+      turns,
+      conditions: list,
+      conditionTimers: timers,
+      codeAdaptationTurns: adapt
+    };
+  }
+
+  // Limite simultâneo de 5 condições (excluindo Caído e Exausto)
+  const counted = getCountedConditions(list);
+  let nextList = [...list];
+  let replacedName = null;
+  if (rule.countsTowardLimit && counted.length >= MAX_SIMULTANEOUS_CONDITIONS) {
+    if (replaceTarget) {
+      const repIdx = nextList.findIndex((c) => isSameConditionName(c, replaceTarget));
+      if (repIdx >= 0) {
+        replacedName = nextList[repIdx];
+        const repRule = getConditionRule(replacedName);
+        delete timers[repRule.key];
+        nextList = nextList.filter((_, i) => i !== repIdx);
+        if (repRule.triggersCodeAdaptation && !isZeroHpKnockout) {
+          adapt = Math.max(adapt, 1);
+        }
+      }
+    } else {
+      return {
+        changed: false,
+        needsReplace: true,
+        countedConditions: counted,
+        incomingCond: condName,
+        conditions: list,
+        conditionTimers: timers,
+        codeAdaptationTurns: adapt
+      };
+    }
+  }
+
+  nextList.push(condName);
+  const turns = customTurns !== null && customTurns !== undefined ? Math.max(1, Math.floor(Number(customTurns))) : rule.defaultTurns;
+  if (turns !== null) {
+    timers[key] = turns;
+  }
+
+  return {
+    changed: true,
+    added: condName,
+    replaced: replacedName,
+    turns,
+    conditions: nextList,
+    conditionTimers: timers,
+    codeAdaptationTurns: adapt
+  };
+};
+
+// Executa a virada de FIM DE TURNO do alvo:
+// 1) decrementa Adaptação de Código pré-existente (dura até o fim do próximo turno do alvo)
+// 2) decrementa todas as condições com contador em turnos e expira as que chegam a 0
+// 3) se alguma incapacitação expirou agora, ativa Adaptação de Código = 1 rodada
+const advanceConditionsEndOfTurn = ({ conditions = [], conditionTimers = {}, codeAdaptationTurns = 0 }) => {
+  const list = Array.isArray(conditions) ? [...conditions] : [];
+  const prevTimers = { ...(conditionTimers || {}) };
+  const nextTimers = {};
+  const nextConditions = [];
+  const expired = [];
+  const ticked = [];
+
+  const prevAdapt = Math.max(0, Math.floor(Number(codeAdaptationTurns) || 0));
+  let nextAdapt = Math.max(0, prevAdapt - 1);
+  const adaptationExpired = prevAdapt > 0 && nextAdapt === 0;
+
+  list.forEach((condName) => {
+    const rule = getConditionRule(condName);
+    const key = rule.key;
+    const rawCur = prevTimers[key];
+    const hasTimer = (rawCur !== undefined && rawCur !== null && Number.isFinite(Number(rawCur))) || rule.defaultTurns !== null;
+
+    if (!hasTimer) {
+      nextConditions.push(condName);
+      return;
+    }
+
+    const cur = (rawCur !== undefined && rawCur !== null && Number.isFinite(Number(rawCur)))
+      ? Math.floor(Number(rawCur))
+      : rule.defaultTurns;
+    const nextVal = cur - 1;
+    if (nextVal <= 0) {
+      expired.push(condName);
+    } else {
+      nextConditions.push(condName);
+      nextTimers[key] = nextVal;
+      ticked.push({ name: condName, remaining: nextVal });
+    }
+  });
+
+  let triggeredAdaptation = false;
+  if (expired.some((c) => isIncapacitatingCondition(c))) {
+    nextAdapt = 1;
+    triggeredAdaptation = true;
+  }
+
+  return {
+    changed: expired.length > 0 || ticked.length > 0 || prevAdapt !== nextAdapt,
+    conditions: nextConditions,
+    conditionTimers: nextTimers,
+    codeAdaptationTurns: nextAdapt,
+    expired,
+    ticked,
+    triggeredAdaptation,
+    adaptationExpired
+  };
+};
+
+const adjustConditionTimer = (conditionTimers = {}, condName, delta = 1) => {
+  const rule = getConditionRule(condName);
+  const nextTimers = { ...(conditionTimers || {}) };
+  const base = (nextTimers[rule.key] !== undefined && nextTimers[rule.key] !== null)
+    ? Number(nextTimers[rule.key])
+    : (rule.defaultTurns ?? 1);
+  nextTimers[rule.key] = Math.max(1, Math.min(20, Math.floor(base + delta)));
+  return nextTimers;
+};
+
 const createDefaultInitiative = (overrides = {}) => ({
   active: false,
   round: 1,
@@ -4789,6 +5056,8 @@ export default function App() {
   const [systemShowcaseModalOpen, setSystemShowcaseModalOpen] = useState(false);
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [catalogPicker, setCatalogPicker] = useState(null); // { type: 'digimons'|'armor'|'jogress'|'burst'|'poderes'|'itens'|'passivas', search: '' }
+  const [expandedCatalogIds, setExpandedCatalogIds] = useState({});
+  const [conditionReplaceModal, setConditionReplaceModal] = useState(null);
   const [damageRollModal, setDamageRollModal] = useState(null); // { atk, selectedMod }
   const [hitRollModal, setHitRollModal] = useState(null); // { title, sourceLabel, attrLabel, baseBonus, mode, extraBonus, rollFormula }
   const [crossComboModal, setCrossComboModal] = useState(null);
@@ -8156,12 +8425,18 @@ export default function App() {
       return;
     }
     const nextCur = cur - 1;
+    const nextTimers = { ...(tokenObj.conditionTimers || {}) };
     const nextConds = condLabel
-      ? (tokenObj.conditions || []).filter((c) => !normalizeText(condLabel).includes(normalizeText(c)) && normalizeText(c) !== normalizeText(condLabel))
+      ? (tokenObj.conditions || []).filter((c) => {
+          const match = isSameConditionName(c, condLabel) || normalizeText(condLabel).includes(normalizeText(c));
+          if (match) delete nextTimers[getConditionTimerKey(c)];
+          return !match;
+        })
       : (tokenObj.conditions || []);
     handleUpsertBoardToken({
       ...tokenObj,
       conditions: nextConds,
+      conditionTimers: nextTimers,
       bossData: { ...tokenObj.bossData, dataResistanceCurrent: nextCur }
     });
     addLog({
@@ -8283,6 +8558,7 @@ export default function App() {
       leaderDigiIdx: dIdx,
       leaderAtkIdx: preselectedAtkIdx,
       supports: [{ sheetId: '', digiIdx: 0, atkIdx: 0 }],
+      selectedReactionName: '',
       advMod: 0,
       isCritical: false
     });
@@ -8322,6 +8598,7 @@ export default function App() {
   const handleExecuteCrossComboDamage = useCallback(({
     leaderSheet, leaderDigiIdx, leaderAtk,
     supports = [],
+    selectedReaction = null,
     advMod = 0, isCritical = false
   }) => {
     const validSupports = (Array.isArray(supports) ? supports : [])
@@ -8424,7 +8701,12 @@ export default function App() {
 
     const rolled = rollCrossComboPool(calc.pool, calc.flatBonus, isCritical);
     const lElem = leaderAtk.element || lDc.activeForm.element || 'Neutro';
-    const reactions = detectChemicalReactions([lElem, ...resolvedSupports.map((sp) => sp.elem)]);
+    const allReactions = detectChemicalReactions([lElem, ...resolvedSupports.map((sp) => sp.elem)]);
+    // Regra Oficial v1.6: no máximo 1 Reação Química Elemental por Cross-Combo (mesmo com até 6 participantes)
+    const activeReaction = selectedReaction
+      ? (allReactions.find((r) => r.name === selectedReaction.name) || allReactions[0] || null)
+      : (allReactions[0] || null);
+    const reactions = activeReaction ? [activeReaction] : [];
     const saveInfo = extractSavingThrowInfo(leaderAtk, lDc.cd, lDc.eff, lTc.prof, { disadvantage: true });
     const modOpt = DAMAGE_ADV_OPTIONS.find((o) => o.mod === advMod) || DAMAGE_ADV_OPTIONS[2];
 
@@ -8506,6 +8788,218 @@ export default function App() {
     });
     showToast(`-${sp.pvinCost} PVin descontado de ${sp.name}!`, 'success');
   }, [activeCampaign, campaignSheets, sheets, isGM, user, handleBoardQuickUpdateSheet, addLog, showToast]);
+
+  // Motor v1.6 de Condições na Ficha Principal (Tempo, Limite 5, Sem Acúmulo e Adaptação de Código)
+  const applySheetConditionMutation = useCallback((target, condName, action = 'toggle', replaceTarget = null) => {
+    if (!currentSheet || isReadOnly || !condName) return;
+    const sys = getEntitySistema(currentSheet);
+    const isF = sys === SISTEMA_FRONTIER;
+    const dIdx = isF ? 0 : effectiveDigimonIdx;
+    const curTamer = currentSheet.tamer || {};
+    const curDigi = currentSheet.digimons?.[dIdx] || currentSheet.digimons?.[0];
+    const tCalc = computeTamerCalc(curTamer, sys);
+    const dCalc = curDigi ? computeDigimonCalc(curDigi, curTamer, null, null, sys) : null;
+
+    const currentState = isF
+      ? {
+          conditions: mergeUniqueConditions(curTamer.conditions, curDigi?.conditions),
+          conditionTimers: { ...(curDigi?.conditionTimers || {}), ...(curTamer.conditionTimers || {}) },
+          codeAdaptationTurns: Math.max(Number(curTamer.codeAdaptationTurns) || 0, Number(curDigi?.codeAdaptationTurns) || 0)
+        }
+      : target === 'tamer'
+        ? {
+            conditions: Array.isArray(curTamer.conditions) ? curTamer.conditions : [],
+            conditionTimers: curTamer.conditionTimers || {},
+            codeAdaptationTurns: Number(curTamer.codeAdaptationTurns) || 0
+          }
+        : {
+            conditions: Array.isArray(curDigi?.conditions) ? curDigi.conditions : [],
+            conditionTimers: curDigi?.conditionTimers || {},
+            codeAdaptationTurns: Number(curDigi?.codeAdaptationTurns) || 0
+          };
+
+    const res = applyConditionUpdate(currentState, condName, {
+      action,
+      replaceTarget,
+      isAnticorpoX: !isF && target === 'digimon' && Boolean(dCalc?.isAnticorpoX),
+      isVeteranoActive: Boolean(tCalc.archetypeInfo?.veteranoActive) && (isF || target === 'digimon')
+    });
+
+    if (res.blocked) {
+      showToast(res.reason, 'info');
+      return;
+    }
+
+    if (res.needsReplace) {
+      const targetLabel = isF
+        ? (curTamer.name || 'Guerreiro Escolhido')
+        : target === 'tamer'
+          ? (curTamer.name || 'Domador')
+          : (dCalc?.activeForm?.name || 'Digimon');
+      setConditionReplaceModal({
+        targetLabel,
+        incomingCond: condName,
+        countedConditions: res.countedConditions,
+        conditionTimers: currentState.conditionTimers,
+        onChooseReplace: (oldCond) => {
+          setConditionReplaceModal(null);
+          applySheetConditionMutation(target, condName, 'replace', oldCond);
+        }
+      });
+      return;
+    }
+
+    if (!res.changed) return;
+
+    updateSheet((s) => {
+      const sSys = getEntitySistema(s);
+      if (sSys === SISTEMA_FRONTIER) {
+        const nextDigis = (s.digimons || []).map((dg, i) =>
+          i === 0
+            ? { ...dg, conditions: res.conditions, conditionTimers: res.conditionTimers, codeAdaptationTurns: res.codeAdaptationTurns }
+            : dg
+        );
+        return {
+          ...s,
+          tamer: { ...s.tamer, conditions: res.conditions, conditionTimers: res.conditionTimers, codeAdaptationTurns: res.codeAdaptationTurns },
+          digimons: nextDigis
+        };
+      }
+      if (target === 'tamer') {
+        return {
+          ...s,
+          tamer: { ...s.tamer, conditions: res.conditions, conditionTimers: res.conditionTimers, codeAdaptationTurns: res.codeAdaptationTurns }
+        };
+      }
+      const nextDigis = [...(s.digimons || [])];
+      if (!nextDigis[dIdx]) return s;
+      nextDigis[dIdx] = {
+        ...nextDigis[dIdx],
+        conditions: res.conditions,
+        conditionTimers: res.conditionTimers,
+        codeAdaptationTurns: res.codeAdaptationTurns
+      };
+      return { ...s, digimons: nextDigis };
+    });
+
+    if (res.renewed) {
+      showToast(`"${res.renewed}" renovada${res.turns ? ` para ${res.turns} turno(s)` : ''} (sem acúmulo).`, 'info');
+    } else if (res.replaced) {
+      showToast(`"${res.replaced}" substituída por "${res.added}" (limite de 5 condições).`, 'info');
+    } else if (res.triggeredAdaptation) {
+      showToast(`🛡️ Adaptação de Código ativada! Imune a incapacitação até o fim do próximo turno.`, 'success');
+    }
+  }, [currentSheet, isReadOnly, effectiveDigimonIdx, updateSheet, showToast]);
+
+  const handleSheetConditionAdjustTimer = useCallback((target, condName, delta) => {
+    if (!currentSheet || isReadOnly) return;
+    const sys = getEntitySistema(currentSheet);
+    const dIdx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+    updateSheet((s) => {
+      if (getEntitySistema(s) === SISTEMA_FRONTIER) {
+        const mergedTimers = { ...(s.digimons?.[0]?.conditionTimers || {}), ...(s.tamer?.conditionTimers || {}) };
+        const nextTimers = adjustConditionTimer(mergedTimers, condName, delta);
+        return {
+          ...s,
+          tamer: { ...s.tamer, conditionTimers: nextTimers },
+          digimons: (s.digimons || []).map((dg, i) => (i === 0 ? { ...dg, conditionTimers: nextTimers } : dg))
+        };
+      }
+      if (target === 'tamer') {
+        return { ...s, tamer: { ...s.tamer, conditionTimers: adjustConditionTimer(s.tamer?.conditionTimers, condName, delta) } };
+      }
+      const nextDigis = [...(s.digimons || [])];
+      if (!nextDigis[dIdx]) return s;
+      nextDigis[dIdx] = { ...nextDigis[dIdx], conditionTimers: adjustConditionTimer(nextDigis[dIdx].conditionTimers, condName, delta) };
+      return { ...s, digimons: nextDigis };
+    });
+  }, [currentSheet, isReadOnly, effectiveDigimonIdx, updateSheet]);
+
+  const handleSheetEndTurnConditions = useCallback((target) => {
+    if (!currentSheet || isReadOnly) return;
+    const sys = getEntitySistema(currentSheet);
+    const isF = sys === SISTEMA_FRONTIER;
+    const dIdx = isF ? 0 : effectiveDigimonIdx;
+    const curTamer = currentSheet.tamer || {};
+    const curDigi = currentSheet.digimons?.[dIdx] || currentSheet.digimons?.[0];
+    const currentState = isF
+      ? {
+          conditions: mergeUniqueConditions(curTamer.conditions, curDigi?.conditions),
+          conditionTimers: { ...(curDigi?.conditionTimers || {}), ...(curTamer.conditionTimers || {}) },
+          codeAdaptationTurns: Math.max(Number(curTamer.codeAdaptationTurns) || 0, Number(curDigi?.codeAdaptationTurns) || 0)
+        }
+      : target === 'tamer'
+        ? {
+            conditions: curTamer.conditions || [],
+            conditionTimers: curTamer.conditionTimers || {},
+            codeAdaptationTurns: Number(curTamer.codeAdaptationTurns) || 0
+          }
+        : {
+            conditions: curDigi?.conditions || [],
+            conditionTimers: curDigi?.conditionTimers || {},
+            codeAdaptationTurns: Number(curDigi?.codeAdaptationTurns) || 0
+          };
+
+    const res = advanceConditionsEndOfTurn(currentState);
+    if (!res.changed) {
+      showToast('Nenhuma condição temporizada ou adaptação ativa para avançar.', 'info');
+      return;
+    }
+
+    updateSheet((s) => {
+      if (getEntitySistema(s) === SISTEMA_FRONTIER) {
+        return {
+          ...s,
+          tamer: { ...s.tamer, conditions: res.conditions, conditionTimers: res.conditionTimers, codeAdaptationTurns: res.codeAdaptationTurns },
+          digimons: (s.digimons || []).map((dg, i) =>
+            i === 0 ? { ...dg, conditions: res.conditions, conditionTimers: res.conditionTimers, codeAdaptationTurns: res.codeAdaptationTurns } : dg
+          )
+        };
+      }
+      if (target === 'tamer') {
+        return { ...s, tamer: { ...s.tamer, conditions: res.conditions, conditionTimers: res.conditionTimers, codeAdaptationTurns: res.codeAdaptationTurns } };
+      }
+      const nextDigis = [...(s.digimons || [])];
+      if (!nextDigis[dIdx]) return s;
+      nextDigis[dIdx] = { ...nextDigis[dIdx], conditions: res.conditions, conditionTimers: res.conditionTimers, codeAdaptationTurns: res.codeAdaptationTurns };
+      return { ...s, digimons: nextDigis };
+    });
+
+    const parts = [];
+    if (res.expired.length > 0) parts.push(`Expiraram: ${res.expired.join(', ')}`);
+    if (res.triggeredAdaptation) parts.push('🛡️ Adaptação de Código ativa (1 rodada)');
+    if (res.adaptationExpired && !res.triggeredAdaptation) parts.push('Adaptação de Código encerrada');
+    if (res.ticked.length > 0) parts.push(`Restantes: ${res.ticked.map((x) => `${x.name} (${x.remaining}t)`).join(', ')}`);
+
+    addLog({
+      type: 'info',
+      title: `⏱️ Fim de Turno (${target === 'tamer' && !isF ? (curTamer.name || 'Domador') : (digiStats?.activeForm?.name || curTamer.name || 'Alvo')})`,
+      detail: parts.join(' | ') || 'Contadores de condições atualizados.'
+    });
+    showToast(parts[0] || 'Contadores atualizados (-1t).', 'success');
+  }, [currentSheet, isReadOnly, effectiveDigimonIdx, digiStats, updateSheet, addLog, showToast]);
+
+  const handleSheetClearAdaptation = useCallback((target) => {
+    if (!currentSheet || isReadOnly) return;
+    const sys = getEntitySistema(currentSheet);
+    const dIdx = sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
+    updateSheet((s) => {
+      if (getEntitySistema(s) === SISTEMA_FRONTIER) {
+        return {
+          ...s,
+          tamer: { ...s.tamer, codeAdaptationTurns: 0 },
+          digimons: (s.digimons || []).map((dg, i) => (i === 0 ? { ...dg, codeAdaptationTurns: 0 } : dg))
+        };
+      }
+      if (target === 'tamer') {
+        return { ...s, tamer: { ...s.tamer, codeAdaptationTurns: 0 } };
+      }
+      const nextDigis = [...(s.digimons || [])];
+      if (!nextDigis[dIdx]) return s;
+      nextDigis[dIdx] = { ...nextDigis[dIdx], codeAdaptationTurns: 0 };
+      return { ...s, digimons: nextDigis };
+    });
+  }, [currentSheet, isReadOnly, effectiveDigimonIdx, updateSheet]);
 
   const handleEvolveNormal = (stageId) => {
     const st = NORMAL_STAGES.find((x) => x.id === stageId);
@@ -10699,29 +11193,19 @@ export default function App() {
                     </div>
                   </section>
 
-                  {/* Condições Ao Vivo (18 oficiais, incluindo Exausto) */}
+                  {/* Condições Ao Vivo (18 oficiais v1.6: Tempo, Limite 5 e Adaptação de Código) */}
                   <ConditionsSection
                     title={isFrontier ? 'Condições Ativas (Guerreiro Escolhido)' : 'Condições Ativas (Domador)'}
-                    activeConditions={tamer.conditions}
+                    activeConditions={isFrontier ? mergeUniqueConditions(tamer.conditions, digimon?.conditions) : (tamer.conditions || [])}
+                    conditionTimers={isFrontier ? { ...(digimon?.conditionTimers || {}), ...(tamer.conditionTimers || {}) } : (tamer.conditionTimers || {})}
+                    codeAdaptationTurns={isFrontier ? Math.max(Number(tamer.codeAdaptationTurns) || 0, Number(digimon?.codeAdaptationTurns) || 0) : (Number(tamer.codeAdaptationTurns) || 0)}
                     allConditions={activeConditionsCatalog}
                     isLive={catalogs.condicoes.live}
-                    onToggle={(condName) => {
-                      const active = tamer.conditions.includes(condName);
-                      const normC = normalizeText(condName);
-                      if (!active && isFrontier && tamerStats.archetypeInfo?.veteranoActive && (normC.includes('ASSUSTADO') || normC.includes('AMEDRONTADO'))) {
-                        showToast('Imune a Assustado/Amedrontado enquanto Instinto Protetor (Veterano Assombrado) estiver ativo!', 'info');
-                        return;
-                      }
-                      updateSheet((s) => ({
-                        ...s,
-                        tamer: {
-                          ...s.tamer,
-                          conditions: active
-                            ? s.tamer.conditions.filter((x) => x !== condName)
-                            : [...s.tamer.conditions, condName]
-                        }
-                      }));
-                    }}
+                    onToggle={(condName) => applySheetConditionMutation('tamer', condName, 'toggle')}
+                    onRenew={(condName) => applySheetConditionMutation('tamer', condName, 'renew')}
+                    onAdjustTimer={(condName, delta) => handleSheetConditionAdjustTimer('tamer', condName, delta)}
+                    onEndTurn={() => handleSheetEndTurnConditions('tamer')}
+                    onClearAdaptation={() => handleSheetClearAdaptation('tamer')}
                   />
                 </div>
               </div>
@@ -12237,34 +12721,16 @@ export default function App() {
 
                 <ConditionsSection
                   title={isFrontier ? 'Condições Ativas (Corpo Digital)' : 'Condições Ativas (Digimon)'}
-                  activeConditions={digimon.conditions}
+                  activeConditions={isFrontier ? mergeUniqueConditions(tamer.conditions, digimon?.conditions) : (digimon.conditions || [])}
+                  conditionTimers={isFrontier ? { ...(digimon?.conditionTimers || {}), ...(tamer.conditionTimers || {}) } : (digimon.conditionTimers || {})}
+                  codeAdaptationTurns={isFrontier ? Math.max(Number(tamer.codeAdaptationTurns) || 0, Number(digimon?.codeAdaptationTurns) || 0) : (Number(digimon.codeAdaptationTurns) || 0)}
                   allConditions={activeConditionsCatalog}
                   isLive={catalogs.condicoes.live}
-                  onToggle={(condName) => {
-                    const active = digimon.conditions.includes(condName);
-                    const normC = normalizeText(condName);
-                    if (!active && isConditionBlockedByAnticorpoX(condName, digiStats.isAnticorpoX)) {
-                      showToast(`Imune a ${condName} (Resiliência Mutante do Anticorpo X)!`, 'info');
-                      return;
-                    }
-                    if (!active && tamerStats.archetypeInfo?.veteranoActive && (normC.includes('ASSUSTADO') || normC.includes('AMEDRONTADO'))) {
-                      showToast('Imune a Assustado/Amedrontado (Instinto Protetor — Veterano Assombrado)!', 'info');
-                      return;
-                    }
-                    updateSheet((s) => {
-                      const d = [...s.digimons];
-                      const dIdx = getEntitySistema(s) === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx;
-                      if (!d[dIdx]) return s;
-                      const prevConds = Array.isArray(d[dIdx].conditions) ? d[dIdx].conditions : [];
-                      d[dIdx] = {
-                        ...d[dIdx],
-                        conditions: active
-                          ? prevConds.filter((x) => x !== condName)
-                          : [...prevConds, condName]
-                      };
-                      return { ...s, digimons: d };
-                    });
-                  }}
+                  onToggle={(condName) => applySheetConditionMutation('digimon', condName, 'toggle')}
+                  onRenew={(condName) => applySheetConditionMutation('digimon', condName, 'renew')}
+                  onAdjustTimer={(condName, delta) => handleSheetConditionAdjustTimer('digimon', condName, delta)}
+                  onEndTurn={() => handleSheetEndTurnConditions('digimon')}
+                  onClearAdaptation={() => handleSheetClearAdaptation('digimon')}
                 />
               </div>
 
@@ -13476,7 +13942,36 @@ export default function App() {
                           {it.slidePair && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-500/35 text-purple-200">Slide ↔ {it.slidePair}</span>}
                           {it.category === 'novo_exclusivo_frontier' && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/40 text-fuchsia-200">Exclusivo Frontier</span>}
                         </div>
-                        {it.desc && <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{it.desc}</p>}
+                        {it.desc && (() => {
+                          const isExp = Boolean(expandedCatalogIds[it.id]);
+                          const isLong = String(it.desc).length > 105;
+                          return (
+                            <div className="mt-1">
+                              <p
+                                title={it.desc}
+                                onClick={() => isLong && setExpandedCatalogIds((prev) => ({ ...prev, [it.id]: !prev[it.id] }))}
+                                className={`text-[11px] text-slate-300/90 leading-relaxed whitespace-pre-line ${
+                                  isExp ? '' : 'line-clamp-2'
+                                } ${isLong ? 'cursor-pointer hover:text-slate-100 transition' : ''}`}
+                              >
+                                {it.desc}
+                              </p>
+                              {isLong && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedCatalogIds((prev) => ({ ...prev, [it.id]: !prev[it.id] }))}
+                                  className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-cyan-300 hover:text-cyan-200 transition"
+                                >
+                                  {isExp ? (
+                                    <><ChevronUp className="w-3 h-3" /> Recolher texto</>
+                                  ) : (
+                                    <><ChevronDown className="w-3 h-3" /> Ler descrição completa</>
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                         {catalogPicker.type === 'itens' ? (
@@ -13738,6 +14233,15 @@ export default function App() {
           onRollHit={handleRollCrossComboHit}
           onConfirmDamage={handleExecuteCrossComboDamage}
           onClose={() => setCrossComboModal(null)}
+        />
+      )}
+
+      {/* MODAL: LIMITE DE 5 CONDIÇÕES SIMULTÂNEAS (ESCOLHER QUAL SUBSTITUIR) */}
+      {conditionReplaceModal && (
+        <ConditionReplaceModal
+          modal={conditionReplaceModal}
+          onChoose={(oldCond) => conditionReplaceModal.onChooseReplace?.(oldCond)}
+          onClose={() => setConditionReplaceModal(null)}
         />
       )}
 
@@ -14199,12 +14703,30 @@ function RollerPanel({
 // ============================================================================
 // SUBCOMPONENTE: PAINEL DE CONDIÇÕES AO VIVO (ATIVAS + CONSULTA DE EFEITOS)
 // ============================================================================
-function ConditionsSection({ title, activeConditions, allConditions, isLive, onToggle }) {
+function ConditionsSection({
+  title,
+  activeConditions = [],
+  conditionTimers = {},
+  codeAdaptationTurns = 0,
+  allConditions = [],
+  isLive = false,
+  onToggle,
+  onRenew,
+  onAdjustTimer,
+  onEndTurn,
+  onClearAdaptation
+}) {
   const [showGuide, setShowGuide] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
   const findConditionObj = (name) =>
-    allConditions.find((c) => normalizeText(c.name) === normalizeText(name));
+    allConditions.find((c) => isSameConditionName(c.name, name));
+
+  const countedActive = useMemo(() => getCountedConditions(activeConditions), [activeConditions]);
+  const hasTimedOrAdapt = useMemo(() => {
+    if (Number(codeAdaptationTurns) > 0) return true;
+    return (activeConditions || []).some((c) => getConditionRemainingTurns(c, conditionTimers) !== null);
+  }, [activeConditions, conditionTimers, codeAdaptationTurns]);
 
   const filteredGuide = useMemo(() => {
     const q = normalizeText(searchTerm);
@@ -14226,68 +14748,167 @@ function ConditionsSection({ title, activeConditions, allConditions, isLive, onT
           }`}>
             {isLive ? 'Ao Vivo' : 'Local'}
           </span>
-          {activeConditions.length > 0 && (
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
-              {activeConditions.length} ativa{activeConditions.length > 1 ? 's' : ''}
-            </span>
+          <span
+            title="Limite oficial: máximo de 5 condições simultâneas (Caído e Exausto não entram nessa contagem)"
+            className={`text-[10px] font-black px-1.5 py-0.5 rounded border ${
+              countedActive.length >= MAX_SIMULTANEOUS_CONDITIONS
+                ? 'bg-rose-600/30 border-rose-400 text-rose-200'
+                : countedActive.length > 0
+                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                  : 'bg-slate-950 border-slate-800 text-slate-400'
+            }`}
+          >
+            Limite: {countedActive.length}/{MAX_SIMULTANEOUS_CONDITIONS}
+          </span>
+          {Number(codeAdaptationTurns) > 0 && (
+            <button
+              type="button"
+              onClick={() => onClearAdaptation?.()}
+              title="Adaptação de Código: Imune a Atordoado, Congelado/Paralisado e Adormecido até o fim do próximo turno (clique para encerrar manualmente)"
+              className="text-[10px] font-black px-2 py-0.5 rounded-full bg-cyan-500/25 border border-cyan-400 text-cyan-100 flex items-center gap-1 shadow-sm"
+            >
+              <Shield className="w-3 h-3 text-cyan-300" />
+              <span>Adaptação ({codeAdaptationTurns}t)</span>
+              {onClearAdaptation && <X className="w-2.5 h-2.5 opacity-80" />}
+            </button>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowGuide((prev) => !prev)}
-          className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold flex items-center gap-1 transition"
-        >
-          <Info className="w-3.5 h-3.5" />
-          <span>{showGuide ? 'Ocultar Regras' : 'Consultar Efeitos'}</span>
-        </button>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {hasTimedOrAdapt && onEndTurn && (
+            <button
+              type="button"
+              onClick={onEndTurn}
+              title="Encerra o turno deste personagem: reduz em -1t todas as condições por tempo, expira as que chegam a 0 e gerencia Adaptação de Código"
+              className="px-2.5 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 text-[11px] font-black flex items-center gap-1 transition"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Fim do Turno (-1t)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowGuide((prev) => !prev)}
+            className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold flex items-center gap-1 transition"
+          >
+            <Info className="w-3.5 h-3.5" />
+            <span>{showGuide ? 'Ocultar Regras' : 'Consultar Efeitos'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Botões rápidos para marcar/desmarcar condições */}
       <div className="flex flex-wrap gap-1.5">
         {allConditions.map((c) => {
-          const active = activeConditions.includes(c.name);
+          const active = activeConditions.some((x) => isSameConditionName(x, c.name));
+          const rule = getConditionRule(c.name);
+          const rem = active ? getConditionRemainingTurns(c.name, conditionTimers) : rule.defaultTurns;
+          const blockedByAdapt = !active && Number(codeAdaptationTurns) > 0 && rule.triggersCodeAdaptation;
           return (
             <button
               key={c.id}
               type="button"
-              title={c.desc}
+              title={blockedByAdapt ? `Bloqueado por Adaptação de Código (${codeAdaptationTurns}t). ${c.desc}` : c.desc}
               onClick={() => onToggle(c.name)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition inline-flex items-center gap-1 ${
                 active
                   ? 'bg-rose-500/25 border-rose-400 text-rose-200 shadow-sm shadow-rose-500/20'
-                  : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  : blockedByAdapt
+                    ? 'bg-cyan-950/35 border-cyan-500/35 text-cyan-300/60 line-through'
+                    : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
               }`}
             >
-              {c.name}
+              <span>{c.name}</span>
+              {rem !== null && (
+                <span className={`text-[9px] font-mono font-black px-1 rounded ${
+                  active ? 'bg-rose-950/80 text-amber-300' : 'bg-slate-900 text-slate-500'
+                }`}>
+                  {rem}t
+                </span>
+              )}
+              {!rule.countsTowardLimit && (
+                <span className="text-[8px] font-black text-slate-500" title="Não conta no limite de 5 condições">∞</span>
+              )}
             </button>
           );
         })}
       </div>
 
-      {/* Efeitos completos das condições ativas */}
+      {/* Efeitos completos das condições ativas com contador, renovar e ajuste de turnos */}
       {activeConditions.length > 0 && (
         <div className="space-y-1.5 pt-2 border-t border-slate-800">
           {activeConditions.map((condName) => {
             const condObj = findConditionObj(condName);
+            const rule = getConditionRule(condName);
+            const rem = getConditionRemainingTurns(condName, conditionTimers);
             return (
               <div
                 key={condName}
                 className="bg-rose-950/35 border border-rose-500/35 rounded-xl px-3 py-2 flex items-start justify-between gap-2"
               >
-                <div className="min-w-0">
-                  <span className="text-xs font-bold text-rose-300">{condName}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-bold text-rose-300">{condName}</span>
+                    {rem !== null ? (
+                      <span className="text-[10px] font-mono font-black px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                        {rem} turno{rem > 1 ? 's' : ''} restante{rem > 1 ? 's' : ''}
+                      </span>
+                    ) : (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400">
+                        {rule.durationLabel}
+                      </span>
+                    )}
+                    {rule.triggersCodeAdaptation && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-cyan-200">
+                        Ativa Adaptação ao sair
+                      </span>
+                    )}
+                    {!rule.countsTowardLimit && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400">
+                        Fora do limite 5
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
                     {condObj?.desc || 'Condição ativa na ficha.'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onToggle(condName)}
-                  title="Remover condição"
-                  className="p-1 text-rose-400 hover:text-white hover:bg-rose-900/60 rounded-lg shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {rem !== null && onAdjustTimer && (
+                    <div className="inline-flex items-center bg-slate-950/90 border border-slate-700 rounded-lg overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => onAdjustTimer(condName, -1)}
+                        title="Reduzir 1 turno"
+                        className="px-1.5 py-0.5 text-[10px] font-black text-slate-300 hover:bg-slate-800"
+                      >-</button>
+                      <span className="px-1 text-[10px] font-mono font-bold text-amber-200">{rem}t</span>
+                      <button
+                        type="button"
+                        onClick={() => onAdjustTimer(condName, 1)}
+                        title="Aumentar 1 turno"
+                        className="px-1.5 py-0.5 text-[10px] font-black text-slate-300 hover:bg-slate-800"
+                      >+</button>
+                    </div>
+                  )}
+                  {rule.defaultTurns !== null && onRenew && (
+                    <button
+                      type="button"
+                      onClick={() => onRenew(condName)}
+                      title={`Renovar contador para ${rule.defaultTurns}t (regra sem acúmulo)`}
+                      className="p-1 text-amber-300 hover:text-white hover:bg-amber-600/40 rounded-lg"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onToggle(condName)}
+                    title="Remover condição"
+                    className="p-1 text-rose-400 hover:text-white hover:bg-rose-900/60 rounded-lg"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -14297,6 +14918,11 @@ function ConditionsSection({ title, activeConditions, allConditions, isLive, onT
       {/* Guia consultável de todas as condições do catálogo */}
       {showGuide && (
         <div className="pt-2 border-t border-slate-800 space-y-2">
+          <div className="p-2 rounded-xl bg-slate-950/90 border border-cyan-500/25 text-[10px] text-slate-300 space-y-0.5">
+            <div><strong className="text-cyan-300">⏱️ Por Tempo:</strong> Condições temporizadas diminuem -1t ao fim do turno do alvo e expiram sozinhas.</div>
+            <div><strong className="text-amber-300">🛡️ Adaptação de Código:</strong> Ao sair de Atordoado, Congelado/Paralisado ou Adormecido (por golpe), fica imune às 3 até o fim do próximo turno.</div>
+            <div><strong className="text-rose-300">🚫 Limite 5 & Sem Acúmulo:</strong> Máx. 5 condições simultâneas (Caído e Exausto não contam); reaplicar a mesma apenas renova o contador.</div>
+          </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
             <input
@@ -14309,14 +14935,20 @@ function ConditionsSection({ title, activeConditions, allConditions, isLive, onT
           </div>
           <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
             {filteredGuide.map((c) => {
-              const active = activeConditions.includes(c.name);
+              const active = activeConditions.some((x) => isSameConditionName(x, c.name));
+              const rule = getConditionRule(c.name);
               return (
                 <div
                   key={c.id}
                   className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex items-start justify-between gap-2"
                 >
                   <div className="min-w-0">
-                    <span className="text-xs font-bold text-cyan-200">{c.name}</span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-bold text-cyan-200">{c.name}</span>
+                      <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-slate-900 border border-slate-700 text-amber-300">
+                        {rule.durationLabel}
+                      </span>
+                    </div>
                     <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">{c.desc}</p>
                   </div>
                   <button
@@ -14935,6 +15567,7 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
   const reactions = leaderAtk && resolvedSlots.length > 0
     ? detectChemicalReactions([lElem, ...resolvedSlots.map((s) => s.elem)])
     : [];
+  const activeReaction = reactions.find((r) => r.name === modal.selectedReactionName) || reactions[0] || null;
   const saveInfo = leaderAtk ? extractSavingThrowInfo(leaderAtk, lDc.cd, lDc.eff, lTc.prof, { disadvantage: true }) : null;
 
   const isBasicZero = (Number(leaderAtk?.pvin) || 0) === 0;
@@ -15214,21 +15847,43 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                   </div>
                 )}
 
-                {reactions.length > 0 && (
+                {activeReaction && (
                   <div className="space-y-1.5">
-                    {reactions.map((rx) => (
-                      <div key={rx.name} className="p-2.5 rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-amber-950/60 to-orange-950/70 border border-amber-400/65 space-y-1">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-xs font-black text-amber-200 flex items-center gap-1.5">
-                            <Zap className="w-4 h-4 text-amber-400" /> Reação Química Elemental: {rx.name}
-                          </span>
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200">
-                            {rx.elements.join(' + ')}{rx.official ? ' • Oficial' : ' • Fusão'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-amber-100/90 leading-snug">{rx.effect}</p>
+                    {reactions.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-black uppercase text-amber-300">
+                          Escolha 1 Reação Química (máx. 1 por combo):
+                        </span>
+                        {reactions.map((rx) => {
+                          const isPicked = rx.name === activeReaction.name;
+                          return (
+                            <button
+                              key={rx.name}
+                              type="button"
+                              onClick={() => onChange({ selectedReactionName: rx.name })}
+                              className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold transition ${
+                                isPicked
+                                  ? 'bg-amber-500/30 border-amber-300 text-amber-100 shadow'
+                                  : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {rx.name} ({rx.elements.join(' + ')})
+                            </button>
+                          );
+                        })}
                       </div>
-                    ))}
+                    )}
+                    <div className="p-2.5 rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-amber-950/60 to-orange-950/70 border border-amber-400/65 space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-black text-amber-200 flex items-center gap-1.5">
+                          <Zap className="w-4 h-4 text-amber-400" /> Reação Química Elemental: {activeReaction.name}
+                        </span>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                          {activeReaction.elements.join(' + ')}{activeReaction.official ? ' • Oficial' : ' • Fusão'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-amber-100/90 leading-snug">{activeReaction.effect}</p>
+                    </div>
                   </div>
                 )}
 
@@ -15264,6 +15919,7 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                     digiIdx: s.option.digiIdx,
                     atk: s.atk
                   })),
+                  selectedReaction: activeReaction,
                   advMod: Number(modal.advMod) || 0,
                   isCritical: Boolean(modal.isCritical)
                 })}
@@ -15275,6 +15931,80 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: MODAL DE SUBSTITUIÇÃO (LIMITE DE 5 CONDIÇÕES SIMULTÂNEAS v1.6)
+// ============================================================================
+function ConditionReplaceModal({ modal, onChoose, onClose }) {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  if (!modal) return null;
+  const counted = Array.isArray(modal.countedConditions) ? modal.countedConditions : [];
+  const timers = modal.conditionTimers || {};
+
+  return (
+    <div className="fixed inset-0 z-[72] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-slate-900 border border-amber-500/60 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-white flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-400" />
+              <span>Limite de 5 Condições Atingido</span>
+            </h3>
+            <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+              <strong className="text-white">{modal.targetLabel}</strong> já possui <strong className="text-amber-300">5 condições simultâneas</strong> ativas (Caído e Exausto não contam). Para aplicar <strong className="text-rose-300">{modal.incomingCond}</strong>, escolha qual condição antiga substituir — ou cancele para não aplicar:
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          {counted.map((condName) => {
+            const vis = getConditionVisual(condName);
+            const rem = getConditionRemainingTurns(condName, timers);
+            return (
+              <button
+                key={condName}
+                type="button"
+                onClick={() => onChoose?.(condName)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 hover:bg-rose-950/55 border border-slate-800 hover:border-amber-400/65 flex items-center justify-between gap-2 text-left transition"
+              >
+                <span className="text-xs font-bold text-slate-100 flex items-center gap-2">
+                  <span>{vis.emoji}</span>
+                  <span>{condName}</span>
+                  {rem !== null && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-900 border border-slate-700 text-amber-300">
+                      {rem}t
+                    </span>
+                  )}
+                </span>
+                <span className="text-[10px] font-black text-amber-300">Substituir →</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex justify-end pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
+          >
+            Cancelar (não aplicar)
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -21052,7 +21782,7 @@ function TokenMiniSheet({
   corner = 'left', onToggleCorner, onClose,
   rollMode = 'normal', setRollMode,
   onRollD20, onRollSheetHit, onRollSheetDamage, onUseSheetPower, onUseArchetypeAction, onQuickUpdateSheet, onOpenFullSheet,
-  onRollBestiaryAction, onUpsertToken, onAddLog, onOpenCrossCombo, onSpendBossDataResistance, campaignPlayerCount = 4, showToast
+  onRollBestiaryAction, onUpsertToken, onAddLog, onOpenCrossCombo, onSpendBossDataResistance, onAdvanceEndTurn, campaignPlayerCount = 4, showToast
 }) {
   const initialView = token?.linkedKind === 'tamer' ? 'tamer' : 'digimon';
   const [view, setView] = useState(initialView);
@@ -21991,15 +22721,48 @@ function TokenMiniSheet({
                 </div>
               </div>
 
-              {(shIsFrontier ? unifiedFrontierConditions : (d.conditions || [])).length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800">
-                  {(shIsFrontier ? unifiedFrontierConditions : (d.conditions || [])).map((c) => (
-                    <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
-                      {getConditionVisual(c).emoji} {c}
-                    </span>
-                  ))}
-                </div>
-              )}
+              {(() => {
+                const activeList = shIsFrontier ? unifiedFrontierConditions : (d.conditions || []);
+                const activeTimers = shIsFrontier ? { ...(d?.conditionTimers || {}), ...(t.conditionTimers || {}) } : (d.conditionTimers || {});
+                const adaptTurns = shIsFrontier
+                  ? Math.max(Number(t.codeAdaptationTurns) || 0, Number(d?.codeAdaptationTurns) || 0)
+                  : (Number(d.codeAdaptationTurns) || 0);
+                if (activeList.length === 0 && adaptTurns <= 0) return null;
+                const countedLen = getCountedConditions(activeList).length;
+                return (
+                  <div className="pt-1.5 border-t border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                      <span className="text-[9px] uppercase font-black text-slate-400">
+                        Condições ({countedLen}/{MAX_SIMULTANEOUS_CONDITIONS})
+                      </span>
+                      {canControl && onAdvanceEndTurn && (
+                        <button
+                          type="button"
+                          onClick={() => onAdvanceEndTurn(token)}
+                          className="px-1.5 py-0.5 rounded bg-amber-600/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 text-[9px] font-black flex items-center gap-0.5"
+                        >
+                          <Clock className="w-2.5 h-2.5" /> Fim Turno (-1t)
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {adaptTurns > 0 && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/60 text-cyan-100 font-black">
+                          🛡️ Adaptação ({adaptTurns}t)
+                        </span>
+                      )}
+                      {activeList.map((c) => {
+                        const rem = getConditionRemainingTurns(c, activeTimers);
+                        return (
+                          <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
+                            {getConditionVisual(c).emoji} {c}{rem !== null ? ` (${rem}t)` : ''}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           ) : (
             <>
@@ -22288,15 +23051,48 @@ function TokenMiniSheet({
                 </div>
               )}
 
-              {(shIsFrontier ? unifiedFrontierConditions : (t.conditions || [])).length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800">
-                  {(shIsFrontier ? unifiedFrontierConditions : (t.conditions || [])).map((c) => (
-                    <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
-                      {getConditionVisual(c).emoji} {c}
-                    </span>
-                  ))}
-                </div>
-              )}
+              {(() => {
+                const activeList = shIsFrontier ? unifiedFrontierConditions : (t.conditions || []);
+                const activeTimers = shIsFrontier ? { ...(d?.conditionTimers || {}), ...(t.conditionTimers || {}) } : (t.conditionTimers || {});
+                const adaptTurns = shIsFrontier
+                  ? Math.max(Number(t.codeAdaptationTurns) || 0, Number(d?.codeAdaptationTurns) || 0)
+                  : (Number(t.codeAdaptationTurns) || 0);
+                if (activeList.length === 0 && adaptTurns <= 0) return null;
+                const countedLen = getCountedConditions(activeList).length;
+                return (
+                  <div className="pt-1.5 border-t border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                      <span className="text-[9px] uppercase font-black text-slate-400">
+                        Condições ({countedLen}/{MAX_SIMULTANEOUS_CONDITIONS})
+                      </span>
+                      {canControl && onAdvanceEndTurn && (
+                        <button
+                          type="button"
+                          onClick={() => onAdvanceEndTurn(token)}
+                          className="px-1.5 py-0.5 rounded bg-amber-600/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 text-[9px] font-black flex items-center gap-0.5"
+                        >
+                          <Clock className="w-2.5 h-2.5" /> Fim Turno (-1t)
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {adaptTurns > 0 && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/60 text-cyan-100 font-black">
+                          🛡️ Adaptação ({adaptTurns}t)
+                        </span>
+                      )}
+                      {activeList.map((c) => {
+                        const rem = getConditionRemainingTurns(c, activeTimers);
+                        return (
+                          <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
+                            {getConditionVisual(c).emoji} {c}{rem !== null ? ` (${rem}t)` : ''}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
         </div>
@@ -22708,6 +23504,47 @@ function TokenMiniSheet({
                 ))}
               </div>
             )}
+
+            {(() => {
+              const bConds = Array.isArray(token.conditions) ? token.conditions : [];
+              const bTimers = token.conditionTimers || {};
+              const bAdapt = Math.max(0, Math.floor(Number(token.codeAdaptationTurns) || 0));
+              if (bConds.length === 0 && bAdapt <= 0) return null;
+              const bCounted = getCountedConditions(bConds).length;
+              return (
+                <div className="pt-1.5 border-t border-slate-800 space-y-1.5">
+                  <div className="flex items-center justify-between gap-1 flex-wrap">
+                    <span className="text-[9px] uppercase font-black text-slate-400">
+                      Condições ({bCounted}/{MAX_SIMULTANEOUS_CONDITIONS})
+                    </span>
+                    {onAdvanceEndTurn && (
+                      <button
+                        type="button"
+                        onClick={() => onAdvanceEndTurn(token)}
+                        className="px-1.5 py-0.5 rounded bg-amber-600/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-200 text-[9px] font-black flex items-center gap-0.5"
+                      >
+                        <Clock className="w-2.5 h-2.5" /> Fim Turno (-1t)
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {bAdapt > 0 && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/60 text-cyan-100 font-black">
+                        🛡️ Adaptação ({bAdapt}t)
+                      </span>
+                    )}
+                    {bConds.map((c) => {
+                      const rem = getConditionRemainingTurns(c, bTimers);
+                      return (
+                        <span key={c} className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 font-bold">
+                          {getConditionVisual(c).emoji} {c}{rem !== null ? ` (${rem}t)` : ''}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>
@@ -22832,6 +23669,7 @@ function TacticalBoard({
   const [bestiarySearch, setBestiarySearch] = useState('');
   const [expandedBestiaryId, setExpandedBestiaryId] = useState(null);
   const [spawnAsBoss, setSpawnAsBoss] = useState(false);
+  const [tokenCondReplaceModal, setTokenCondReplaceModal] = useState(null);
   const autoPlayerCount = useMemo(() => {
     const activePlayerTokens = (tokens || []).filter((t) => !t.isEnemy && !t.bestiaryData && t.linkedKind !== 'bestiary');
     const uniqueOwners = new Set(activePlayerTokens.map((t) => t.linkedSheetId || t.ownerId).filter(Boolean));
@@ -23610,90 +24448,49 @@ function TacticalBoard({
     return match?.desc || '';
   }, [officialConditionsList]);
 
-  const getEffectiveTokenConditions = useCallback((tk) => {
-    if (!tk) return [];
+  const getEffectiveTokenConditionState = useCallback((tk) => {
+    if (!tk) return { conditions: [], conditionTimers: {}, codeAdaptationTurns: 0 };
     const linked = resolveTokenLinkedSheet(tk);
     if (linked) {
       const sys = getEntitySistema(linked);
       if (sys === SISTEMA_FRONTIER) {
-        return mergeUniqueConditions(linked.tamer?.conditions, linked.digimons?.[0]?.conditions, tk.conditions);
+        const d0 = linked.digimons?.[0];
+        return {
+          conditions: mergeUniqueConditions(linked.tamer?.conditions, d0?.conditions, tk.conditions),
+          conditionTimers: { ...(tk.conditionTimers || {}), ...(d0?.conditionTimers || {}), ...(linked.tamer?.conditionTimers || {}) },
+          codeAdaptationTurns: Math.max(
+            Number(tk.codeAdaptationTurns) || 0,
+            Number(linked.tamer?.codeAdaptationTurns) || 0,
+            Number(d0?.codeAdaptationTurns) || 0
+          )
+        };
       }
       if (tk.linkedKind === 'tamer') {
-        return mergeUniqueConditions(linked.tamer?.conditions, tk.conditions);
+        return {
+          conditions: mergeUniqueConditions(linked.tamer?.conditions, tk.conditions),
+          conditionTimers: { ...(tk.conditionTimers || {}), ...(linked.tamer?.conditionTimers || {}) },
+          codeAdaptationTurns: Math.max(Number(tk.codeAdaptationTurns) || 0, Number(linked.tamer?.codeAdaptationTurns) || 0)
+        };
       }
       const d = linked.digimons?.[tk.linkedDigimonIdx || 0] || linked.digimons?.[0];
-      return mergeUniqueConditions(d?.conditions, tk.conditions);
+      return {
+        conditions: mergeUniqueConditions(d?.conditions, tk.conditions),
+        conditionTimers: { ...(tk.conditionTimers || {}), ...(d?.conditionTimers || {}) },
+        codeAdaptationTurns: Math.max(Number(tk.codeAdaptationTurns) || 0, Number(d?.codeAdaptationTurns) || 0)
+      };
     }
-    return mergeUniqueConditions(tk.conditions);
+    return {
+      conditions: mergeUniqueConditions(tk.conditions),
+      conditionTimers: { ...(tk.conditionTimers || {}) },
+      codeAdaptationTurns: Math.max(0, Math.floor(Number(tk.codeAdaptationTurns) || 0))
+    };
   }, [resolveTokenLinkedSheet]);
 
-  const handleToggleTokenCondition = useCallback((tk, condName) => {
-    if (!tk || !condName) return;
-    const normTarget = normalizeText(condName);
-    const currentList = getEffectiveTokenConditions(tk);
-    const exists = currentList.some((c) => normalizeText(c) === normTarget);
-    const linked = resolveTokenLinkedSheet(tk);
+  const getEffectiveTokenConditions = useCallback((tk) => {
+    return getEffectiveTokenConditionState(tk).conditions;
+  }, [getEffectiveTokenConditionState]);
 
-    if (!exists && linked && getEntitySistema(linked) !== SISTEMA_FRONTIER && (tk.linkedKind === 'digimon' || tk.isDigimon)) {
-      const dObj = linked.digimons?.[tk.linkedDigimonIdx || 0] || linked.digimons?.[0];
-      const dcCheck = computeDigimonCalc(dObj, linked.tamer, null, null, SISTEMA_LIVRO1);
-      if (isConditionBlockedByAnticorpoX(condName, dcCheck.isAnticorpoX)) {
-        showToast(`Resiliência Mutante (Anticorpo X): ${dcCheck.activeForm.name} é IMUNE a ${condName}!`, 'info');
-        return;
-      }
-    }
-
-    const nextList = exists
-      ? currentList.filter((c) => normalizeText(c) !== normTarget)
-      : [...currentList, condName];
-    const canEditSheet = Boolean(linked && (isGM || !linked.ownerId || linked.ownerId === user?.uid));
-
-    if (canEditSheet) {
-      onBoardQuickUpdateSheet?.(linked, (s) => {
-        const sys = getEntitySistema(s);
-        if (sys === SISTEMA_FRONTIER) {
-          const tConds = mergeUniqueConditions(s.tamer?.conditions);
-          const hasT = tConds.some((c) => normalizeText(c) === normTarget);
-          const nextT = hasT ? tConds.filter((c) => normalizeText(c) !== normTarget) : [...tConds, condName];
-          const digis = (s.digimons || []).map((d, idx) =>
-            idx === 0 ? { ...d, conditions: nextT } : d
-          );
-          return { ...s, tamer: { ...s.tamer, conditions: nextT }, digimons: digis };
-        }
-        if (tk.linkedKind === 'tamer') {
-          const tConds = mergeUniqueConditions(s.tamer?.conditions);
-          const hasT = tConds.some((c) => normalizeText(c) === normTarget);
-          const nextT = hasT ? tConds.filter((c) => normalizeText(c) !== normTarget) : [...tConds, condName];
-          return { ...s, tamer: { ...s.tamer, conditions: nextT } };
-        }
-        const dIdx = tk.linkedDigimonIdx || 0;
-        const digis = [...(s.digimons || [])];
-        const curD = digis[dIdx] || digis[0];
-        if (!curD) return s;
-        const dConds = mergeUniqueConditions(curD.conditions);
-        const hasD = dConds.some((c) => normalizeText(c) === normTarget);
-        const nextD = hasD ? dConds.filter((c) => normalizeText(c) !== normTarget) : [...dConds, condName];
-        digis[dIdx] = { ...curD, conditions: nextD };
-        return { ...s, digimons: digis };
-      });
-    }
-
-    if (!canEditSheet && linked && exists) {
-      const sys = getEntitySistema(linked);
-      const sheetConds = sys === SISTEMA_FRONTIER
-        ? mergeUniqueConditions(linked.tamer?.conditions, linked.digimons?.[0]?.conditions)
-        : (tk.linkedKind === 'tamer'
-            ? mergeUniqueConditions(linked.tamer?.conditions)
-            : mergeUniqueConditions((linked.digimons?.[tk.linkedDigimonIdx || 0] || linked.digimons?.[0])?.conditions));
-      if (sheetConds.some((c) => normalizeText(c) === normTarget)) {
-        showToast?.(`"${condName}" está marcada na ficha do jogador (peça para desmarcar na ficha).`, 'info');
-      }
-    }
-
-    onUpsertToken({ ...tk, conditions: nextList });
-  }, [getEffectiveTokenConditions, resolveTokenLinkedSheet, user, onBoardQuickUpdateSheet, onUpsertToken, showToast]);
-
-  const handleClearTokenConditions = useCallback((tk) => {
+  const persistTokenConditionState = useCallback((tk, nextState) => {
     if (!tk) return;
     const linked = resolveTokenLinkedSheet(tk);
     const canEditSheet = Boolean(linked && (isGM || !linked.ownerId || linked.ownerId === user?.uid));
@@ -23701,20 +24498,164 @@ function TacticalBoard({
       onBoardQuickUpdateSheet?.(linked, (s) => {
         const sys = getEntitySistema(s);
         if (sys === SISTEMA_FRONTIER) {
-          const digis = (s.digimons || []).map((d, idx) => (idx === 0 ? { ...d, conditions: [] } : d));
-          return { ...s, tamer: { ...s.tamer, conditions: [] }, digimons: digis };
+          const digis = (s.digimons || []).map((d, idx) =>
+            idx === 0
+              ? { ...d, conditions: nextState.conditions, conditionTimers: nextState.conditionTimers, codeAdaptationTurns: nextState.codeAdaptationTurns }
+              : d
+          );
+          return {
+            ...s,
+            tamer: { ...s.tamer, conditions: nextState.conditions, conditionTimers: nextState.conditionTimers, codeAdaptationTurns: nextState.codeAdaptationTurns },
+            digimons: digis
+          };
         }
         if (tk.linkedKind === 'tamer') {
-          return { ...s, tamer: { ...s.tamer, conditions: [] } };
+          return {
+            ...s,
+            tamer: { ...s.tamer, conditions: nextState.conditions, conditionTimers: nextState.conditionTimers, codeAdaptationTurns: nextState.codeAdaptationTurns }
+          };
         }
         const dIdx = tk.linkedDigimonIdx || 0;
         const digis = [...(s.digimons || [])];
-        if (digis[dIdx]) digis[dIdx] = { ...digis[dIdx], conditions: [] };
+        if (digis[dIdx]) {
+          digis[dIdx] = {
+            ...digis[dIdx],
+            conditions: nextState.conditions,
+            conditionTimers: nextState.conditionTimers,
+            codeAdaptationTurns: nextState.codeAdaptationTurns
+          };
+        }
         return { ...s, digimons: digis };
       });
     }
-    onUpsertToken({ ...tk, conditions: [] });
-  }, [resolveTokenLinkedSheet, user, onBoardQuickUpdateSheet, onUpsertToken]);
+    onUpsertToken({
+      ...tk,
+      conditions: nextState.conditions,
+      conditionTimers: nextState.conditionTimers,
+      codeAdaptationTurns: nextState.codeAdaptationTurns
+    });
+  }, [resolveTokenLinkedSheet, isGM, user, onBoardQuickUpdateSheet, onUpsertToken]);
+
+  const handleToggleTokenCondition = useCallback((tk, condName, action = 'toggle', replaceTarget = null) => {
+    if (!tk || !condName) return;
+    const currentState = getEffectiveTokenConditionState(tk);
+    const linked = resolveTokenLinkedSheet(tk);
+    let isAnticorpoX = false;
+    let isVeteranoActive = false;
+
+    if (linked) {
+      const sys = getEntitySistema(linked);
+      const tCalc = computeTamerCalc(linked.tamer, sys);
+      if (sys !== SISTEMA_FRONTIER && (tk.linkedKind === 'digimon' || tk.isDigimon)) {
+        const dObj = linked.digimons?.[tk.linkedDigimonIdx || 0] || linked.digimons?.[0];
+        const dcCheck = computeDigimonCalc(dObj, linked.tamer, null, null, SISTEMA_LIVRO1);
+        isAnticorpoX = Boolean(dcCheck.isAnticorpoX);
+      }
+      isVeteranoActive = Boolean(tCalc.archetypeInfo?.veteranoActive) && (sys === SISTEMA_FRONTIER || tk.linkedKind === 'digimon' || tk.isDigimon);
+    }
+
+    const res = applyConditionUpdate(currentState, condName, {
+      action,
+      replaceTarget,
+      isAnticorpoX,
+      isVeteranoActive
+    });
+
+    if (res.blocked) {
+      showToast?.(res.reason, 'info');
+      return;
+    }
+
+    if (res.needsReplace) {
+      setTokenCondReplaceModal({
+        targetLabel: tk.name || 'Token',
+        incomingCond: condName,
+        countedConditions: res.countedConditions,
+        conditionTimers: currentState.conditionTimers,
+        onChooseReplace: (oldCond) => {
+          setTokenCondReplaceModal(null);
+          handleToggleTokenCondition(tk, condName, 'replace', oldCond);
+        }
+      });
+      return;
+    }
+
+    if (!res.changed) return;
+
+    const canEditSheet = Boolean(linked && (isGM || !linked.ownerId || linked.ownerId === user?.uid));
+    if (!canEditSheet && linked && res.removed) {
+      const sys = getEntitySistema(linked);
+      const sheetConds = sys === SISTEMA_FRONTIER
+        ? mergeUniqueConditions(linked.tamer?.conditions, linked.digimons?.[0]?.conditions)
+        : (tk.linkedKind === 'tamer'
+            ? mergeUniqueConditions(linked.tamer?.conditions)
+            : mergeUniqueConditions((linked.digimons?.[tk.linkedDigimonIdx || 0] || linked.digimons?.[0])?.conditions));
+      if (sheetConds.some((c) => isSameConditionName(c, condName))) {
+        showToast?.(`"${condName}" está marcada na ficha do jogador (peça para desmarcar na ficha).`, 'info');
+      }
+    }
+
+    persistTokenConditionState(tk, {
+      conditions: res.conditions,
+      conditionTimers: res.conditionTimers,
+      codeAdaptationTurns: res.codeAdaptationTurns
+    });
+
+    if (res.renewed) {
+      showToast?.(`"${res.renewed}" renovada${res.turns ? ` para ${res.turns}t` : ''} (sem acúmulo).`, 'info');
+    } else if (res.replaced) {
+      showToast?.(`"${res.replaced}" substituída por "${res.added}" (limite 5/5).`, 'info');
+    } else if (res.triggeredAdaptation) {
+      showToast?.(`🛡️ Adaptação de Código em ${tk.name}: imune a incapacitação por 1 rodada!`, 'success');
+    }
+  }, [getEffectiveTokenConditionState, resolveTokenLinkedSheet, isGM, user, persistTokenConditionState, showToast]);
+
+  const handleAdjustTokenConditionTimer = useCallback((tk, condName, delta) => {
+    if (!tk || !condName) return;
+    const st = getEffectiveTokenConditionState(tk);
+    const nextTimers = adjustConditionTimer(st.conditionTimers, condName, delta);
+    persistTokenConditionState(tk, { ...st, conditionTimers: nextTimers });
+  }, [getEffectiveTokenConditionState, persistTokenConditionState]);
+
+  const handleClearTokenAdaptation = useCallback((tk) => {
+    if (!tk) return;
+    const st = getEffectiveTokenConditionState(tk);
+    persistTokenConditionState(tk, { ...st, codeAdaptationTurns: 0 });
+  }, [getEffectiveTokenConditionState, persistTokenConditionState]);
+
+  const handleAdvanceTokenEndOfTurn = useCallback((tk, silentIfUnchanged = false) => {
+    if (!tk) return null;
+    const st = getEffectiveTokenConditionState(tk);
+    const res = advanceConditionsEndOfTurn(st);
+    if (!res.changed) {
+      if (!silentIfUnchanged) showToast?.('Nenhuma condição temporizada ativa neste token.', 'info');
+      return res;
+    }
+    persistTokenConditionState(tk, {
+      conditions: res.conditions,
+      conditionTimers: res.conditionTimers,
+      codeAdaptationTurns: res.codeAdaptationTurns
+    });
+    const parts = [];
+    if (res.expired.length > 0) parts.push(`Expiraram: ${res.expired.join(', ')}`);
+    if (res.triggeredAdaptation) parts.push('🛡️ Adaptação de Código ativada (1 rodada)');
+    if (res.adaptationExpired && !res.triggeredAdaptation) parts.push('Adaptação de Código encerrada');
+    if (res.ticked.length > 0) parts.push(`Restantes: ${res.ticked.map((x) => `${x.name} (${x.remaining}t)`).join(', ')}`);
+    if (!silentIfUnchanged) {
+      onAddBoardLog?.({
+        type: 'info',
+        title: `⏱️ Fim de Turno (${tk.name})`,
+        detail: parts.join(' | ')
+      });
+      showToast?.(parts[0] || 'Contadores atualizados (-1t).', 'success');
+    }
+    return res;
+  }, [getEffectiveTokenConditionState, persistTokenConditionState, onAddBoardLog, showToast]);
+
+  const handleClearTokenConditions = useCallback((tk) => {
+    if (!tk) return;
+    persistTokenConditionState(tk, { conditions: [], conditionTimers: {}, codeAdaptationTurns: 0 });
+  }, [persistTokenConditionState]);
 
   // Foca a câmera suavemente em um token específico da cena
   const focusTokenOnMap = useCallback((tk) => {
@@ -23835,7 +24776,22 @@ function TacticalBoard({
     const entries = activeInitiative.entries || [];
     if (entries.length === 0) return;
 
-    let nextIdx = (activeInitiative.currentIndex || 0) + delta;
+    const prevIdx = Math.max(0, Math.min(entries.length - 1, Number(activeInitiative.currentIndex) || 0));
+    const endingEntry = entries[prevIdx];
+    const endingTk = delta > 0 ? tokens.find((t) => (t.tokenId || t.id) === endingEntry?.tokenId) : null;
+
+    // Automação de Fim de Turno (v1.6): decrementa condições temporizadas do combatente que acabou de agir e ativa Adaptação de Código
+    const endTurnNotes = [];
+    if (endingTk && delta > 0) {
+      const endRes = handleAdvanceTokenEndOfTurn(endingTk, true);
+      if (endRes?.changed) {
+        if (endRes.expired.length > 0) endTurnNotes.push(`Expiraram em ${endingTk.name}: ${endRes.expired.join(', ')}`);
+        if (endRes.triggeredAdaptation) endTurnNotes.push(`🛡️ ${endingTk.name} ganhou Adaptação de Código (imune a incapacitação por 1 rodada)`);
+        else if (endRes.adaptationExpired) endTurnNotes.push(`Adaptação de Código encerrada em ${endingTk.name}`);
+      }
+    }
+
+    let nextIdx = prevIdx + delta;
     let nextRound = Math.max(1, Number(activeInitiative.round) || 1);
     if (nextIdx >= entries.length) {
       nextIdx = 0;
@@ -23898,13 +24854,15 @@ function TacticalBoard({
       {
         type: 'power',
         title: `⚔️ Turno de ${nextEntry?.name || 'Combatente'} — Rodada ${nextRound}`,
-        detail: reminders.length > 0
-          ? `Iniciativa ${nextEntry?.value} • Início de Turno: ${reminders.join(' | ')}`
-          : `Iniciativa ${nextEntry?.value} • Sua vez de agir no tabuleiro!`
+        detail: [
+          `Iniciativa ${nextEntry?.value}`,
+          endTurnNotes.length > 0 ? `Fim de Turno: ${endTurnNotes.join(' • ')}` : '',
+          reminders.length > 0 ? `Início de Turno: ${reminders.join(' | ')}` : 'Sua vez de agir no tabuleiro!'
+        ].filter(Boolean).join(' • ')
       }
     );
     if (targetTk) focusTokenOnMap(targetTk);
-  }, [isGM, activeInitiative, tokens, getEffectiveTokenConditions, resolveTokenBestiaryData, onUpdateInitiative, onUpsertToken, activeScene, focusTokenOnMap]);
+  }, [isGM, activeInitiative, tokens, getEffectiveTokenConditions, resolveTokenBestiaryData, handleAdvanceTokenEndOfTurn, onUpdateInitiative, onUpsertToken, activeScene, focusTokenOnMap]);
 
   const handleToggleTurnLock = useCallback(async () => {
     if (!isGM) return;
@@ -23950,8 +24908,13 @@ function TacticalBoard({
     (campaignSheets || []).forEach((sh) => {
       onBoardQuickUpdateSheet?.(sh, (s) => resetSheetTrackers(s, 'combat'));
     });
+    (tokens || []).forEach((tk) => {
+      if (Number(tk.codeAdaptationTurns) > 0) {
+        onUpsertToken?.({ ...tk, codeAdaptationTurns: 0 });
+      }
+    });
     showToast('Combate encerrado, iniciativa limpa e usos 1x/combate resetados!', 'info');
-  }, [isGM, onUpdateInitiative, activeScene, campaignSheets, onBoardQuickUpdateSheet, showToast]);
+  }, [isGM, onUpdateInitiative, activeScene, campaignSheets, onBoardQuickUpdateSheet, tokens, onUpsertToken, showToast]);
 
   // Biblioteca Unificada de Tokens Pixel-Art (Bestiário + Frontier + Catálogo Oficial + public/tokens/<slug>.png)
   const pixelLibraryItems = useMemo(() => {
@@ -26309,7 +27272,10 @@ function TacticalBoard({
               const isResizingThis = resizeState?.tokenId === tkKey;
               const isSelected = selectedTokenId === tkKey;
               const isActiveTurn = Boolean(activeTurnTokenId && activeTurnTokenId === tkKey);
-              const tokenConditions = getEffectiveTokenConditions(rawTk);
+              const tokenCondState = getEffectiveTokenConditionState(rawTk);
+              const tokenConditions = tokenCondState.conditions;
+              const tokenTimers = tokenCondState.conditionTimers;
+              const tokenAdaptation = tokenCondState.codeAdaptationTurns;
               const draggable = tool === 'move' && !spacePressed && canDragToken(tk);
 
               const liveScale = isResizingThis
@@ -26536,19 +27502,29 @@ function TacticalBoard({
                     </>
                   )}
 
-                  {/* ÍCONES DE CONDIÇÕES ATIVAS NO TOKEN (SINCRONIZADOS COM A FICHA) */}
-                  {tokenConditions.length > 0 && (
-                    <div className="absolute -top-1.5 -left-1.5 z-30 flex flex-wrap gap-0.5 max-w-[78px] pointer-events-auto">
+                  {/* ÍCONES DE CONDIÇÕES ATIVAS & ADAPTAÇÃO DE CÓDIGO NO TOKEN */}
+                  {(tokenConditions.length > 0 || tokenAdaptation > 0) && (
+                    <div className="absolute -top-1.5 -left-1.5 z-30 flex flex-wrap gap-0.5 max-w-[92px] pointer-events-auto">
+                      {tokenAdaptation > 0 && (
+                        <span
+                          title={`Adaptação de Código (${tokenAdaptation}t): Imune a Atordoado, Congelado/Paralisado e Adormecido`}
+                          className="inline-flex items-center justify-center px-1 h-4 rounded-full border border-cyan-300 bg-cyan-600/95 text-[8px] font-black text-white shadow-md"
+                        >
+                          🛡️{tokenAdaptation}t
+                        </span>
+                      )}
                       {tokenConditions.slice(0, 4).map((cond) => {
                         const vis = getConditionVisual(cond);
                         const desc = getConditionDesc(cond);
+                        const rem = getConditionRemainingTurns(cond, tokenTimers);
                         return (
                           <span
                             key={cond}
-                            title={desc ? `${cond}: ${desc}` : cond}
-                            className={`inline-flex items-center justify-center w-4 h-4 rounded-full border text-[9px] leading-none shadow-md ${vis.cls}`}
+                            title={desc ? `${cond}${rem !== null ? ` (${rem}t)` : ''}: ${desc}` : cond}
+                            className={`inline-flex items-center justify-center px-1 min-w-[16px] h-4 rounded-full border text-[8px] font-black leading-none shadow-md ${vis.cls}`}
                           >
-                            {vis.emoji}
+                            <span>{vis.emoji}</span>
+                            {rem !== null && <span className="ml-[1px]">{rem}</span>}
                           </span>
                         );
                       })}
@@ -26926,6 +27902,7 @@ function TacticalBoard({
             onAddLog={onAddBoardLog}
             onOpenCrossCombo={onOpenCrossCombo}
             onSpendBossDataResistance={onSpendBossDataResistance}
+            onAdvanceEndTurn={handleAdvanceTokenEndOfTurn}
             campaignPlayerCount={bossPlayerCount}
             showToast={showToast}
           />
@@ -27223,34 +28200,76 @@ function TacticalBoard({
               </div>
             </div>
 
-            {/* CONDIÇÕES ATIVAS + SELETOR RÁPIDO DO TOKEN SELECIONADO */}
+            {/* CONDIÇÕES ATIVAS + SELETOR RÁPIDO DO TOKEN SELECIONADO (v1.6: TEMPO, LIMITE 5 & ADAPTAÇÃO) */}
             {(() => {
-              const selConds = getEffectiveTokenConditions(selectedToken);
+              const selState = getEffectiveTokenConditionState(selectedToken);
+              const selConds = selState.conditions;
+              const selTimers = selState.conditionTimers;
+              const selAdapt = selState.codeAdaptationTurns;
+              const selCounted = getCountedConditions(selConds);
               const editable = canControlToken(selectedToken);
-              if (selConds.length === 0 && !showConditionPicker) return null;
+              if (selConds.length === 0 && selAdapt <= 0 && !showConditionPicker) return null;
               return (
                 <div className="bg-slate-950/90 border border-amber-500/35 rounded-xl p-2.5 space-y-2">
-                  {selConds.length > 0 && (
+                  {(selConds.length > 0 || selAdapt > 0) && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] uppercase font-bold text-amber-300">Status Ativos:</span>
+                      <span className="text-[10px] uppercase font-bold text-amber-300">
+                        Status ({selCounted.length}/{MAX_SIMULTANEOUS_CONDITIONS}):
+                      </span>
+                      {selAdapt > 0 && (
+                        <button
+                          type="button"
+                          disabled={!editable}
+                          onClick={() => editable && handleClearTokenAdaptation(selectedToken)}
+                          title="Adaptação de Código: Imune a Atordoado, Congelado/Paralisado e Adormecido até o fim do próximo turno"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-cyan-300 bg-cyan-600/40 text-cyan-100 text-[10px] font-black"
+                        >
+                          <Shield className="w-3 h-3" />
+                          <span>Adaptação ({selAdapt}t)</span>
+                          {editable && <X className="w-2.5 h-2.5 opacity-80" />}
+                        </button>
+                      )}
                       {selConds.map((cond) => {
                         const vis = getConditionVisual(cond);
                         const desc = getConditionDesc(cond);
+                        const rule = getConditionRule(cond);
+                        const rem = getConditionRemainingTurns(cond, selTimers);
                         const stHint = selectedTokenBestiary?.stage || liveSelectedToken.formKey || '';
                         const turnEff = getConditionTurnEffect(cond, stHint);
                         return (
-                          <div key={cond} className="inline-flex items-center gap-1">
+                          <div key={cond} className="inline-flex items-center gap-0.5">
                             <button
                               type="button"
                               disabled={!editable}
                               onClick={() => editable && handleToggleTokenCondition(selectedToken, cond)}
-                              title={desc ? `${cond}: ${desc} (clique para remover)` : `${cond} (clique para remover)`}
+                              title={desc ? `${cond}${rem !== null ? ` (${rem}t)` : ''}: ${desc} (clique para remover)` : `${cond} (clique para remover)`}
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold transition ${vis.cls} ${editable ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}`}
                             >
                               <span>{vis.emoji}</span>
                               <span>{cond}</span>
+                              {rem !== null && <span className="px-1 rounded bg-black/35 font-mono text-[9px]">{rem}t</span>}
                               {editable && <X className="w-2.5 h-2.5 opacity-85" />}
                             </button>
+                            {editable && rule.defaultTurns !== null && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleTokenCondition(selectedToken, cond, 'renew')}
+                                title={`Renovar "${cond}" para ${rule.defaultTurns}t (sem acúmulo)`}
+                                className="p-0.5 rounded-full bg-slate-900 hover:bg-amber-600/50 border border-slate-700 text-amber-300"
+                              >
+                                <RotateCcw className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                            {editable && rem !== null && (
+                              <button
+                                type="button"
+                                onClick={() => handleAdjustTokenConditionTimer(selectedToken, cond, 1)}
+                                title={`+1 turno em "${cond}"`}
+                                className="px-1 py-0.2 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[9px] font-black"
+                              >
+                                +1t
+                              </button>
+                            )}
                             {isGM && selectedToken.bossData?.isBoss && Number(selectedToken.bossData.dataResistanceCurrent ?? 0) > 0 && onSpendBossDataResistance && (
                               <button
                                 type="button"
@@ -27276,14 +28295,27 @@ function TacticalBoard({
                           </div>
                         );
                       })}
+                      {editable && (
+                        <button
+                          type="button"
+                          onClick={() => handleAdvanceTokenEndOfTurn(selectedToken)}
+                          title="Decrementar -1t de todas as condições temporizadas deste token (Fim do Turno)"
+                          className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-600/25 hover:bg-amber-500/45 border border-amber-400/50 text-amber-200 text-[9px] font-black"
+                        >
+                          <Clock className="w-2.5 h-2.5" />
+                          <span>Fim Turno (-1t)</span>
+                        </button>
+                      )}
                     </div>
                   )}
 
                   {editable && showConditionPicker && (
                     <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
                       <div className="flex items-center justify-between text-[10px]">
-                        <span className="uppercase font-bold text-slate-400">Clique para ativar / desativar no token:</span>
-                        {selConds.length > 0 && (
+                        <span className="uppercase font-bold text-slate-400">
+                          Clique para ativar / desativar ({selCounted.length}/{MAX_SIMULTANEOUS_CONDITIONS} — Caído/Exausto livres):
+                        </span>
+                        {(selConds.length > 0 || selAdapt > 0) && (
                           <button
                             type="button"
                             onClick={() => handleClearTokenConditions(selectedToken)}
@@ -27295,22 +28327,29 @@ function TacticalBoard({
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1 max-h-36 overflow-y-auto pr-0.5">
                         {officialConditionsList.map((c) => {
-                          const active = selConds.some((x) => normalizeText(x) === normalizeText(c.name));
+                          const active = selConds.some((x) => isSameConditionName(x, c.name));
                           const vis = getConditionVisual(c.name);
+                          const rule = getConditionRule(c.name);
+                          const blockedByAdapt = !active && selAdapt > 0 && rule.triggersCodeAdaptation;
                           return (
                             <button
                               key={c.id || c.name}
                               type="button"
                               onClick={() => handleToggleTokenCondition(selectedToken, c.name)}
-                              title={c.desc || c.name}
-                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 text-left transition truncate ${
+                              title={blockedByAdapt ? `Bloqueado por Adaptação de Código (${selAdapt}t). ${c.desc || ''}` : (c.desc || c.name)}
+                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-between gap-1 text-left transition truncate ${
                                 active
                                   ? `${vis.cls} shadow`
-                                  : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300'
+                                  : blockedByAdapt
+                                    ? 'bg-cyan-950/35 border-cyan-500/35 text-cyan-300/60 line-through'
+                                    : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300'
                               }`}
                             >
-                              <span className="shrink-0">{vis.emoji}</span>
-                              <span className="truncate">{c.name}</span>
+                              <span className="inline-flex items-center gap-1 min-w-0">
+                                <span className="shrink-0">{vis.emoji}</span>
+                                <span className="truncate">{c.name}</span>
+                              </span>
+                              <span className="text-[8px] font-mono opacity-80 shrink-0">{rule.durationLabel}</span>
                             </button>
                           );
                         })}
@@ -27801,6 +28840,15 @@ function TacticalBoard({
             </div>
           </div>
         </div>
+      )}
+
+      {/* MODAL: SUBSTITUIR CONDIÇÃO (LIMITE 5/5 NO VTT) */}
+      {tokenCondReplaceModal && (
+        <ConditionReplaceModal
+          modal={tokenCondReplaceModal}
+          onChoose={(oldCond) => tokenCondReplaceModal.onChooseReplace?.(oldCond)}
+          onClose={() => setTokenCondReplaceModal(null)}
+        />
       )}
 
       {/* MODAL: IMPORTAR TOKENS DAS FICHAS OU CRIAR TOKEN PERSONALIZADO */}
