@@ -444,17 +444,350 @@ const slugifyTokenName = (name) =>
 
 const localPixelTokenCache = {};
 
-// Retorna a escala proporcional livre do token (0.35x até 4.0x, sem deformação)
+// Ocupação tática real do token no grid (1x1, 2x2, 3x3 ou 4x4 — controlada pelo Mestre)
+const TOKEN_FOOTPRINT_OPTIONS = [1, 2, 3, 4];
+
+const getTokenFootprint = (tk) => {
+  const raw = Number(tk?.gridFootprint ?? tk?.size);
+  if (Number.isInteger(raw) && raw >= 1 && raw <= 4) {
+    return raw;
+  }
+  return 1;
+};
+
+// Retorna a escala visual proporcional livre do token (0.35x até 4.0x, independente da ocupação no grid)
 const getTokenScale = (tk) => {
   const raw = Number(tk?.tokenScale);
   if (Number.isFinite(raw) && raw > 0) {
     return Math.max(0.35, Math.min(4.0, raw));
   }
-  const legacy = Number(tk?.size);
-  if (Number.isFinite(legacy) && legacy > 0) {
-    return Math.max(0.35, Math.min(4.0, legacy));
-  }
   return 1;
+};
+
+// ============================================================================
+// DETECTOR DE TESTE DE RESISTÊNCIA (TR) EM HABILIDADES (CATÁLOGO, BESTIÁRIO & CUSTOM)
+// ============================================================================
+const SAVING_THROW_STAT_MAP = {
+  fortitude: { id: 'fortitude', label: 'Fortitude', digimonAttr: 'resistencia', tamerAttr: 'coragem' },
+  reflexos: { id: 'reflexos', label: 'Reflexos', digimonAttr: 'agilidade', tamerAttr: 'coragem' },
+  vontade: { id: 'vontade', label: 'Vontade', digimonAttr: 'espirito', tamerAttr: 'coracao' }
+};
+
+const KNOWN_SAVE_CONDITIONS = [
+  { key: 'QUEIMADO', label: 'Queimado' },
+  { key: 'ENVENENADO', label: 'Envenenado' },
+  { key: 'CORROMPIDO', label: 'Corrompido' },
+  { key: 'SANGRANDO', label: 'Sangrando' },
+  { key: 'LENTO', label: 'Lento' },
+  { key: 'AGARRADO', label: 'Agarrado' },
+  { key: 'ENRAIZADO', label: 'Enraizado / Imobilizado' },
+  { key: 'IMOBILIZADO', label: 'Enraizado / Imobilizado' },
+  { key: 'CAIDO', label: 'Caído' },
+  { key: 'CEGO', label: 'Cego' },
+  { key: 'SURDO', label: 'Surdo' },
+  { key: 'ASSUSTADO', label: 'Assustado / Amedrontado' },
+  { key: 'AMEDRONTADO', label: 'Assustado / Amedrontado' },
+  { key: 'ENFEITICADO', label: 'Enfeitiçado' },
+  { key: 'BUGADO', label: 'Bugado / Confuso' },
+  { key: 'CONFUSO', label: 'Bugado / Confuso' },
+  { key: 'VULNERAVEL', label: 'Vulnerável' },
+  { key: 'ATORDOADO', label: 'Atordoado' },
+  { key: 'ADORMECIDO', label: 'Adormecido / Inconsciente' },
+  { key: 'INCONSCIENTE', label: 'Adormecido / Inconsciente' },
+  { key: 'CONGELADO', label: 'Congelado / Paralisado' },
+  { key: 'PARALISADO', label: 'Congelado / Paralisado' },
+  { key: 'EXAUSTO', label: 'Exausto' }
+];
+
+const extractSavingThrowInfo = (atk, fallbackCd = 12, attrsObj = null, profVal = 2, opts = {}) => {
+  if (!atk) return null;
+  const manualStat = String(atk.saveType || '').trim().toLowerCase();
+  if (manualStat === 'none') return null;
+
+  const descRaw = String(atk.desc || '');
+  const descNorm = normalizeText(descRaw);
+
+  let stat = SAVING_THROW_STAT_MAP[manualStat] ? manualStat : '';
+  if (!stat && descNorm) {
+    const hasSavePhrase =
+      descNorm.includes('TESTE DE RESISTENCIA') ||
+      descNorm.includes('TESTE DE FORTITUDE') ||
+      descNorm.includes('TESTE DE REFLEXOS') ||
+      descNorm.includes('TESTE DE VONTADE') ||
+      /\bTR\s+DE\s+(FORTITUDE|REFLEXOS|VONTADE)\b/.test(descNorm) ||
+      /RESISTENCIA\s+DE\s+(FORTITUDE|REFLEXOS|VONTADE)/.test(descNorm) ||
+      /CD\s*\d+/.test(descNorm) ||
+      descNorm.includes('CD 8');
+
+    if (hasSavePhrase) {
+      if (/\bFORTITUDE\b/.test(descNorm)) stat = 'fortitude';
+      else if (/\bREFLEXO(S)?\b/.test(descNorm)) stat = 'reflexos';
+      else if (/\bVONTADE\b/.test(descNorm)) stat = 'vontade';
+    }
+  }
+
+  if (!stat) return null;
+  const statMeta = SAVING_THROW_STAT_MAP[stat];
+
+  let cd = Number(atk.saveCd);
+  if (!Number.isFinite(cd) || cd <= 0) {
+    if (attrsObj && atk.attr && Number.isFinite(Number(attrsObj[atk.attr]))) {
+      cd = 8 + Number(attrsObj[atk.attr]) + (Number(profVal) || 2);
+    } else if (Number.isFinite(Number(fallbackCd)) && Number(fallbackCd) > 0) {
+      cd = Number(fallbackCd);
+    } else {
+      cd = 12;
+    }
+  }
+
+  const detectedConds = [];
+  if (atk.saveCondition && String(atk.saveCondition).trim()) {
+    detectedConds.push(String(atk.saveCondition).trim());
+  } else if (descNorm) {
+    KNOWN_SAVE_CONDITIONS.forEach((c) => {
+      if (descNorm.includes(c.key) && !detectedConds.includes(c.label)) {
+        detectedConds.push(c.label);
+      }
+    });
+  }
+
+  return {
+    stat: statMeta.id,
+    statLabel: statMeta.label,
+    cd: Math.max(1, Math.round(cd)),
+    condition: detectedConds.slice(0, 2).join(' + '),
+    conditions: detectedConds.slice(0, 2),
+    disadvantage: Boolean(opts.disadvantage),
+    halfOnSuccess: descNorm.includes('METADE DO DANO')
+  };
+};
+
+// ============================================================================
+// REGRA OFICIAL DE CHEFÃO (BOSS) & BESTIÁRIO (ESPECIFICAÇÃO v1.5)
+// ============================================================================
+const parseXpNumber = (xpVal) => {
+  if (typeof xpVal === 'number' && Number.isFinite(xpVal)) return Math.max(0, Math.round(xpVal));
+  const cleaned = String(xpVal || '').replace(/\./g, '');
+  const m = cleaned.match(/\d+/);
+  return m ? parseInt(m[0], 10) : 0;
+};
+
+const formatXpLabel = (num) => {
+  const n = Math.max(0, Math.round(Number(num) || 0));
+  return `${n.toLocaleString('pt-BR')} XP`;
+};
+
+const computeBossStats = ({ baseHpMax = 30, baseXp = 0, isBoss = false, numPlayers = 4 }) => {
+  const players = Math.max(1, Math.min(12, Math.floor(Number(numPlayers) || 4)));
+  const cleanBaseHp = Math.max(1, Math.round(Number(baseHpMax) || 30));
+  const cleanBaseXp = Math.max(0, Math.round(parseXpNumber(baseXp)));
+  return {
+    isBoss: Boolean(isBoss),
+    numPlayers: players,
+    baseHpMax: cleanBaseHp,
+    hpMax: isBoss ? cleanBaseHp * players : cleanBaseHp,
+    baseXp: cleanBaseXp,
+    xp: isBoss ? cleanBaseXp * 2 : cleanBaseXp,
+    diceBonus: isBoss ? 1 : 0,
+    legendaryActionsMax: 2,
+    dataResistanceMax: 3
+  };
+};
+
+const applyBossDamageFormula = (formulaStr, isBoss = false) => {
+  const raw = String(formulaStr || '').trim();
+  if (!isBoss || !raw) return raw;
+  return raw.replace(/(\d*)\s*d\s*(\d+)/i, (_, cnt, sides) => {
+    const baseCount = Math.max(1, parseInt(cnt || '1', 10));
+    return `${baseCount + 1}d${sides}`;
+  });
+};
+
+const getBestiaryAttackCooldownInfo = (atk, atkIdx = 0) => {
+  const raw = String(atk?.cooldown || '').trim();
+  const explicitDie = raw.match(/(\d*)\s*d\s*(\d+)/i);
+  if (explicitDie) {
+    const count = Math.max(1, parseInt(explicitDie[1] || '1', 10));
+    const sides = Math.max(2, parseInt(explicitDie[2], 10));
+    return { die: `${count}d${sides}`, count, sides, label: `${count}d${sides}` };
+  }
+  const norm = normalizeText(raw);
+  if (norm && !/^[-–—0]+$/.test(norm) && !norm.includes('SEM')) {
+    const fixedNum = parseNum(raw, 0);
+    if (fixedNum > 0) return { die: null, fixed: fixedNum, label: `${fixedNum}t` };
+  }
+  if (atkIdx === 1) return { die: '1d4', count: 1, sides: 4, label: '1d4' };
+  if (atkIdx >= 2) return { die: '1d6', count: 1, sides: 6, label: '1d6' };
+  return null;
+};
+
+// ============================================================================
+// ATAQUE COMBINADO (CROSS-COMBO) & 9 REAÇÕES QUÍMICAS ELEMENTAIS (v1.5)
+// ============================================================================
+const CROSS_COMBO_CHEMICAL_REACTIONS = [
+  {
+    pair: ['Fogo', 'Vento'],
+    official: true,
+    name: 'Tempestade Incendiária',
+    effect: 'Expande o dano para quadrados adjacentes (área) ou aplica Queimado / Vulnerável ignorando imunidade parcial.'
+  },
+  {
+    pair: ['Água', 'Trovão'],
+    official: true,
+    name: 'Sobrecarga Condutiva',
+    effect: 'Dano elétrico se propaga em área adjacente ou impõe Paralisado ignorando imunidade parcial.'
+  },
+  {
+    pair: ['Terra', 'Trevas'],
+    official: true,
+    name: 'Fenda Abissal',
+    effect: 'Corrompe o terreno adjacente em área ou impõe Vulnerável / Enraizado ignorando imunidade parcial.'
+  },
+  {
+    pair: ['Fogo', 'Terra'],
+    official: false,
+    name: 'Erupção de Magma',
+    effect: 'Terreno incandescente em área adjacente ou condição Vulnerável.'
+  },
+  {
+    pair: ['Água', 'Gelo'],
+    official: false,
+    name: 'Zero Absoluto',
+    effect: 'Onda congelante em área adjacente ou condição Congelado / Paralisado.'
+  },
+  {
+    pair: ['Vento', 'Gelo'],
+    official: false,
+    name: 'Nevasca Cortante',
+    effect: 'Rajada em área adjacente ou condição Lento / Vulnerável.'
+  },
+  {
+    pair: ['Fogo', 'Metal'],
+    official: false,
+    name: 'Forja Incandescente',
+    effect: 'Estilhaços superaquecidos em área ou condição Vulnerável.'
+  },
+  {
+    pair: ['Luz', 'Trovão'],
+    official: false,
+    name: 'Clarão Relâmpago',
+    effect: 'Explosão luminosa em área ou condição Cego / Atordoado.'
+  },
+  {
+    pair: ['Água', 'Madeira'],
+    official: false,
+    name: 'Crescimento Espiritual',
+    effect: 'Vinhas em área adjacente ou condição Enraizado / Imobilizado.'
+  }
+];
+
+const detectChemicalReaction = (rawElem1, rawElem2) => {
+  const e1 = matchCanonicalElement(rawElem1) || String(rawElem1 || '').trim();
+  const e2 = matchCanonicalElement(rawElem2) || String(rawElem2 || '').trim();
+  if (!e1 || !e2 || e1 === 'Neutro' || e2 === 'Neutro' || e1 === e2) return null;
+  const found = CROSS_COMBO_CHEMICAL_REACTIONS.find(
+    (r) => (r.pair[0] === e1 && r.pair[1] === e2) || (r.pair[0] === e2 && r.pair[1] === e1)
+  );
+  if (!found) return null;
+  return { ...found, elements: [e1, e2] };
+};
+
+const parseSimpleDiceToken = (diceStr) => {
+  const m = String(diceStr || '').trim().match(/(\d*)\s*d\s*(\d+)/i);
+  if (!m) return { hasDice: false, count: 0, sides: 6 };
+  return {
+    hasDice: true,
+    count: Math.max(1, parseInt(m[1] || '1', 10)),
+    sides: Math.max(2, parseInt(m[2], 10))
+  };
+};
+
+// Motor oficial de matemática do Cross-Combo (suporte total a dados mistos — NUNCA soma atributo do Suporte)
+const computeCrossComboMath = ({
+  leaderAtk,
+  supportAtk,
+  leaderAttrVal = 0,
+  advMod = 0,
+  leaderIsX = false,
+  leaderRuinBonus = 0,
+  leaderFortalecimento = 0,
+  leaderSpiritPulso = 0,
+  supportIsX = false
+}) => {
+  const lDice = parseSimpleDiceToken(leaderAtk?.dice || '');
+  const sDice = parseSimpleDiceToken(supportAtk?.dice || '');
+  const lXBonus = getAttackXDiceBonus(leaderAtk, leaderIsX);
+  const leaderCost = getAttackEffectivePvin(leaderAtk, leaderIsX);
+  const supportCost = getAttackEffectivePvin(supportAtk, supportIsX);
+
+  const pool = {};
+  const addDice = (qtd, faces) => {
+    if (qtd > 0 && faces >= 2) {
+      pool[faces] = (pool[faces] || 0) + qtd;
+    }
+  };
+
+  if (lDice.hasDice) {
+    const adjLeaderCount = Math.max(0, lDice.count + (Number(advMod) || 0) + lXBonus + (Number(leaderRuinBonus) || 0));
+    addDice(adjLeaderCount, lDice.sides);
+  }
+  if (sDice.hasDice) {
+    addDice(sDice.count, sDice.sides);
+  }
+  addDice(1, 6); // +1d6 obrigatório de Cross-Combo
+
+  const flatBonus = (Number(leaderAttrVal) || 0) + (Number(leaderFortalecimento) || 0) + (Number(leaderSpiritPulso) || 0);
+  const sortedFaces = Object.keys(pool).map(Number).sort((a, b) => b - a);
+  const diceParts = sortedFaces.map((f) => `${pool[f]}d${f}`);
+  const formulaCore = diceParts.join(' + ');
+  const formulaText = flatBonus !== 0
+    ? `${formulaCore} ${flatBonus > 0 ? `+ ${flatBonus}` : `- ${Math.abs(flatBonus)}`}`
+    : formulaCore;
+
+  let minDice = 0;
+  let maxDice = 0;
+  sortedFaces.forEach((f) => {
+    minDice += pool[f];
+    maxDice += pool[f] * f;
+  });
+
+  return {
+    pool,
+    sortedFaces,
+    flatBonus,
+    formulaText,
+    minDmg: Math.max(1, minDice + flatBonus),
+    maxDmg: Math.max(1, maxDice + flatBonus),
+    leaderCost,
+    supportCost,
+    totalCost: leaderCost + supportCost,
+    lXBonus
+  };
+};
+
+const rollCrossComboPool = (pool, flatBonus = 0, isCrit = false) => {
+  const sortedFaces = Object.keys(pool || {}).map(Number).sort((a, b) => b - a);
+  const groups = [];
+  let diceSum = 0;
+  const allRolls = [];
+  const primarySides = sortedFaces[0] || 6;
+
+  sortedFaces.forEach((sides) => {
+    const baseCount = Number(pool[sides]) || 0;
+    const finalCount = isCrit ? baseCount * 2 : baseCount;
+    if (finalCount <= 0) return;
+    const rolls = Array.from({ length: finalCount }, () => rollDie(sides));
+    const subSum = rolls.reduce((a, b) => a + b, 0);
+    diceSum += subSum;
+    allRolls.push(...rolls);
+    groups.push({ sides, count: finalCount, rolls, subSum, label: `${finalCount}d${sides}` });
+  });
+
+  const total = Math.max(1, diceSum + (Number(flatBonus) || 0));
+  const formulaRolled = groups.map((g) => g.label).join(' + ') + (flatBonus !== 0 ? (flatBonus > 0 ? ` + ${flatBonus}` : ` - ${Math.abs(flatBonus)}`) : '');
+  const breakdown = groups.map((g) => `${g.label}[${g.rolls.join(', ')}]`).join(' + ');
+
+  return { total, groups, formulaRolled, breakdown, allRolls, primarySides };
 };
 
 const classifyAndParseCSV = (csvText, sourceUrl = '') => {
@@ -4423,6 +4756,9 @@ export default function App() {
   const [catalogPicker, setCatalogPicker] = useState(null); // { type: 'digimons'|'armor'|'jogress'|'burst'|'poderes'|'itens'|'passivas', search: '' }
   const [damageRollModal, setDamageRollModal] = useState(null); // { atk, selectedMod }
   const [hitRollModal, setHitRollModal] = useState(null); // { title, sourceLabel, attrLabel, baseBonus, mode, extraBonus, rollFormula }
+  const [crossComboModal, setCrossComboModal] = useState(null);
+  const [selectedBoardTokenId, setSelectedBoardTokenId] = useState(null);
+  const [confirmedCrossComboIds, setConfirmedCrossComboIds] = useState(() => ({}));
   const [confirmModal, setConfirmModal] = useState(null);
   const [toast, setToast] = useState(null);
   const [newCsvUrlInput, setNewCsvUrlInput] = useState('');
@@ -6445,19 +6781,27 @@ export default function App() {
     }
   }, [activeCampaign, user, activeScene, boardInitiatives, currentActorName, addLog, showToast]);
 
-  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro (abre modal de Acerto ou Dano!)
-  const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit', creatureInfo = null) => {
+  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro (suporta Modo Chefão/Boss + TR!)
+  const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit', creatureInfo = null, tokenObj = null) => {
+    const isBoss = Boolean(tokenObj?.bossData?.isBoss || creatureInfo?.isBoss);
+    const saveInfo = extractSavingThrowInfo(
+      atk,
+      Number(creatureInfo?.cd) || 12,
+      creatureInfo?.attrs || null,
+      parseNum(creatureInfo?.proficiency, 2)
+    );
     if (kind === 'hit') {
       const parsed = parseBestiaryRollFormula(atk.rollFormula || '1d20+2');
       setHitRollModal({
-        title: `${monsterName}: ${atk.name} (Acerto)`,
-        sourceLabel: `Bestiário • ${monsterName}`,
+        title: `${isBoss ? '👑 ' : ''}${monsterName}: ${atk.name} (Acerto)`,
+        sourceLabel: `${isBoss ? 'Chefão (Boss)' : 'Bestiário'} • ${monsterName}`,
         attrLabel: atk.rollFormula || `1d20${formatMod(parsed.bonus)}`,
         baseBonus: parsed.bonus,
         sides: parsed.sides || 20,
         baseCount: parsed.count || 1,
         mode: rollMode || 'normal',
-        extraBonus: 0
+        extraBonus: 0,
+        saveInfo: saveInfo ? { ...saveInfo, fromEnemy: true, attackName: atk.name, attackerName: monsterName } : null
       });
     } else {
       const parsed = parseDamageFormulaParts(atk.damageFormula || '');
@@ -6465,14 +6809,17 @@ export default function App() {
       const creatureElem = creatureInfo?.element || 'Neutro';
       setDamageRollModal({
         source: 'bestiary',
-        sourceLabel: `Bestiário • ${monsterName}`,
-        monsterName,
+        sourceLabel: `${isBoss ? '👑 Boss' : 'Bestiário'} • ${monsterName}`,
+        monsterName: `${isBoss ? '👑 ' : ''}${monsterName}`,
         digimonType: creatureType,
         digimonElement: creatureElem,
         attrBonus: parsed.bonus,
         ruinBonus: 0,
+        bossDiceBonus: isBoss ? 1 : 0,
+        isBoss,
         pvinCurrent: 0,
         selectedMod: 0,
+        saveInfo: saveInfo ? { ...saveInfo, fromEnemy: true, attackName: atk.name, attackerName: monsterName } : null,
         atk: {
           id: atk.id,
           name: atk.name,
@@ -6484,7 +6831,7 @@ export default function App() {
         }
       });
     }
-  }, [rollMode, addLog]);
+  }, [rollMode]);
 
   // Atualiza uma ficha específica diretamente a partir da Mini Ficha no Tabuleiro (somente se for o dono)
   const handleBoardQuickUpdateSheet = useCallback((targetSheet, updater) => {
@@ -6588,6 +6935,10 @@ export default function App() {
       bondPunchActive: false,
       elementOptions: spiritElemChoices,
       reDataEligible: Boolean(isF && !dc.isHumanForm && uInfo.hasReDataMarcial && isBasicZeroCost),
+      saveInfo: (() => {
+        const si = extractSavingThrowInfo(atk, dc.cd, dc.eff, tc.prof);
+        return si ? { ...si, fromEnemy: false, attackName: atk.name, attackerName: dc.activeForm.name || 'Digimon' } : null;
+      })(),
       selectedMod: 0,
       atk
     });
@@ -6700,7 +7051,11 @@ export default function App() {
       mode: advFlag ? 'adv' : (rollMode || 'normal'),
       advFlagSource: advFlag?.source || '',
       clearAdvFlagTarget: advFlag ? { sheetId: targetSheet.id, isCampaign: Boolean(targetSheet.campaignId) } : null,
-      extraBonus: 0
+      extraBonus: 0,
+      saveInfo: (() => {
+        const si = extractSavingThrowInfo(atk, dc.cd, dc.eff, p);
+        return si ? { ...si, fromEnemy: false, attackName: atk.name, attackerName: dc.activeForm.name || 'Digimon' } : null;
+      })()
     });
   }, [rollMode]);
 
@@ -7507,7 +7862,11 @@ export default function App() {
       mode: advFlag ? 'adv' : (rollMode || 'normal'),
       advFlagSource: advFlag?.source || '',
       clearAdvFlagTarget: advFlag ? { sheetId: null, isCampaign: false } : null,
-      extraBonus: 0
+      extraBonus: 0,
+      saveInfo: (() => {
+        const si = extractSavingThrowInfo(atk, digiStats.cd, digiStats.eff, prof);
+        return si ? { ...si, fromEnemy: false, attackName: atk.name, attackerName: digiStats.activeForm.name || 'Digimon' } : null;
+      })()
     });
   };
 
@@ -7535,6 +7894,7 @@ export default function App() {
       title: modalData.title || 'Acerto',
       total,
       detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`}${extraTag}${advTag}${rawTotal < 1 ? ' (Mínimo 1)' : ''}`,
+      saveInfo: modalData.saveInfo || null,
       dice3d: { sides, rolls, chosen, bonus: totalBonus, mode }
     });
     if (modalData.clearAdvFlagTarget && mode === 'adv') {
@@ -7590,6 +7950,10 @@ export default function App() {
       bondPunchActive: false,
       elementOptions: spiritElemChoices,
       reDataEligible: Boolean(isFrontier && !digiStats.isHumanForm && uInfo.hasReDataMarcial && isBasicZeroCost),
+      saveInfo: (() => {
+        const si = extractSavingThrowInfo(atk, digiStats.cd, digiStats.eff, prof);
+        return si ? { ...si, fromEnemy: false, attackName: atk.name, attackerName: digiStats.activeForm.name || 'Digimon' } : null;
+      })(),
       atk,
       selectedMod: Math.max(-2, Math.min(2, suggested))
     });
@@ -7600,6 +7964,7 @@ export default function App() {
     const { atk, selectedMod = 0, source = 'main_sheet' } = modalData;
     const isX = Boolean(modalData.isAnticorpoX);
     const xDiceBonus = Number(modalData.xDiceBonus) || 0;
+    const bossDiceBonus = Number(modalData.bossDiceBonus) || 0;
     const bondPunchOn = Boolean(modalData.bondPunchAvailable && modalData.bondPunchActive);
     const bondDiceBonus = bondPunchOn ? 2 : 0;
     const baseCost = modalData.effectivePvinCost !== undefined
@@ -7645,7 +8010,8 @@ export default function App() {
       addLog({
         type: 'power',
         title: `Habilidade: ${titlePrefix} (${atkElem})`,
-        detail: `${atk.desc || 'Habilidade de efeito (sem rolagem de dano).'}${cost > 0 ? ` | -${cost} PVin` : ''}`
+        detail: `${atk.desc || 'Habilidade de efeito (sem rolagem de dano).'}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        saveInfo: modalData.saveInfo || null
       });
       setDamageRollModal(null);
       if (window.innerWidth < 1024) setMobileRollerOpen(true);
@@ -7653,7 +8019,7 @@ export default function App() {
     }
 
     const isCrit = Boolean(modalData.isCritical);
-    const res = parseAndRollDice(atk.dice, mod + ruinBonus + xDiceBonus + bondDiceBonus, attrBonus, isCrit);
+    const res = parseAndRollDice(atk.dice, mod + ruinBonus + xDiceBonus + bondDiceBonus + bossDiceBonus, attrBonus, isCrit);
     const isFrontierRoll = (modalData.sistema || currentSistema) === SISTEMA_FRONTIER;
     const bondName = modalData.bondPunchLabel || (isFrontierRoll ? 'Golpe Espiritual (+2d6)' : 'Soco de Vínculo (+2d6)');
     const bondTag = bondPunchOn ? ` | 🥊 ${bondName}` : '';
@@ -7715,19 +8081,22 @@ export default function App() {
       });
     }
 
+    const bossTag = bossDiceBonus > 0 ? ' | 👑 Dano Esmagador (Boss +1d)' : '';
     if (res.isMinDamage) {
       addLog({
         type: 'damage',
         title: `Dano (Raspão): ${titlePrefix} (${atkElem})`,
         total: res.total,
-        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${bondTag}${fortTag}${spiritPulsoTag}${reDataTag}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`
+        detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${bossTag}${bondTag}${fortTag}${spiritPulsoTag}${reDataTag}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        saveInfo: modalData.saveInfo || null
       });
     } else {
       addLog({
         type: isCrit ? 'crit' : 'damage',
         title: `${isCrit ? '⚡ DANO CRÍTICO (2× dados)' : 'Dano'}: ${titlePrefix}${bondPunchOn ? ` + ${bondName.split(' (')[0]}` : ''} (${atkElem})`,
         total: res.total,
-        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${isCrit ? ' | ⚡ CRÍTICO (2× dados)' : ''}${bondTag}${fortTag}${spiritPulsoTag}${reDataTag}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${isCrit ? ' | ⚡ CRÍTICO (2× dados)' : ''}${bossTag}${bondTag}${fortTag}${spiritPulsoTag}${reDataTag}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        saveInfo: modalData.saveInfo || null,
         dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: attrBonus, mode: 'damage' }
       });
     }
@@ -7735,6 +8104,322 @@ export default function App() {
     setDamageRollModal(null);
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
   };
+
+  // Token atualmente selecionado no tabuleiro (para TR rápido do Mestre no chat & Resistência de Dados do Boss)
+  const selectedBoardToken = useMemo(
+    () => activeSceneTokens.find((t) => (t.tokenId || t.id) === selectedBoardTokenId) || null,
+    [activeSceneTokens, selectedBoardTokenId]
+  );
+
+  // Mestre gasta 1 carga de Resistência de Dados do Boss (anula condição negativa automaticamente)
+  const handleSpendBossDataResistance = useCallback((tokenObj, condLabel = '') => {
+    if (!isGM || !tokenObj?.bossData?.isBoss) return;
+    const cur = Math.max(0, Number(tokenObj.bossData.dataResistanceCurrent ?? 3));
+    const max = Math.max(1, Number(tokenObj.bossData.dataResistanceMax ?? 3));
+    if (cur <= 0) {
+      showToast(`${tokenObj.name} não possui mais cargas de Resistência de Dados (0/${max}).`, 'error');
+      return;
+    }
+    const nextCur = cur - 1;
+    const nextConds = condLabel
+      ? (tokenObj.conditions || []).filter((c) => !normalizeText(condLabel).includes(normalizeText(c)) && normalizeText(c) !== normalizeText(condLabel))
+      : (tokenObj.conditions || []);
+    handleUpsertBoardToken({
+      ...tokenObj,
+      conditions: nextConds,
+      bossData: { ...tokenObj.bossData, dataResistanceCurrent: nextCur }
+    });
+    addLog({
+      type: 'evo',
+      title: `👑 Resistência de Dados: ${tokenObj.name}`,
+      detail: `Anulou automaticamente ${condLabel ? `a condição "${condLabel}"` : 'o efeito negativo'}! Cargas restantes: ${nextCur}/${max}.`
+    });
+    showToast(`Resistência de Dados usada (${nextCur}/${max})!`, 'success');
+  }, [isGM, handleUpsertBoardToken, addLog, showToast]);
+
+  // Botão 1-clique no Chat para rolar o Teste de Resistência (Mestre ou Jogador)
+  const handleRollSavingThrowFromChat = useCallback((logItem) => {
+    const si = logItem?.saveInfo;
+    if (!si) return;
+    const statMeta = SAVING_THROW_STAT_MAP[si.stat] || SAVING_THROW_STAT_MAP.reflexos;
+    const cd = Math.max(1, Number(si.cd) || 12);
+    const useDis = Boolean(si.disadvantage);
+    const modeUsed = useDis ? 'dis' : (rollMode || 'normal');
+
+    let rollerName = currentActorName || 'Alvo';
+    let bonus = 0;
+    let bonusSource = '';
+    let isBossTarget = false;
+    let bossTokenRef = null;
+
+    if (isGM && selectedBoardToken) {
+      const best = selectedBoardToken.bestiaryData
+        || bestiary.find((c) => normalizeText(c.name) === normalizeText(selectedBoardToken.name));
+      const linkedSh = selectedBoardToken.linkedSheetId
+        ? (campaignSheets.find((s) => s.id === selectedBoardToken.linkedSheetId) || sheets.find((s) => s.id === selectedBoardToken.linkedSheetId))
+        : null;
+
+      if (best) {
+        rollerName = selectedBoardToken.name;
+        const attrVal = Number(best.attrs?.[statMeta.digimonAttr]) || 0;
+        const profVal = parseNum(best.proficiency, 0);
+        bonus = attrVal + profVal;
+        bonusSource = `${statMeta.digimonAttr.slice(0, 3).toUpperCase()} ${formatMod(attrVal)}${profVal ? ` + Prof ${formatMod(profVal)}` : ''}`;
+        isBossTarget = Boolean(selectedBoardToken.bossData?.isBoss);
+        bossTokenRef = selectedBoardToken;
+      } else if (linkedSh) {
+        const sys = getEntitySistema(linkedSh);
+        const lTamer = linkedSh.tamer || {};
+        const lTc = computeTamerCalc(lTamer, sys);
+        const lDigi = linkedSh.digimons?.[sys === SISTEMA_FRONTIER ? 0 : (selectedBoardToken.linkedDigimonIdx || 0)] || linkedSh.digimons?.[0];
+        const lDc = computeDigimonCalc(lDigi, lTamer, null, null, sys);
+        rollerName = selectedBoardToken.name;
+        if (sys === SISTEMA_FRONTIER) {
+          const fres = computeFrontierResistances(lTamer, lDigi, lDc)[statMeta.id];
+          bonus = fres ? fres.effective : 0;
+          bonusSource = fres?.transformed ? `Maior Valor (${fres.source})` : 'Forma Humana';
+        } else if (selectedBoardToken.linkedKind === 'tamer') {
+          const isTr = (lTamer.trainedSkills || []).includes(statMeta.id) || lTc.freeSkillId === statMeta.id;
+          bonus = (Number(lTc.effAttrs?.[statMeta.tamerAttr]) || 0) + (isTr ? lTc.prof : 0);
+          bonusSource = `Domador${isTr ? ' (Trein.)' : ''}`;
+        } else {
+          const isTr = (lDigi?.trainedSkills || []).includes(statMeta.id) || lDc.freeSkillId === statMeta.id;
+          bonus = (Number(lDc.eff?.[statMeta.digimonAttr]) || 0) + (isTr ? lTc.prof : 0) + (Number(lDc.impulsivoResBonus) || 0);
+          bonusSource = `Digimon${isTr ? ' (Trein.)' : ''}`;
+        }
+      } else {
+        rollerName = selectedBoardToken.name;
+        bonus = 0;
+        bonusSource = 'Token';
+      }
+    } else if (currentSheet) {
+      const sys = getEntitySistema(currentSheet);
+      const tCur = currentSheet.tamer || {};
+      const tcCur = computeTamerCalc(tCur, sys);
+      const dCur = currentSheet.digimons?.[sys === SISTEMA_FRONTIER ? 0 : effectiveDigimonIdx] || currentSheet.digimons?.[0];
+      const dcCur = computeDigimonCalc(dCur, tCur, null, null, sys);
+      if (sys === SISTEMA_FRONTIER) {
+        const fres = computeFrontierResistances(tCur, dCur, dcCur)[statMeta.id];
+        rollerName = dcCur.isHumanForm ? (tCur.name || 'Guerreiro') : (dcCur.activeForm?.name || 'Espírito');
+        bonus = fres ? fres.effective : 0;
+        bonusSource = fres?.transformed ? `Frontier Maior Valor (${fres.source})` : 'Forma Humana';
+      } else {
+        rollerName = dcCur.activeForm?.name || tCur.name || 'Digimon';
+        const isTr = (dCur?.trainedSkills || []).includes(statMeta.id) || dcCur.freeSkillId === statMeta.id;
+        bonus = (Number(dcCur.eff?.[statMeta.digimonAttr]) || 0) + (isTr ? tcCur.prof : 0) + (Number(dcCur.impulsivoResBonus) || 0);
+        bonusSource = `${statMeta.digimonAttr.slice(0, 3).toUpperCase()}${isTr ? ' + Prof' : ''}`;
+      }
+    }
+
+    const rollCount = modeUsed === 'abs' ? 3 : (modeUsed === 'adv' || modeUsed === 'dis') ? 2 : 1;
+    const rolls = Array.from({ length: rollCount }, () => rollDie(20));
+    const chosen = rollCount > 1 ? (modeUsed === 'dis' ? Math.min(...rolls) : Math.max(...rolls)) : rolls[0];
+    const total = Math.max(1, chosen + bonus);
+    const passed = total >= cd;
+    const modeLabel = modeUsed === 'dis' ? 'Desvantagem 2d20' : modeUsed === 'adv' ? 'Vantagem 2d20' : modeUsed === 'abs' ? 'Sobrecarga 3d20' : '1d20';
+    const bossCanResist = !passed && isBossTarget && Number(bossTokenRef?.bossData?.dataResistanceCurrent ?? 0) > 0;
+
+    addLog({
+      type: passed ? 'crit' : 'fail',
+      title: `🛡️ TR ${statMeta.label} (${rollerName}) vs CD ${cd} — ${passed ? 'PASSOU! ✓' : 'FALHOU! ✗'}`,
+      total,
+      detail: `${modeLabel} [${rolls.join(', ')}] → ${chosen} ${formatMod(bonus)} (${bonusSource}) = ${total} vs CD ${cd}${si.condition ? (passed ? ` | Evitou: ${si.condition}` : ` | Sofre: ${si.condition}`) : ''}${bossCanResist ? ` | 👑 Boss pode usar Resistência de Dados (${bossTokenRef.bossData.dataResistanceCurrent}/${bossTokenRef.bossData.dataResistanceMax || 3})` : ''}`,
+      bossResistPrompt: bossCanResist ? { tokenId: bossTokenRef.tokenId || bossTokenRef.id, tokenName: bossTokenRef.name, condition: si.condition || 'efeito negativo' } : null,
+      dice3d: { sides: 20, rolls, chosen, bonus, mode: modeUsed }
+    });
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
+  }, [isGM, selectedBoardToken, bestiary, campaignSheets, sheets, currentSheet, effectiveDigimonIdx, currentActorName, rollMode, addLog]);
+
+  // Abre o modal de Ataque Combinado (Cross-Combo — Livro 1 Base & Livro 2 Frontier)
+  const openCrossComboModal = useCallback((leaderSheetOverride = null, leaderDigiIdxOverride = null, preselectedAtkIdx = 0) => {
+    const lSheet = leaderSheetOverride || currentSheet;
+    if (!lSheet) return;
+    const sys = getEntitySistema(lSheet);
+    const dIdx = sys === SISTEMA_FRONTIER ? 0 : (leaderDigiIdxOverride !== null ? leaderDigiIdxOverride : effectiveDigimonIdx);
+    const lDigi = lSheet.digimons?.[dIdx] || lSheet.digimons?.[0];
+    const lDc = computeDigimonCalc(lDigi, lSheet.tamer, null, null, sys);
+    if (sys === SISTEMA_FRONTIER && lDc.isHumanForm) {
+      showToast('No Livro 2 Frontier, o Cross-Combo exige que o Guerreiro esteja na Forma Espiritual (transformado).', 'info');
+      return;
+    }
+    setCrossComboModal({
+      leaderSheetId: lSheet.id,
+      isCampaignSheet: Boolean(activeCampaign && lSheet.campaignId === activeCampaign.id),
+      leaderDigiIdx: dIdx,
+      leaderAtkIdx: preselectedAtkIdx,
+      supportSheetId: '',
+      supportDigiIdx: 0,
+      supportAtkIdx: 0,
+      advMod: 0,
+      isCritical: false
+    });
+  }, [currentSheet, effectiveDigimonIdx, activeCampaign, showToast]);
+
+  // Executa o Acerto Sincronizado do Cross-Combo (Líder rola com Vantagem 2d20!)
+  const handleRollCrossComboHit = useCallback(({ leaderSheet, leaderDigiIdx, leaderAtk, supportLabel }) => {
+    if (!leaderSheet || !leaderAtk) return;
+    const sys = getEntitySistema(leaderSheet);
+    const d = leaderSheet.digimons?.[sys === SISTEMA_FRONTIER ? 0 : leaderDigiIdx] || leaderSheet.digimons?.[0];
+    const t = leaderSheet.tamer || {};
+    const tc = computeTamerCalc(t, sys);
+    const dc = computeDigimonCalc(d, t, null, null, sys);
+    const attrKey = leaderAtk.attr || 'forca';
+    const attrVal = Number(dc.eff[attrKey]) || 0;
+    const bonus = attrVal + tc.prof + (Number(dc.permBonuses?.atk) || 0) + (Number(dc.impulsivoAtkBonus) || 0);
+    const r1 = rollDie(20);
+    const r2 = rollDie(20);
+    const chosen = Math.max(r1, r2);
+    const total = Math.max(1, chosen + bonus);
+    const isCrit = chosen === 20;
+    const isFail = chosen === 1;
+    const saveInfo = extractSavingThrowInfo(leaderAtk, dc.cd, dc.eff, tc.prof, { disadvantage: true });
+
+    addLog({
+      type: isCrit ? 'crit' : isFail ? 'fail' : 'roll',
+      title: `🤝 Cross-Combo (Acerto c/ Vantagem): ${dc.activeForm.name} + ${supportLabel}`,
+      total,
+      detail: `Precisão Sincronizada (Vantagem 2d20): [${r1}, ${r2}] → ${chosen} ${formatMod(bonus)} (${attrKey.slice(0, 3).toUpperCase()} + Prof) | Golpe Líder: ${leaderAtk.name}`,
+      saveInfo: saveInfo ? { ...saveInfo, fromEnemy: false, attackName: `Cross-Combo (${leaderAtk.name})`, attackerName: dc.activeForm.name } : null,
+      dice3d: { sides: 20, rolls: [r1, r2], chosen, bonus, mode: 'adv' }
+    });
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
+  }, [addLog]);
+
+  // Executa o Dano Unificado do Cross-Combo (dados mistos + 1d6 + atributo do Líder + Reação Química + PVin)
+  const handleExecuteCrossComboDamage = useCallback(({
+    leaderSheet, leaderDigiIdx, leaderAtk,
+    supportSheet, supportDigiIdx, supportAtk,
+    advMod = 0, isCritical = false
+  }) => {
+    if (!leaderSheet || !leaderAtk || !supportSheet || !supportAtk) return;
+    const lSys = getEntitySistema(leaderSheet);
+    const sSys = getEntitySistema(supportSheet);
+    const lDigi = leaderSheet.digimons?.[lSys === SISTEMA_FRONTIER ? 0 : leaderDigiIdx] || leaderSheet.digimons?.[0];
+    const sDigi = supportSheet.digimons?.[sSys === SISTEMA_FRONTIER ? 0 : supportDigiIdx] || supportSheet.digimons?.[0];
+    const lTamer = leaderSheet.tamer || {};
+    const sTamer = supportSheet.tamer || {};
+    const lTc = computeTamerCalc(lTamer, lSys);
+    const lDc = computeDigimonCalc(lDigi, lTamer, null, null, lSys);
+    const sDc = computeDigimonCalc(sDigi, sTamer, null, null, sSys);
+    const lUInfo = getTamerUnarmedCombatInfo(lTamer, lDigi, lSys);
+
+    const isBasicZero = (Number(leaderAtk.pvin) || 0) === 0;
+    const calc = computeCrossComboMath({
+      leaderAtk,
+      supportAtk,
+      leaderAttrVal: Number(lDc.eff[leaderAtk.attr || 'forca']) || 0,
+      advMod,
+      leaderIsX: Boolean(lDc.isAnticorpoX),
+      leaderRuinBonus: lDigi?.mode === 'burst' && lDigi?.burst?.ruinMode ? 2 : 0,
+      leaderFortalecimento: lUInfo.hasFortalecimento ? lTc.prof : 0,
+      leaderSpiritPulso: lSys === SISTEMA_FRONTIER && !lDc.isHumanForm && lUInfo.hasPulso && isBasicZero ? 1 : 0,
+      supportIsX: Boolean(sDc.isAnticorpoX)
+    });
+
+    const canEditLeader = isGM || !leaderSheet.ownerId || leaderSheet.ownerId === user?.uid;
+    const canEditSupport = isGM || !supportSheet.ownerId || supportSheet.ownerId === user?.uid;
+    const lPvinCur = Number(lTamer.pvinCurrent) || 0;
+    const sPvinCur = Number(sTamer.pvinCurrent) || 0;
+
+    if (canEditLeader && calc.leaderCost > 0 && lPvinCur < calc.leaderCost) {
+      showToast(`PVin insuficiente para ${lDc.activeForm.name}! Precisa de ${calc.leaderCost} PVin.`, 'error');
+      return;
+    }
+    if (canEditSupport && calc.supportCost > 0 && sPvinCur < calc.supportCost) {
+      showToast(`PVin insuficiente na ficha do Suporte (${sDc.activeForm.name})! Precisa de ${calc.supportCost} PVin.`, 'error');
+      return;
+    }
+
+    if (canEditLeader && calc.leaderCost > 0) {
+      const deductLeader = (s) => ({
+        ...s,
+        tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - calc.leaderCost) }
+      });
+      if (activeCampaign && leaderSheet.campaignId === activeCampaign.id) {
+        handleBoardQuickUpdateSheet(leaderSheet, deductLeader);
+      } else if (leaderSheet.id === currentSheet?.id && !isReadOnly) {
+        updateSheet(deductLeader);
+      }
+    }
+
+    let supportPvinDeducted = calc.supportCost <= 0;
+    if (calc.supportCost > 0 && canEditSupport) {
+      const deductSupport = (s) => ({
+        ...s,
+        tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - calc.supportCost) }
+      });
+      if (activeCampaign && supportSheet.campaignId === activeCampaign.id) {
+        handleBoardQuickUpdateSheet(supportSheet, deductSupport);
+        supportPvinDeducted = true;
+      } else if (supportSheet.id === currentSheet?.id && !isReadOnly) {
+        updateSheet(deductSupport);
+        supportPvinDeducted = true;
+      }
+    }
+
+    const rolled = rollCrossComboPool(calc.pool, calc.flatBonus, isCritical);
+    const lElem = leaderAtk.element || lDc.activeForm.element || 'Neutro';
+    const sElem = supportAtk.element || sDc.activeForm.element || 'Neutro';
+    const reaction = detectChemicalReaction(lElem, sElem);
+    const saveInfo = extractSavingThrowInfo(leaderAtk, lDc.cd, lDc.eff, lTc.prof, { disadvantage: true });
+    const modOpt = DAMAGE_ADV_OPTIONS.find((o) => o.mod === advMod) || DAMAGE_ADV_OPTIONS[2];
+
+    const pvinSummary = `PVin: Líder -${calc.leaderCost} | Suporte -${calc.supportCost}${calc.supportCost > 0 && !supportPvinDeducted ? ' (aguardando clique do Suporte)' : ''}`;
+
+    addLog({
+      type: isCritical ? 'crit' : 'damage',
+      title: `🤝 CROSS-COMBO${isCritical ? ' CRÍTICO!' : ''}: ${lDc.activeForm.name} + ${sDc.activeForm.name}`,
+      total: rolled.total,
+      detail: `${rolled.formulaRolled} → ${rolled.breakdown}${calc.flatBonus !== 0 ? (calc.flatBonus > 0 ? ` + ${calc.flatBonus} (Atrib. Líder)` : ` - ${Math.abs(calc.flatBonus)}`) : ''} | Golpes: ${leaderAtk.name} (${lElem}) + ${supportAtk.name} (${sElem}) + 1d6 Combo${advMod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ''} | ${pvinSummary} | Suporte gastou Reação`,
+      saveInfo: saveInfo ? { ...saveInfo, fromEnemy: false, attackName: `Cross-Combo (${leaderAtk.name})`, attackerName: lDc.activeForm.name } : null,
+      crossComboInfo: {
+        leaderName: lDc.activeForm.name,
+        supportName: sDc.activeForm.name,
+        supportSheetId: supportSheet.id,
+        supportOwnerId: supportSheet.ownerId || '',
+        supportPvinCost: calc.supportCost,
+        supportPvinDeducted,
+        reaction: reaction ? { name: reaction.name, official: reaction.official, effect: reaction.effect, elements: reaction.elements } : null
+      },
+      dice3d: { sides: rolled.primarySides, rolls: rolled.allRolls, bonus: calc.flatBonus, mode: 'damage' }
+    });
+
+    setCrossComboModal(null);
+    if (window.innerWidth < 1024) setMobileRollerOpen(true);
+  }, [isGM, user, activeCampaign, currentSheet, isReadOnly, handleBoardQuickUpdateSheet, updateSheet, addLog, showToast]);
+
+  // Botão 1-clique no Chat para o jogador Suporte (ou Mestre) confirmar e descontar o PVin da Reação no Cross-Combo
+  const handleConfirmCrossComboSupport = useCallback((logItem) => {
+    const info = logItem?.crossComboInfo;
+    if (!info || !info.supportSheetId || !(Number(info.supportPvinCost) > 0)) return;
+    const pool = activeCampaign ? campaignSheets : sheets;
+    const targetSh = pool.find((s) => s.id === info.supportSheetId);
+    if (!targetSh) {
+      showToast('Ficha do aliado Suporte não encontrada na mesa atual.', 'error');
+      return;
+    }
+    const canEdit = isGM || !targetSh.ownerId || targetSh.ownerId === user?.uid;
+    if (!canEdit) {
+      showToast('Somente o jogador Suporte ou o Mestre pode descontar o PVin desta ficha.', 'info');
+      return;
+    }
+    const curPvin = Number(targetSh.tamer?.pvinCurrent) || 0;
+    if (curPvin < info.supportPvinCost) {
+      showToast(`PVin insuficiente em ${info.supportName} (${curPvin}/${info.supportPvinCost} PVin).`, 'error');
+      return;
+    }
+    handleBoardQuickUpdateSheet(targetSh, (s) => ({
+      ...s,
+      tamer: { ...s.tamer, pvinCurrent: Math.max(0, (Number(s.tamer?.pvinCurrent) || 0) - info.supportPvinCost) }
+    }));
+    setConfirmedCrossComboIds((prev) => ({ ...prev, [logItem.id]: true }));
+    addLog({
+      type: 'power',
+      title: `⚡ Reação Cross-Combo Confirmada (${info.supportName})`,
+      detail: `Descontou -${info.supportPvinCost} PVin da ficha de ${targetSh.tamer?.name || info.supportName} e consumiu a Reação da rodada.`
+    });
+    showToast(`-${info.supportPvinCost} PVin descontado de ${info.supportName}!`, 'success');
+  }, [activeCampaign, campaignSheets, sheets, isGM, user, handleBoardQuickUpdateSheet, addLog, showToast]);
 
   const handleEvolveNormal = (stageId) => {
     const st = NORMAL_STAGES.find((x) => x.id === stageId);
@@ -8737,6 +9422,9 @@ export default function App() {
               onBoardUseSheetPower={handleBoardUseSheetPower}
               onBoardUseArchetypeAction={handleUseArchetypeAction}
               onBoardQuickUpdateSheet={handleBoardQuickUpdateSheet}
+              onOpenCrossCombo={openCrossComboModal}
+              onSelectedTokenChange={setSelectedBoardTokenId}
+              onSpendBossDataResistance={handleSpendBossDataResistance}
               onBoardOpenFullSheet={(sh) => {
                 if (sh?.campaignId === activeCampaign?.id) setActiveCampaignSheetId(sh.id);
                 setBoardSheetDrawerOpen(true);
@@ -11118,9 +11806,20 @@ export default function App() {
               {/* ATAQUES + CALCULADORA DE VANTAGEM */}
               <section className="bg-slate-900/80 border border-cyan-500/20 rounded-2xl p-4 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-sm font-bold uppercase text-orange-400 flex items-center gap-2">
-                    <Swords className="w-4 h-4" /> Ataques & Técnicas
-                  </h2>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-sm font-bold uppercase text-orange-400 flex items-center gap-2">
+                      <Swords className="w-4 h-4" /> Ataques & Técnicas
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => openCrossComboModal(currentSheet, effectiveDigimonIdx, 0)}
+                      title="Declarar Ataque Combinado (Cross-Combo) com um aliado"
+                      className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-fuchsia-600/35 to-purple-600/35 hover:from-fuchsia-600/55 hover:to-purple-600/55 border border-fuchsia-400/55 text-fuchsia-100 text-[11px] font-black flex items-center gap-1 transition shadow"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
+                      <span>Cross-Combo</span>
+                    </button>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5">
                     <span className="text-[11px] font-bold text-slate-400 uppercase">Alvo:</span>
                     <select value={targetType} onChange={(e) => setTargetType(e.target.value)} className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs outline-none">
@@ -11187,6 +11886,18 @@ export default function App() {
                               </span>
                             )}
                             <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">{atk.pvin ?? 0} PVin • {atk.action || 'Padrão'}</span>
+                            {(() => {
+                              const si = extractSavingThrowInfo(atk, digiStats.cd, digiStats.eff, prof);
+                              if (!si) return null;
+                              return (
+                                <span
+                                  title={si.condition ? `Falha aplica: ${si.condition}` : 'Teste de Resistência'}
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/45 text-indigo-200 font-bold"
+                                >
+                                  🛡️ TR {si.statLabel} CD {si.cd}{si.condition ? ` (${si.condition})` : ''}
+                                </span>
+                              );
+                            })()}
                           </div>
                           <div className="flex items-center gap-1.5">
                             <button onClick={() => handleRollAttackHit(atk)} className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
@@ -11306,6 +12017,41 @@ export default function App() {
                                   className="mt-0.5 w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
                                 />
                               </div>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="text-[10px] uppercase text-indigo-300 font-bold">Teste de Resistência (TR)</label>
+                              <select
+                                value={atk.saveType || ''}
+                                onChange={(e) => patchAttack('saveType', e.target.value)}
+                                className="mt-0.5 w-full bg-slate-900 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 text-xs text-indigo-100 outline-none"
+                              >
+                                <option value="">Automático (ler descrição)</option>
+                                <option value="none">Nenhum</option>
+                                <option value="fortitude">Fortitude</option>
+                                <option value="reflexos">Reflexos</option>
+                                <option value="vontade">Vontade</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-1">
+                              <label className="text-[10px] uppercase text-indigo-300 font-bold">CD (Auto se vazio)</label>
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder={`${8 + (Number(digiStats.eff[atk.attr || 'forca']) || 0) + prof}`}
+                                value={atk.saveCd || ''}
+                                onChange={(e) => patchAttack('saveCd', e.target.value ? Math.max(1, Number(e.target.value)) : '')}
+                                className="mt-0.5 w-full bg-slate-900 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 text-xs text-indigo-100 outline-none"
+                              />
+                            </div>
+                            <div className="sm:col-span-3">
+                              <label className="text-[10px] uppercase text-indigo-300 font-bold">Condição ao falhar (opcional)</label>
+                              <input
+                                type="text"
+                                value={atk.saveCondition || ''}
+                                onChange={(e) => patchAttack('saveCondition', e.target.value)}
+                                placeholder="Auto da descrição (ex: Queimado, Caído, Atordoado...)"
+                                className="mt-0.5 w-full bg-slate-900 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 text-xs text-indigo-100 outline-none"
+                              />
                             </div>
                             <div className="sm:col-span-2 lg:col-span-6">
                               <label className="text-[10px] uppercase text-slate-400 font-bold">Descrição / Efeitos</label>
@@ -12354,6 +13100,12 @@ export default function App() {
             senderName={currentActorName}
             dice3dEnabled={dice3dEnabled}
             onToggleDice3d={() => setDice3dEnabled((prev) => !prev)}
+            isGM={isGM}
+            selectedBoardToken={selectedBoardToken}
+            onRollSavingThrow={handleRollSavingThrowFromChat}
+            onSpendBossResist={handleSpendBossDataResistance}
+            onConfirmCrossComboSupport={handleConfirmCrossComboSupport}
+            confirmedCrossComboIds={confirmedCrossComboIds}
           />
         </aside>
         )}
@@ -12379,6 +13131,12 @@ export default function App() {
               senderName={currentActorName}
               dice3dEnabled={dice3dEnabled}
               onToggleDice3d={() => setDice3dEnabled((prev) => !prev)}
+              isGM={isGM}
+              selectedBoardToken={selectedBoardToken}
+              onRollSavingThrow={handleRollSavingThrowFromChat}
+              onSpendBossResist={handleSpendBossDataResistance}
+              onConfirmCrossComboSupport={handleConfirmCrossComboSupport}
+              confirmedCrossComboIds={confirmedCrossComboIds}
             />
           </div>
         </div>
@@ -12875,10 +13633,25 @@ export default function App() {
           ruinBonus={damageRollModal.ruinBonus ?? (digimon.mode === 'burst' && digimon.burst.ruinMode ? 2 : 0)}
           isAnticorpoX={Boolean(damageRollModal.isAnticorpoX)}
           xDiceBonus={Number(damageRollModal.xDiceBonus) || 0}
+          bossDiceBonus={Number(damageRollModal.bossDiceBonus) || 0}
+          isBoss={Boolean(damageRollModal.isBoss)}
+          saveInfo={damageRollModal.saveInfo || null}
           effectivePvinCost={damageRollModal.effectivePvinCost}
           pvinCurrent={damageRollModal.pvinCurrent ?? (Number(tamer.pvinCurrent) || 0)}
           onConfirm={() => executeRollAttackDamage(damageRollModal)}
           onClose={() => setDamageRollModal(null)}
+        />
+      )}
+
+      {/* MODAL: ATAQUE COMBINADO (CROSS-COMBO — LIVRO 1 & LIVRO 2 FRONTIER) */}
+      {crossComboModal && (
+        <CrossComboModal
+          modal={crossComboModal}
+          allSheets={activeCampaign && crossComboModal.isCampaignSheet ? campaignSheets : sheets}
+          onChange={(patch) => setCrossComboModal((prev) => (prev ? { ...prev, ...patch } : null))}
+          onRollHit={handleRollCrossComboHit}
+          onConfirmDamage={handleExecuteCrossComboDamage}
+          onClose={() => setCrossComboModal(null)}
         />
       )}
 
@@ -13052,7 +13825,9 @@ export default function App() {
 function RollerPanel({
   rollMode, setRollMode, rollQuickDie, combatLog, clearLog,
   isCampaignLog = false, onSendChat, currentUserId, senderName,
-  dice3dEnabled = true, onToggleDice3d
+  dice3dEnabled = true, onToggleDice3d,
+  isGM = false, selectedBoardToken = null,
+  onRollSavingThrow, onSpendBossResist, onConfirmCrossComboSupport, confirmedCrossComboIds = {}
 }) {
   const [chatInput, setChatInput] = useState('');
 
@@ -13200,6 +13975,110 @@ function RollerPanel({
                 </div>
               )}
               <p className="text-[11px] text-slate-400 mt-1">{item.detail}</p>
+
+              {/* FAIXA INTERATIVA DE TESTE DE RESISTÊNCIA (TR) DA HABILIDADE */}
+              {item.saveInfo && (
+                <div className="mt-2 p-2 rounded-lg bg-indigo-950/65 border border-indigo-400/45 space-y-1.5">
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-black text-indigo-200 flex items-center gap-1">
+                      <Shield className="w-3 h-3 text-indigo-400 shrink-0" />
+                      TR: {item.saveInfo.statLabel} — CD {item.saveInfo.cd}
+                    </span>
+                    {item.saveInfo.disadvantage && (
+                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200">
+                        Desvantagem (2d20)
+                      </span>
+                    )}
+                  </div>
+                  {(item.saveInfo.condition || item.saveInfo.halfOnSuccess) && (
+                    <div className="text-[10px] text-indigo-200/85 flex flex-wrap gap-1">
+                      {item.saveInfo.condition && (
+                        <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/35 text-rose-200 font-bold">
+                          Falha: {item.saveInfo.condition}
+                        </span>
+                      )}
+                      {item.saveInfo.halfOnSuccess && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">
+                          Sucesso: ½ dano
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {onRollSavingThrow && (
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onRollSavingThrow(item)}
+                        className="flex-1 px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black flex items-center justify-center gap-1 transition shadow"
+                        title={
+                          isGM && selectedBoardToken
+                            ? `Rolar ${item.saveInfo.statLabel} para o token selecionado (${selectedBoardToken.name})`
+                            : `Rolar ${item.saveInfo.statLabel} usando sua ficha ativa`
+                        }
+                      >
+                        <Dices className="w-3 h-3" />
+                        <span>
+                          Rolar {item.saveInfo.statLabel}
+                          {isGM && selectedBoardToken ? ` (${selectedBoardToken.name})` : ''}
+                        </span>
+                      </button>
+                      {isGM && selectedBoardToken?.bossData?.isBoss && Number(selectedBoardToken.bossData.dataResistanceCurrent ?? 0) > 0 && onSpendBossResist && (
+                        <button
+                          type="button"
+                          onClick={() => onSpendBossResist(selectedBoardToken, item.saveInfo.condition || item.saveInfo.attackName || '')}
+                          className="px-2 py-1 rounded-md bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/60 text-amber-200 text-[10px] font-black flex items-center gap-1 shrink-0"
+                          title="Gastar 1 carga de Resistência de Dados do Boss para anular o efeito automaticamente"
+                        >
+                          <Crown className="w-3 h-3" />
+                          <span>Anular ({selectedBoardToken.bossData.dataResistanceCurrent}/{selectedBoardToken.bossData.dataResistanceMax || 3})</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* BOTÃO RÁPIDO DE RESISTÊNCIA DE DADOS APÓS FALHA DO BOSS NO TR */}
+              {item.bossResistPrompt && isGM && selectedBoardToken?.bossData?.isBoss && (selectedBoardToken.tokenId || selectedBoardToken.id) === item.bossResistPrompt.tokenId && Number(selectedBoardToken.bossData.dataResistanceCurrent ?? 0) > 0 && onSpendBossResist && (
+                <button
+                  type="button"
+                  onClick={() => onSpendBossResist(selectedBoardToken, item.bossResistPrompt.condition)}
+                  className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-600/35 to-rose-600/35 hover:from-amber-500/45 hover:to-rose-500/45 border border-amber-400/60 text-amber-100 text-[10px] font-black flex items-center justify-center gap-1.5"
+                >
+                  <Crown className="w-3.5 h-3.5 text-amber-300" />
+                  Anular "{item.bossResistPrompt.condition}" com Resistência de Dados ({selectedBoardToken.bossData.dataResistanceCurrent}/{selectedBoardToken.bossData.dataResistanceMax || 3})
+                </button>
+              )}
+
+              {/* REAÇÃO QUÍMICA ELEMENTAL & CONFIRMAÇÃO DE PVIN DO SUPORTE (CROSS-COMBO) */}
+              {item.crossComboInfo && (
+                <div className="mt-2 space-y-1.5">
+                  {item.crossComboInfo.reaction && (
+                    <div className="p-2 rounded-lg bg-gradient-to-r from-fuchsia-950/75 via-amber-950/60 to-orange-950/70 border border-amber-400/60 space-y-0.5">
+                      <div className="text-[10px] font-black text-amber-200 flex items-center gap-1 flex-wrap">
+                        <Zap className="w-3 h-3 text-amber-400 shrink-0" />
+                        <span>Reação Química: {item.crossComboInfo.reaction.name}</span>
+                        <span className="text-[9px] px-1 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                          {item.crossComboInfo.reaction.elements?.join(' + ')}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-amber-100/85 leading-snug">{item.crossComboInfo.reaction.effect}</p>
+                    </div>
+                  )}
+                  {Number(item.crossComboInfo.supportPvinCost) > 0 && !item.crossComboInfo.supportPvinDeducted && !confirmedCrossComboIds[item.id] && onConfirmCrossComboSupport && (
+                    (isGM || !item.crossComboInfo.supportOwnerId || item.crossComboInfo.supportOwnerId === currentUserId) && (
+                      <button
+                        type="button"
+                        onClick={() => onConfirmCrossComboSupport(item)}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-purple-600 hover:from-cyan-500 hover:to-purple-500 text-white text-[10px] font-black flex items-center justify-center gap-1.5 shadow"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        Confirmar Reação de {item.crossComboInfo.supportName} (-{item.crossComboInfo.supportPvinCost} PVin)
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
@@ -13526,7 +14405,7 @@ function DamageRollModal({
   fortalecimentoBonus = 0, spiritPulsoBonus = 0, reDataEligible = false,
   elementOptions = null, onChangeElement,
   onChangeMod, digimonType, digimonElement,
-  attrBonus, ruinBonus, isAnticorpoX = false, xDiceBonus = 0, effectivePvinCost = undefined,
+  attrBonus, ruinBonus, isAnticorpoX = false, xDiceBonus = 0, bossDiceBonus = 0, isBoss = false, saveInfo = null, effectivePvinCost = undefined,
   pvinCurrent, onConfirm, onClose
 }) {
   const atkElem = atk.element || digimonElement || 'Neutro';
@@ -13536,8 +14415,8 @@ function DamageRollModal({
   const baseCost = effectivePvinCost !== undefined ? (Number(effectivePvinCost) || 0) : (Number(atk.pvin) || 0);
   const cost = baseCost + (bondPunchAvailable && bondPunchActive ? 2 : 0);
   const insufficientPvin = cost > 0 && pvinCurrent < cost;
-  const basePreview = previewDamageRoll(atk.dice, xDiceBonus + bondDice, attrBonus, false);
-  const selectedPreview = previewDamageRoll(atk.dice, selectedMod + ruinBonus + xDiceBonus + bondDice, attrBonus, isCritical);
+  const basePreview = previewDamageRoll(atk.dice, xDiceBonus + bondDice + bossDiceBonus, attrBonus, false);
+  const selectedPreview = previewDamageRoll(atk.dice, selectedMod + ruinBonus + xDiceBonus + bondDice + bossDiceBonus, attrBonus, isCritical);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -13590,6 +14469,16 @@ function DamageRollModal({
               <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-300 font-semibold">
                 Elem: {ELEMENT_DISPLAY_NAMES[canonicalElem] || atkElem}
               </span>
+              {isBoss && bossDiceBonus > 0 && (
+                <span className="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 font-black">
+                  👑 Chefão (Boss): +{bossDiceBonus} dado
+                </span>
+              )}
+              {saveInfo && (
+                <span className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-indigo-200 font-bold">
+                  🛡️ TR {saveInfo.statLabel} CD {saveInfo.cd}{saveInfo.condition ? ` (${saveInfo.condition})` : ''}
+                </span>
+              )}
               {isAnticorpoX && (
                 <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 font-black">
                   ⚡ Fator-X{xDiceBonus > 0 ? ' (+2d)' : ''} • Ignora Resist. Elemental
@@ -13745,7 +14634,7 @@ function DamageRollModal({
             <div className="space-y-1.5">
               {DAMAGE_ADV_OPTIONS.map((opt) => {
                 const active = selectedMod === opt.mod;
-                const optPreview = previewDamageRoll(atk.dice, opt.mod + ruinBonus + xDiceBonus + bondDice, attrBonus, isCritical);
+                const optPreview = previewDamageRoll(atk.dice, opt.mod + ruinBonus + xDiceBonus + bondDice + bossDiceBonus, attrBonus, isCritical);
                 return (
                   <button
                     key={opt.mod}
@@ -13805,6 +14694,328 @@ function DamageRollModal({
                 : `${isCritical ? '⚡ Rolar Crítico' : 'Rolar Dano'} (${selectedPreview.formula})`}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: MODAL DE ATAQUE COMBINADO (CROSS-COMBO — LIVRO 1 & FRONTIER)
+// ============================================================================
+function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirmDamage, onClose }) {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const leaderSheet = useMemo(
+    () => allSheets.find((s) => s.id === modal.leaderSheetId) || allSheets[0] || null,
+    [allSheets, modal.leaderSheetId]
+  );
+
+  const supportOptions = useMemo(() => {
+    const opts = [];
+    (allSheets || []).forEach((sh) => {
+      const sys = getEntitySistema(sh);
+      const digis = Array.isArray(sh.digimons) ? sh.digimons : [];
+      const indices = sys === SISTEMA_FRONTIER ? [0] : digis.map((_, i) => i);
+      indices.forEach((dIdx) => {
+        if (leaderSheet && sh.id === leaderSheet.id && dIdx === (modal.leaderDigiIdx || 0)) return;
+        const d = digis[dIdx];
+        if (!d) return;
+        const dc = computeDigimonCalc(d, sh.tamer, null, null, sys);
+        if (sys === SISTEMA_FRONTIER && dc.isHumanForm) return;
+        const attacks = Array.isArray(dc.activeForm?.attacks) ? dc.activeForm.attacks : [];
+        if (attacks.length === 0) return;
+        opts.push({
+          key: `${sh.id}::${dIdx}`,
+          sheet: sh,
+          digiIdx: dIdx,
+          name: dc.activeForm?.name || 'Aliado',
+          tamerName: sh.tamer?.name || 'Domador',
+          pvinCurrent: Number(sh.tamer?.pvinCurrent) || 0,
+          dc,
+          attacks
+        });
+      });
+    });
+    return opts;
+  }, [allSheets, leaderSheet, modal.leaderDigiIdx]);
+
+  if (!leaderSheet) return null;
+
+  const lSys = getEntitySistema(leaderSheet);
+  const lDigiIdx = lSys === SISTEMA_FRONTIER ? 0 : (Number(modal.leaderDigiIdx) || 0);
+  const lDigi = leaderSheet.digimons?.[lDigiIdx] || leaderSheet.digimons?.[0];
+  const lTamer = leaderSheet.tamer || {};
+  const lTc = computeTamerCalc(lTamer, lSys);
+  const lDc = computeDigimonCalc(lDigi, lTamer, null, null, lSys);
+  const lUInfo = getTamerUnarmedCombatInfo(lTamer, lDigi, lSys);
+  const leaderAttacks = Array.isArray(lDc.activeForm?.attacks) ? lDc.activeForm.attacks : [];
+  const leaderAtk = leaderAttacks[modal.leaderAtkIdx] || leaderAttacks[0] || null;
+
+  const selectedSupport = supportOptions.find(
+    (o) => o.sheet.id === modal.supportSheetId && o.digiIdx === (Number(modal.supportDigiIdx) || 0)
+  ) || supportOptions[0] || null;
+
+  const supportAttacks = selectedSupport?.attacks || [];
+  const supportAtk = supportAttacks[modal.supportAtkIdx] || supportAttacks[0] || null;
+
+  const lElem = leaderAtk?.element || lDc.activeForm?.element || 'Neutro';
+  const sElem = supportAtk?.element || selectedSupport?.dc?.activeForm?.element || 'Neutro';
+  const reaction = leaderAtk && supportAtk ? detectChemicalReaction(lElem, sElem) : null;
+  const saveInfo = leaderAtk ? extractSavingThrowInfo(leaderAtk, lDc.cd, lDc.eff, lTc.prof, { disadvantage: true }) : null;
+
+  const isBasicZero = (Number(leaderAtk?.pvin) || 0) === 0;
+  const comboMath = leaderAtk && supportAtk
+    ? computeCrossComboMath({
+        leaderAtk,
+        supportAtk,
+        leaderAttrVal: Number(lDc.eff[leaderAtk.attr || 'forca']) || 0,
+        advMod: Number(modal.advMod) || 0,
+        leaderIsX: Boolean(lDc.isAnticorpoX),
+        leaderRuinBonus: lDigi?.mode === 'burst' && lDigi?.burst?.ruinMode ? 2 : 0,
+        leaderFortalecimento: lUInfo.hasFortalecimento ? lTc.prof : 0,
+        leaderSpiritPulso: lSys === SISTEMA_FRONTIER && !lDc.isHumanForm && lUInfo.hasPulso && isBasicZero ? 1 : 0,
+        supportIsX: Boolean(selectedSupport?.dc?.isAnticorpoX)
+      })
+    : null;
+
+  const lPvinCur = Number(lTamer.pvinCurrent) || 0;
+  const sPvinCur = selectedSupport ? selectedSupport.pvinCurrent : 0;
+  const leaderInsufficient = Boolean(comboMath && comboMath.leaderCost > 0 && lPvinCur < comboMath.leaderCost);
+  const supportInsufficient = Boolean(comboMath && comboMath.supportCost > 0 && sPvinCur < comboMath.supportCost);
+
+  return (
+    <div className="fixed inset-0 z-[68] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-slate-900 border border-fuchsia-500/50 rounded-2xl max-w-2xl w-full p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-black text-white flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-fuchsia-400" />
+              <span>Ataque Combinado (Cross-Combo)</span>
+            </h2>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Líder usa <strong className="text-cyan-300">Ação Padrão</strong> • Suporte gasta <strong className="text-fuchsia-300">Reação</strong> • Apenas o atributo do Líder entra no bônus fixo (+1d6 de combo).
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {leaderAttacks.length === 0 || supportOptions.length === 0 ? (
+          <div className="p-4 rounded-xl bg-slate-950/90 border border-slate-800 text-xs text-slate-300 space-y-2 text-center">
+            <Users className="w-7 h-7 text-fuchsia-400/60 mx-auto" />
+            {leaderAttacks.length === 0 ? (
+              <p>O Líder ({lDc.activeForm.name}) não possui ataques cadastrados nesta fase.</p>
+            ) : (
+              <p>Nenhum aliado com ataques disponíveis foi encontrado na mesa (no Livro 2 Frontier, o aliado Suporte precisa estar na Forma Espiritual).</p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="bg-slate-950/90 border border-cyan-500/35 rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase text-cyan-300">1. Líder (Ação Padrão)</span>
+                  <span className="text-[10px] font-bold text-sky-300">PVin: {lPvinCur}/{lTc.pvinMax}</span>
+                </div>
+                <div className="text-sm font-black text-white">{lDc.activeForm.name}</div>
+                <label className="block space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Golpe do Líder</span>
+                  <select
+                    value={modal.leaderAtkIdx}
+                    onChange={(e) => onChange({ leaderAtkIdx: Number(e.target.value) })}
+                    className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                  >
+                    {leaderAttacks.map((a, idx) => (
+                      <option key={a.id || idx} value={idx}>
+                        {a.name} ({a.dice || 'Efeito'} • {a.element || lDc.activeForm.element} • {getAttackEffectivePvin(a, lDc.isAnticorpoX)} PVin)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {leaderAtk && (
+                  <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 font-mono font-bold">
+                      {leaderAtk.dice} + {(leaderAtk.attr || 'forca').slice(0, 3).toUpperCase()} ({formatMod(lDc.eff[leaderAtk.attr || 'forca'])})
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-200 font-bold">{lElem}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-slate-950/90 border border-fuchsia-500/35 rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase text-fuchsia-300">2. Suporte (Gasta Reação)</span>
+                  <span className="text-[10px] font-bold text-sky-300">PVin: {sPvinCur}</span>
+                </div>
+                <select
+                  value={selectedSupport ? `${selectedSupport.sheet.id}::${selectedSupport.digiIdx}` : ''}
+                  onChange={(e) => {
+                    const [shId, dIdxStr] = e.target.value.split('::');
+                    onChange({ supportSheetId: shId, supportDigiIdx: Number(dIdxStr) || 0, supportAtkIdx: 0 });
+                  }}
+                  className="w-full bg-slate-900 border border-slate-700 focus:border-fuchsia-400 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none"
+                >
+                  {supportOptions.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.name} ({opt.tamerName} • {opt.pvinCurrent} PVin)
+                    </option>
+                  ))}
+                </select>
+                <label className="block space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Golpe do Suporte (só dados puros)</span>
+                  <select
+                    value={modal.supportAtkIdx}
+                    onChange={(e) => onChange({ supportAtkIdx: Number(e.target.value) })}
+                    className="w-full bg-slate-900 border border-slate-700 focus:border-fuchsia-400 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                  >
+                    {supportAttacks.map((a, idx) => (
+                      <option key={a.id || idx} value={idx}>
+                        {a.name} ({a.dice || 'Efeito'} • {a.element || selectedSupport?.dc?.activeForm?.element} • {getAttackEffectivePvin(a, selectedSupport?.dc?.isAnticorpoX)} PVin)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {supportAtk && (
+                  <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/15 text-fuchsia-200 font-mono font-bold">
+                      +{supportAtk.dice || '0'} (sem atributo)
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-200 font-bold">{sElem}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {comboMath && (
+              <div className="bg-slate-950/95 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] uppercase font-black text-slate-400 block">3. Fórmula Final Combinada</span>
+                    <div className="text-xl font-black font-mono text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-fuchsia-300 to-amber-300">
+                      {modal.isCritical
+                        ? `${Object.keys(comboMath.pool).map(Number).sort((a, b) => b - a).map((f) => `${comboMath.pool[f] * 2}d${f}`).join(' + ')}${comboMath.flatBonus !== 0 ? (comboMath.flatBonus > 0 ? ` + ${comboMath.flatBonus}` : ` - ${Math.abs(comboMath.flatBonus)}`) : ''}`
+                        : comboMath.formulaText}
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Mín {modal.isCritical ? Math.max(1, (comboMath.minDmg - comboMath.flatBonus) * 2 + comboMath.flatBonus) : comboMath.minDmg} • Máx {modal.isCritical ? Math.max(1, (comboMath.maxDmg - comboMath.flatBonus) * 2 + comboMath.flatBonus) : comboMath.maxDmg} • Custo: Líder <strong className="text-cyan-300">{comboMath.leaderCost} PVin</strong> + Suporte <strong className="text-fuchsia-300">{comboMath.supportCost} PVin</strong>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => onRollHit?.({
+                        leaderSheet,
+                        leaderDigiIdx: lDigiIdx,
+                        leaderAtk,
+                        supportLabel: selectedSupport.name
+                      })}
+                      className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-black flex items-center gap-1.5 shadow"
+                    >
+                      <Dices className="w-3.5 h-3.5" /> Rolar Acerto (Vantagem 2d20)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChange({ isCritical: !modal.isCritical })}
+                      className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1 transition ${
+                        modal.isCritical
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                          : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Zap className="w-3.5 h-3.5" /> Crítico ×2
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">Tipo/Elem (Líder):</span>
+                  {DAMAGE_ADV_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.mod}
+                      type="button"
+                      onClick={() => onChange({ advMod: opt.mod })}
+                      className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition ${
+                        (Number(modal.advMod) || 0) === opt.mod
+                          ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.short}
+                    </button>
+                  ))}
+                </div>
+
+                {saveInfo && (
+                  <div className="p-2 rounded-lg bg-indigo-950/60 border border-indigo-400/45 text-[11px] text-indigo-200 flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-indigo-400 shrink-0" />
+                    <span>
+                      <strong>Precisão Sincronizada:</strong> Alvo rola <strong>{saveInfo.statLabel} (CD {saveInfo.cd})</strong> com <strong className="text-rose-300">Desvantagem (2d20)</strong>{saveInfo.condition ? ` — Falha: ${saveInfo.condition}` : ''}.
+                    </span>
+                  </div>
+                )}
+
+                {reaction && (
+                  <div className="p-2.5 rounded-xl bg-gradient-to-r from-fuchsia-950/75 via-amber-950/60 to-orange-950/70 border border-amber-400/65 space-y-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-black text-amber-200 flex items-center gap-1.5">
+                        <Zap className="w-4 h-4 text-amber-400" /> Reação Química Elemental: {reaction.name}
+                      </span>
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                        {reaction.elements.join(' + ')}{reaction.official ? ' • Oficial' : ' • Fusão'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-100/90 leading-snug">{reaction.effect}</p>
+                  </div>
+                )}
+
+                {(leaderInsufficient || supportInsufficient) && (
+                  <div className="p-2 rounded-lg bg-rose-950/65 border border-rose-500/45 text-[11px] text-rose-200 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>
+                      {leaderInsufficient ? `PVin insuficiente no Líder (${lPvinCur}/${comboMath.leaderCost}). ` : ''}
+                      {supportInsufficient ? `PVin insuficiente no Suporte (${sPvinCur}/${comboMath.supportCost}).` : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!comboMath || leaderInsufficient}
+                onClick={() => onConfirmDamage?.({
+                  leaderSheet,
+                  leaderDigiIdx: lDigiIdx,
+                  leaderAtk,
+                  supportSheet: selectedSupport.sheet,
+                  supportDigiIdx: selectedSupport.digiIdx,
+                  supportAtk,
+                  advMod: Number(modal.advMod) || 0,
+                  isCritical: Boolean(modal.isCritical)
+                })}
+                className="px-5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 via-purple-600 to-orange-500 hover:from-fuchsia-500 hover:to-orange-400 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1.5 shadow-lg"
+              >
+                <Flame className="w-4 h-4" />
+                Disparar Cross-Combo!
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -19582,7 +20793,7 @@ function TokenMiniSheet({
   corner = 'left', onToggleCorner, onClose,
   rollMode = 'normal', setRollMode,
   onRollD20, onRollSheetHit, onRollSheetDamage, onUseSheetPower, onUseArchetypeAction, onQuickUpdateSheet, onOpenFullSheet,
-  onRollBestiaryAction, onUpsertToken, onAddLog, showToast
+  onRollBestiaryAction, onUpsertToken, onAddLog, onOpenCrossCombo, onSpendBossDataResistance, campaignPlayerCount = 4, showToast
 }) {
   const initialView = token?.linkedKind === 'tamer' ? 'tamer' : 'digimon';
   const [view, setView] = useState(initialView);
@@ -20389,13 +21600,25 @@ function TokenMiniSheet({
 
               {/* ATAQUES & TÉCNICAS */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
                   <div className="text-[10px] font-black uppercase text-orange-400 flex items-center gap-1">
                     <Swords className="w-3 h-3" /> Ataques & Técnicas ({dc.activeForm.attacks?.length || 0})
                   </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/30 text-cyan-300 font-bold">
-                    {shIsFrontier ? `PVin: ${pvinCur}/${tc.pvinMax}` : `PVin Domador: ${pvinCur}/${tc.pvinMax}`}
-                  </span>
+                  <div className="flex items-center gap-1">
+                    {onOpenCrossCombo && (!shIsFrontier || !dc.isHumanForm) && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCrossCombo(linkedSheet, digiIdx, 0)}
+                        title="Declarar Ataque Combinado (Cross-Combo) com aliado"
+                        className="px-2 py-0.5 rounded-md bg-fuchsia-600/35 hover:bg-fuchsia-500/55 border border-fuchsia-400/55 text-fuchsia-100 text-[9px] font-black flex items-center gap-1"
+                      >
+                        <Sparkles className="w-2.5 h-2.5" /> Cross-Combo
+                      </button>
+                    )}
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/30 text-cyan-300 font-bold">
+                      {shIsFrontier ? `PVin: ${pvinCur}/${tc.pvinMax}` : `PVin: ${pvinCur}/${tc.pvinMax}`}
+                    </span>
+                  </div>
                 </div>
                 {shIsFrontier && dc.isHumanForm && (
                   <div className="rounded-lg bg-amber-950/50 border border-amber-500/45 px-2.5 py-1.5 text-[10px] text-amber-200 leading-snug">
@@ -20830,21 +22053,86 @@ function TokenMiniSheet({
     const hpMax = Math.max(1, Number(token.hpMax ?? 1));
     const hpPct = Math.round((hpCur / hpMax) * 100);
     const statusLabel = hpCur === 0 ? 'Derrotado' : hpPct <= 30 ? 'Crítico' : hpPct <= 65 ? 'Ferido' : 'Inteiro';
+    const isBoss = Boolean(token.bossData?.isBoss);
+    const bossPlayers = Math.max(1, Number(token.bossData?.numPlayers) || campaignPlayerCount || 4);
+    const baseHp = Math.max(1, Number(token.bossData?.baseHpMax) || (isBoss ? Math.max(1, Math.round(hpMax / bossPlayers)) : hpMax));
+    const baseXpNum = parseXpNumber(token.bossData?.baseXp ?? bestiaryData.xp);
+    const bossCalc = computeBossStats({ baseHpMax: baseHp, baseXp: baseXpNum, isBoss, numPlayers: bossPlayers });
+    const legCur = Math.max(0, Number(token.bossData?.legendaryActionsCurrent ?? 2));
+    const legMax = Math.max(1, Number(token.bossData?.legendaryActionsMax ?? 2));
+    const resCur = Math.max(0, Number(token.bossData?.dataResistanceCurrent ?? 3));
+    const resMax = Math.max(1, Number(token.bossData?.dataResistanceMax ?? 3));
+    const activeCooldowns = token.cooldowns || {};
+    const curFootprint = getTokenFootprint(token);
+
+    const handleToggleBossMode = (nextBoss, nextPlayersOverride = null) => {
+      const players = Math.max(1, Math.min(12, Number(nextPlayersOverride ?? bossPlayers) || 4));
+      const calc = computeBossStats({ baseHpMax: baseHp, baseXp: baseXpNum, isBoss: nextBoss, numPlayers: players });
+      const ratio = hpMax > 0 ? Math.min(1, hpCur / hpMax) : 1;
+      const nextHp = nextBoss ? Math.max(1, Math.round(calc.hpMax * ratio)) : Math.min(calc.hpMax, hpCur);
+      onUpsertToken?.({
+        ...token,
+        hp: nextHp,
+        hpMax: calc.hpMax,
+        bossData: {
+          isBoss: nextBoss,
+          numPlayers: players,
+          baseHpMax: baseHp,
+          baseXp: baseXpNum,
+          legendaryActionsMax: 2,
+          legendaryActionsCurrent: token.bossData?.legendaryActionsCurrent ?? 2,
+          dataResistanceMax: 3,
+          dataResistanceCurrent: token.bossData?.dataResistanceCurrent ?? 3
+        }
+      });
+      if (nextBoss && !isBoss) {
+        onAddLog?.({
+          type: 'evo',
+          title: `👑 CHEFÃO (BOSS): ${token.name}`,
+          detail: `PV escalonado para ${calc.hpMax} (${baseHp} × ${players} jogadores) | +1 dado em todos os ataques | 2 Ações Lendárias/rodada | 3 Resistências de Dados${calc.xp > 0 ? ` | XP em dobro: ${formatXpLabel(calc.xp)}` : ''}`
+        });
+      }
+    };
+
+    const handleRollCooldown = (atk, atkIdx) => {
+      const cdInfo = getBestiaryAttackCooldownInfo(atk, atkIdx);
+      if (!cdInfo) return;
+      let turns = cdInfo.fixed || 1;
+      let rollDetail = `${turns} turno(s) fixos`;
+      if (cdInfo.die) {
+        const rolls = Array.from({ length: cdInfo.count || 1 }, () => rollDie(cdInfo.sides || 4));
+        turns = Math.max(1, rolls.reduce((a, b) => a + b, 0));
+        rollDetail = `${cdInfo.die} → [${rolls.join(', ')}] = ${turns} turno(s)`;
+      }
+      onUpsertToken?.({
+        ...token,
+        cooldowns: { ...activeCooldowns, [atk.id || atkIdx]: turns }
+      });
+      onAddLog?.({
+        type: 'power',
+        title: `⏳ Recarga (${token.name}): ${atk.name}`,
+        detail: `${rollDetail} até recarregar (diminui automaticamente a cada turno da criatura).`
+      });
+    };
 
     return (
-      <div className={`absolute top-3 ${cornerClass} z-30 w-[320px] sm:w-[360px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-6.25rem)] bg-[#070b14]/95 backdrop-blur-xl border border-rose-500/55 rounded-2xl shadow-2xl shadow-black/70 flex flex-col overflow-hidden`}>
-        <div className="shrink-0 px-3 py-2.5 bg-gradient-to-r from-slate-900 via-rose-950/45 to-slate-900 border-b border-rose-500/30 flex items-center justify-between gap-2">
+      <div className={`absolute top-3 ${cornerClass} z-30 w-[330px] sm:w-[375px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-6.25rem)] bg-[#070b14]/95 backdrop-blur-xl border ${isBoss ? 'border-amber-400/75 shadow-amber-950/60' : 'border-rose-500/55'} rounded-2xl shadow-2xl shadow-black/70 flex flex-col overflow-hidden`}>
+        <div className={`shrink-0 px-3 py-2.5 bg-gradient-to-r ${isBoss ? 'from-amber-950/75 via-rose-950/65 to-slate-900 border-amber-400/40' : 'from-slate-900 via-rose-950/45 to-slate-900 border-rose-500/30'} border-b flex items-center justify-between gap-2`}>
           <div className="flex items-center gap-2 min-w-0">
             <div
               className="w-9 h-9 rounded-full overflow-hidden bg-slate-900 flex items-center justify-center shrink-0"
-              style={{ border: `2px solid ${token.color || '#f43f5e'}` }}
+              style={{ border: `2px solid ${isBoss ? '#fbbf24' : (token.color || '#f43f5e')}` }}
             >
               <TokenAvatar name={token.name} photo={token.photo} isDigimon pixelated={Boolean(token.isPixelToken)} />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-black text-white truncate">{token.name}</div>
+              <div className="text-xs font-black text-white truncate flex items-center gap-1">
+                {isBoss && <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                <span className="truncate">{token.name}</span>
+                {isBoss && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black shrink-0">BOSS</span>}
+              </div>
               <div className="text-[10px] text-rose-300 truncate">
-                {isGM ? `${bestiaryData.stage} • ND ${bestiaryData.nd} • ${bestiaryData.type} • ${bestiaryData.element}` : `Ameaça • Estado: ${statusLabel}`}
+                {isGM ? `${bestiaryData.stage} • ND ${bestiaryData.nd} • ${bestiaryData.type} • ${bestiaryData.element}` : `${isBoss ? 'Chefão (Boss)' : 'Ameaça'} • Estado: ${statusLabel}`}
               </div>
             </div>
           </div>
@@ -20880,6 +22168,131 @@ function TokenMiniSheet({
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+            {/* PAINEL MODO CHEFÃO (BOSS) — CONTROLE DO MESTRE */}
+            <div className={`rounded-xl border p-2.5 space-y-2 ${isBoss ? 'bg-amber-950/35 border-amber-400/55' : 'bg-slate-950/80 border-slate-800'}`}>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handleToggleBossMode(!isBoss)}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-black flex items-center gap-1.5 transition ${
+                    isBoss
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 border-amber-200 text-slate-950 shadow'
+                      : 'bg-slate-900 hover:bg-amber-950/50 border-amber-500/40 text-amber-200'
+                  }`}
+                >
+                  <Crown className="w-3.5 h-3.5" />
+                  <span>{isBoss ? 'Modo Boss ATIVO' : 'Transformar em Boss'}</span>
+                </button>
+                <div className="flex items-center gap-1 text-[10px]">
+                  <span className="text-slate-400 font-bold">Jogadores:</span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleBossMode(isBoss, Math.max(1, bossPlayers - 1))}
+                    className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-white font-black"
+                  >-</button>
+                  <span className="w-5 text-center font-black text-amber-300">{bossPlayers}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleBossMode(isBoss, Math.min(12, bossPlayers + 1))}
+                    className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-white font-black"
+                  >+</button>
+                </div>
+              </div>
+
+              {isBoss && (
+                <div className="space-y-1.5 pt-1.5 border-t border-amber-500/25 text-[10px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold">
+                      PV: {baseHp} × {bossPlayers} = {bossCalc.hpMax}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold">
+                      +1 Dado Dano
+                    </span>
+                    {bossCalc.xp > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold">
+                        {formatXpLabel(bossCalc.xp)} (2×)
+                      </span>
+                    )}
+                  </div>
+
+                  {/* AÇÕES LENDÁRIAS (2/2 — RESETA NO TURNO DO BOSS) */}
+                  <div className="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5">
+                    <span className="font-bold text-amber-200">⚡ Ações Lendárias ({legCur}/{legMax})</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={legCur <= 0}
+                        onClick={() => {
+                          const nextVal = Math.max(0, legCur - 1);
+                          onUpsertToken?.({ ...token, bossData: { ...token.bossData, legendaryActionsCurrent: nextVal } });
+                          onAddLog?.({
+                            type: 'power',
+                            title: `⚡ Ação Lendária: ${token.name}`,
+                            detail: `Gastou 1 Ação Lendária após turno de jogador (Movimento, Ataque Básico ou Controle). Restantes: ${nextVal}/${legMax}.`
+                          });
+                        }}
+                        className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-35 text-slate-950 font-black"
+                      >
+                        Usar (-1)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpsertToken?.({ ...token, bossData: { ...token.bossData, legendaryActionsCurrent: legMax } })}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold"
+                        title="Restaurar Ações Lendárias para 2/2"
+                      >
+                        ↺
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* RESISTÊNCIA DE DADOS (3/3 — POR COMBATE) */}
+                  <div className="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5">
+                    <span className="font-bold text-cyan-200">🛡️ Resist. de Dados ({resCur}/{resMax})</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={resCur <= 0}
+                        onClick={() => onSpendBossDataResistance?.(token, '')}
+                        className="px-2 py-0.5 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-35 text-white font-black"
+                      >
+                        Anular (-1)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpsertToken?.({ ...token, bossData: { ...token.bossData, dataResistanceCurrent: resMax } })}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold"
+                        title="Restaurar Resistência de Dados para 3/3"
+                      >
+                        ↺
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* OCUPAÇÃO TÁTICA NO GRID (SOMENTE MESTRE: 1x1, 2x2, 3x3, 4x4) */}
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-[10px]">
+                <span className="font-bold text-slate-400">Espaço no Grid:</span>
+                <div className="flex items-center gap-1">
+                  {TOKEN_FOOTPRINT_OPTIONS.map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => onUpsertToken?.({ ...token, gridFootprint: sz, size: sz })}
+                      className={`px-2 py-0.5 rounded font-black border transition ${
+                        curFootprint === sz
+                          ? 'bg-cyan-600 border-cyan-300 text-white'
+                          : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {sz}×{sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             {/* PV DO INIMIGO */}
             <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
@@ -20892,7 +22305,7 @@ function TokenMiniSheet({
                 <div className="h-full bg-gradient-to-r from-rose-600 to-orange-400 transition-all" style={{ width: `${Math.min(100, hpPct)}%` }} />
               </div>
               <div className="flex gap-1 pt-0.5">
-                {[-10, -5, -1, 1, 5, 10].map((val) => (
+                {[-25, -10, -5, -1, 5, 10].map((val) => (
                   <button
                     key={val}
                     type="button"
@@ -20953,40 +22366,76 @@ function TokenMiniSheet({
             {(bestiaryData.attacks || []).length > 0 && (
               <div className="space-y-1.5">
                 <div className="text-[10px] font-black uppercase text-orange-400 flex items-center gap-1">
-                  <Swords className="w-3 h-3" /> Ataques ({bestiaryData.attacks.length})
+                  <Swords className="w-3 h-3" /> Ataques ({bestiaryData.attacks.length}) {isBoss && <span className="text-amber-300">• +1 Dado Boss</span>}
                 </div>
-                {bestiaryData.attacks.map((atk) => (
-                  <div key={atk.id} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">{atk.name}</div>
-                        <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
-                          <span className="font-mono text-cyan-300">{atk.rollFormula}</span>
-                          <span className="font-mono text-orange-300">{atk.damageFormula}</span>
-                          {atk.cooldown && <span className="text-purple-300">[{atk.cooldown}]</span>}
+                {bestiaryData.attacks.map((atk, atkIdx) => {
+                  const cdInfo = getBestiaryAttackCooldownInfo(atk, atkIdx);
+                  const cdRem = Number(activeCooldowns[atk.id || atkIdx]) || 0;
+                  const displayDmg = applyBossDamageFormula(atk.damageFormula, isBoss);
+                  const si = extractSavingThrowInfo(atk, bestiaryData.cd, bestiaryData.attrs, parseNum(bestiaryData.proficiency, 2));
+                  return (
+                    <div key={atk.id || atkIdx} className={`bg-slate-950/90 border rounded-xl p-2 space-y-1 ${cdRem > 0 ? 'border-purple-500/45 opacity-80' : 'border-slate-800'}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                            <span className="truncate">{atk.name}</span>
+                            {cdRem > 0 && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-600/35 border border-purple-400/50 text-purple-200 font-black shrink-0">
+                                ⏳ {cdRem}t
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
+                            <span className="font-mono text-cyan-300">{atk.rollFormula}</span>
+                            <span className={`font-mono font-bold ${isBoss ? 'text-amber-300' : 'text-orange-300'}`}>{displayDmg}</span>
+                            {si && <span className="text-indigo-300 font-bold">🛡️ {si.statLabel} CD {si.cd}</span>}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onRollBestiaryAction?.(token.name, atk, 'hit', bestiaryData, token)}
+                            className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
+                          >
+                            Acerto
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRollBestiaryAction?.(token.name, atk, 'damage', bestiaryData, token)}
+                            className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
+                            title="Escolher Vantagem / Desvantagem e rolar Dano"
+                          >
+                            Dano ±
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onRollBestiaryAction?.(token.name, atk, 'hit', bestiaryData)}
-                          className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
-                        >
-                          Acerto
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRollBestiaryAction?.(token.name, atk, 'damage', bestiaryData)}
-                          className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
-                          title="Escolher Vantagem / Desvantagem e rolar Dano"
-                        >
-                          Dano ±
-                        </button>
-                      </div>
+                      {cdInfo && (
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[9px] text-purple-300">Recarga: {cdInfo.label}</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleRollCooldown(atk, atkIdx)}
+                              className="px-1.5 py-0.5 rounded bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/45 text-purple-200 text-[9px] font-black"
+                            >
+                              🎲 Rolar {cdInfo.label}
+                            </button>
+                            {cdRem > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => onUpsertToken?.({ ...token, cooldowns: { ...activeCooldowns, [atk.id || atkIdx]: 0 } })}
+                                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[9px] font-bold"
+                              >
+                                Zerar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {atk.desc && <p className="text-[10px] text-slate-400 leading-relaxed">{atk.desc}</p>}
                     </div>
-                    {atk.desc && <p className="text-[10px] text-slate-400 leading-relaxed">{atk.desc}</p>}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -21084,6 +22533,7 @@ function TacticalBoard({
   onAddBoardLog,
   rollMode = 'normal', setRollMode,
   onBoardRollD20, onBoardRollSheetHit, onBoardRollSheetDamage, onBoardUseSheetPower, onBoardUseArchetypeAction, onBoardQuickUpdateSheet, onBoardOpenFullSheet,
+  onOpenCrossCombo, onSelectedTokenChange, onSpendBossDataResistance,
   onUpdateConfig, onUpdateFog, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
   onUpsertToken, onDeleteToken, onExitBoard, onCopyCode,
   sheetDrawerOpen, onToggleSheetDrawer, chatOpen, onToggleChat, onOpenMobileRoller, showToast
@@ -21122,6 +22572,21 @@ function TacticalBoard({
   const [bestiaryStageFilter, setBestiaryStageFilter] = useState('Todos');
   const [bestiarySearch, setBestiarySearch] = useState('');
   const [expandedBestiaryId, setExpandedBestiaryId] = useState(null);
+  const [spawnAsBoss, setSpawnAsBoss] = useState(false);
+  const autoPlayerCount = useMemo(() => {
+    const activePlayerTokens = (tokens || []).filter((t) => !t.isEnemy && !t.bestiaryData && t.linkedKind !== 'bestiary');
+    const uniqueOwners = new Set(activePlayerTokens.map((t) => t.linkedSheetId || t.ownerId).filter(Boolean));
+    if (uniqueOwners.size > 0) return Math.min(12, uniqueOwners.size);
+    const nonGmSheets = (campaignSheets || []).filter((s) => s.ownerId && s.ownerId !== campaign?.gmId);
+    return Math.max(1, Math.min(12, nonGmSheets.length || (campaignSheets || []).length || 4));
+  }, [tokens, campaignSheets, campaign?.gmId]);
+  const [bossPlayerCount, setBossPlayerCount] = useState(4);
+  useEffect(() => {
+    setBossPlayerCount(autoPlayerCount);
+  }, [autoPlayerCount]);
+  useEffect(() => {
+    onSelectedTokenChange?.(selectedTokenId);
+  }, [selectedTokenId, onSelectedTokenChange]);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [addTab, setAddTab] = useState('sheets'); // 'sheets' | 'pixel_library' | 'custom'
@@ -21308,15 +22773,16 @@ function TacticalBoard({
 
   // Helpers de geometria da grade (centro da célula, distância tática, losango isométrico)
   const getCellCenter = useCallback((gx, gy, sz = 1) => {
+    const foot = Math.max(1, Math.min(4, Math.floor(Number(sz) || 1)));
     if (gridType === 'isometric') {
       const shift = (gy & 1) ? 0.5 : 0;
       const cx = ox + (gx + 0.5 + shift) * cellW;
-      const cy = oy + (gy + 1) * isoHalfH;
+      const cy = oy + (gy + 1 + (foot - 1) * 0.5) * isoHalfH;
       return { cx, cy };
     }
     return {
-      cx: ox + (gx + sz / 2) * cellW,
-      cy: oy + (gy + sz / 2) * cellH
+      cx: ox + (gx + foot / 2) * cellW,
+      cy: oy + (gy + foot / 2) * cellH
     };
   }, [gridType, ox, oy, cellW, cellH, isoHalfH]);
 
@@ -21562,7 +23028,7 @@ function TacticalBoard({
       if (!isAllyVisionToken(tk)) return;
       const tkKey = tk.tokenId || tk.id;
       const isDraggingThis = dragState?.tokenId === tkKey && dragState.moved;
-      const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
+      const sz = getTokenFootprint(tk);
       const tx = isDraggingThis ? dragState.curX : (Number(tk.x) || 0);
       const ty = isDraggingThis ? dragState.curY : (Number(tk.y) || 0);
       const cx = tx + (sz - 1) / 2;
@@ -21576,7 +23042,7 @@ function TacticalBoard({
     if (!fogEnabled) return true;
     if (isAllyVisionToken(tk)) return true;
     if (user && tk.ownerId === user.uid && !isGM) return true;
-    const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
+    const sz = getTokenFootprint(tk);
     const tx = Number(tk.x) || 0;
     const ty = Number(tk.y) || 0;
     for (let dy = 0; dy < sz; dy++) {
@@ -21590,7 +23056,7 @@ function TacticalBoard({
   const revealAroundToken = useCallback((tk, xOverride = null, yOverride = null) => {
     // No Modo Dungeon (fogPersist === false), não gravamos rastro permanente!
     if (!fogEnabled || !fogPersist || !isAllyVisionToken(tk)) return;
-    const sz = Math.max(1, Math.min(3, Number(tk.size) || 1));
+    const sz = getTokenFootprint(tk);
     const tx = xOverride !== null ? xOverride : (Number(tk.x) || 0);
     const ty = yOverride !== null ? yOverride : (Number(tk.y) || 0);
     const cx = tx + (sz - 1) / 2;
@@ -21803,7 +23269,8 @@ function TacticalBoard({
         if (Math.abs(rsz.curScale - rsz.origScale) >= 0.01) {
           const tk = tokens.find((t) => (t.tokenId || t.id) === rsz.tokenId);
           if (tk) {
-            onUpsertToken({ ...tk, tokenScale: rsz.curScale, size: 1 });
+            const foot = getTokenFootprint(tk);
+            onUpsertToken({ ...tk, tokenScale: rsz.curScale, gridFootprint: foot, size: foot });
           }
         }
         return;
@@ -21997,7 +23464,7 @@ function TacticalBoard({
     setSelectedTokenId(tkKey);
     const vp = viewportRef.current;
     if (!vp) return;
-    const c = getCellCenter(Number(tk.x) || 0, Number(tk.y) || 0, 1);
+    const c = getCellCenter(Number(tk.x) || 0, Number(tk.y) || 0, getTokenFootprint(tk));
     const curZ = zoomRef.current;
     const nextPan = {
       x: Math.round(vp.clientWidth / 2 - c.cx * curZ),
@@ -22131,6 +23598,41 @@ function TacticalBoard({
       else if (normalizeText(c).includes('EXAUSTO')) reminders.push('🪫 Exausto (sem evoluir)');
     });
 
+    // Automação de Início de Turno: Reseta Ações Lendárias do Boss (2/2) e reduz Recargas de Especiais
+    if (targetTk && delta > 0) {
+      let needsTokenUpdate = false;
+      const nextTkPatch = { ...targetTk };
+      if (targetTk.bossData?.isBoss) {
+        const legMax = Math.max(1, Number(targetTk.bossData.legendaryActionsMax ?? 2));
+        if (Number(targetTk.bossData.legendaryActionsCurrent ?? legMax) < legMax) {
+          nextTkPatch.bossData = { ...targetTk.bossData, legendaryActionsCurrent: legMax };
+          needsTokenUpdate = true;
+        }
+        reminders.push(`👑 Ações Lendárias restauradas (${legMax}/${legMax})`);
+      }
+      if (targetTk.cooldowns && Object.values(targetTk.cooldowns).some((v) => Number(v) > 0)) {
+        const nextCds = {};
+        const readyNames = [];
+        const bestAtks = resolveTokenBestiaryData(targetTk)?.attacks || [];
+        Object.entries(targetTk.cooldowns).forEach(([k, v]) => {
+          const nv = Math.max(0, (Number(v) || 0) - 1);
+          nextCds[k] = nv;
+          if ((Number(v) || 0) > 0 && nv === 0) {
+            const matchedAtk = bestAtks.find((a, idx) => String(a.id || idx) === String(k));
+            readyNames.push(matchedAtk?.name || 'Especial');
+          }
+        });
+        nextTkPatch.cooldowns = nextCds;
+        needsTokenUpdate = true;
+        if (readyNames.length > 0) {
+          reminders.push(`✅ Recarga pronta: ${readyNames.join(', ')}`);
+        }
+      }
+      if (needsTokenUpdate) {
+        onUpsertToken?.(nextTkPatch);
+      }
+    }
+
     await onUpdateInitiative?.(
       { active: true, round: nextRound, currentIndex: nextIdx, entries },
       activeScene?.id,
@@ -22143,7 +23645,7 @@ function TacticalBoard({
       }
     );
     if (targetTk) focusTokenOnMap(targetTk);
-  }, [isGM, activeInitiative, tokens, getEffectiveTokenConditions, resolveTokenBestiaryData, onUpdateInitiative, activeScene, focusTokenOnMap]);
+  }, [isGM, activeInitiative, tokens, getEffectiveTokenConditions, resolveTokenBestiaryData, onUpdateInitiative, onUpsertToken, activeScene, focusTokenOnMap]);
 
   const handleToggleTurnLock = useCallback(async () => {
     if (!isGM) return;
@@ -22563,9 +24065,10 @@ function TacticalBoard({
     showToast(`Token "${stats.name}" adicionado à cena "${activeScene?.name || 'Cena'}"!`, 'success');
   };
 
-  const handleSpawnBestiaryCreature = (creature) => {
-    const initialScale = Number(creature.defaultSize) >= 2 ? 1.5 : 1;
-    const spot = findFreeSpot(1);
+  const handleSpawnBestiaryCreature = (creature, asBossOverride = null) => {
+    const asBoss = asBossOverride !== null ? Boolean(asBossOverride) : Boolean(spawnAsBoss);
+    const initialFootprint = Math.max(1, Math.min(4, Number(creature.defaultSize) >= 2 ? 2 : 1));
+    const spot = findFreeSpot(initialFootprint);
     const stageColors = {
       Bebê: '#38bdf8',
       Rookie: '#f43f5e',
@@ -22573,10 +24076,14 @@ function TacticalBoard({
       Ultimate: '#a855f7',
       Mega: '#dc2626'
     };
+    const baseHp = Math.max(1, Number(creature.hpMax) || 30);
+    const baseXp = parseXpNumber(creature.xp);
+    const players = Math.max(1, Math.min(12, Number(bossPlayerCount) || autoPlayerCount || 4));
+    const bossCalc = computeBossStats({ baseHpMax: baseHp, baseXp, isBoss: asBoss, numPlayers: players });
     onUpsertToken({
       sceneId: activeScene?.id || DEFAULT_SCENE_ID,
       ownerId: user?.uid || 'gm',
-      ownerName: 'Bestiário (Mestre)',
+      ownerName: asBoss ? 'Chefão (Boss)' : 'Bestiário (Mestre)',
       linkedSheetId: null,
       linkedKind: 'bestiary',
       hasVision: false,
@@ -22584,24 +24091,37 @@ function TacticalBoard({
       name: creature.name,
       photo: creature.tokenPhoto || '',
       isPixelToken: Boolean(creature.tokenPhoto),
-      color: stageColors[creature.stage] || '#f43f5e',
+      color: asBoss ? '#f59e0b' : (stageColors[creature.stage] || '#f43f5e'),
       x: spot.x,
       y: spot.y,
-      size: 1,
-      tokenScale: initialScale,
-      hp: creature.hpMax || 30,
-      hpMax: creature.hpMax || 30,
+      gridFootprint: initialFootprint,
+      size: initialFootprint,
+      tokenScale: 1,
+      hp: bossCalc.hpMax,
+      hpMax: bossCalc.hpMax,
       hpTemp: 0,
       pvin: 0,
       pvinMax: 0,
       showPvin: false,
       conditions: [],
+      cooldowns: {},
       isDigimon: true,
+      bossData: {
+        isBoss: asBoss,
+        numPlayers: players,
+        baseHpMax: baseHp,
+        baseXp,
+        legendaryActionsMax: 2,
+        legendaryActionsCurrent: 2,
+        dataResistanceMax: 3,
+        dataResistanceCurrent: 3
+      },
       bestiaryData: {
         stage: creature.stage,
         element: creature.element,
         type: creature.type,
         nd: creature.nd,
+        proficiency: creature.proficiency || '+2',
         armor: creature.armor,
         speed: creature.speed,
         xp: creature.xp,
@@ -22613,6 +24133,13 @@ function TacticalBoard({
         passives: creature.passives || []
       }
     });
+    if (asBoss) {
+      onAddBoardLog?.({
+        type: 'evo',
+        title: `👑 CHEFÃO (BOSS) ENTROU NO MAPA: ${creature.name}`,
+        detail: `PV Escalonado: ${bossCalc.hpMax} (${baseHp} × ${players} jogadores) | +1 dado em todos os ataques | 2 Ações Lendárias/rodada | 3 Resistências de Dados${bossCalc.xp > 0 ? ` | XP em dobro: ${formatXpLabel(bossCalc.xp)}` : ''}`
+      });
+    }
     showToast(`${creature.name} (${creature.stage} • PV ${creature.hpMax} • CA ${creature.armor}) colocado no mapa!`, 'success');
   };
 
@@ -23344,8 +24871,23 @@ function TacticalBoard({
 
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-extrabold truncate leading-tight flex items-center gap-1">
+                              {rawLiveTk?.bossData?.isBoss && (
+                                <span className="text-[8px] px-1 py-0.5 rounded bg-amber-400 text-slate-950 font-black shrink-0" title="Chefão (Boss)">
+                                  👑 BOSS
+                                </span>
+                              )}
                               <span className="truncate">{liveTk?.name || entry.name}</span>
                             </div>
+                            {isGM && rawLiveTk?.bossData?.isBoss && (
+                              <div className="flex items-center gap-1 mt-0.5 text-[8px] font-black">
+                                <span className="px-1 py-[1px] rounded bg-amber-500/20 border border-amber-400/45 text-amber-200" title="Ações Lendárias restantes nesta rodada">
+                                  ⚡ {rawLiveTk.bossData.legendaryActionsCurrent ?? 2}/{rawLiveTk.bossData.legendaryActionsMax ?? 2}
+                                </span>
+                                <span className="px-1 py-[1px] rounded bg-cyan-500/20 border border-cyan-400/45 text-cyan-200" title="Resistência de Dados restante no combate">
+                                  🛡️ {rawLiveTk.bossData.dataResistanceCurrent ?? 3}/{rawLiveTk.bossData.dataResistanceMax ?? 3}
+                                </span>
+                              </div>
+                            )}
                             {liveHp !== null && (
                               <div className="mt-0.5 space-y-0.5">
                                 <div className="flex items-center justify-between text-[9px] font-bold">
@@ -24502,7 +26044,8 @@ function TacticalBoard({
               if (!isGM && !revealed) return null;
 
               const tkKey = tk.tokenId || tk.id;
-              const size = 1; // Ocupação base da célula para encaixe suave; tamanho visual é livre via tokenScale!
+              const size = getTokenFootprint(tk); // Ocupação tática real no grid (1x1, 2x2, 3x3 ou 4x4)
+              const isBossToken = Boolean(rawTk.bossData?.isBoss);
               const isDragging = dragState?.tokenId === tkKey && dragState.moved;
               const isResizingThis = resizeState?.tokenId === tkKey;
               const isSelected = selectedTokenId === tkKey;
@@ -24528,27 +26071,29 @@ function TacticalBoard({
               const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
               const useCircleStyle = tk.tokenShape === 'circle';
 
-              // Escala proporcional pura (100% sem deformação — largura e altura crescem juntas!)
-              const baseTokenW = gridType === 'isometric'
-                ? cellW * 0.95
-                : cellW;
-              const baseTokenH = gridType === 'isometric'
+              // Ocupação real no grid (size x size) × escala visual fina (tokenScale) sem deformação!
+              const baseTokenW = (gridType === 'isometric' ? cellW * 0.95 : cellW) * size;
+              const baseTokenH = (gridType === 'isometric'
                 ? cellW * 1.05
                 : gridType === 'horizontal'
                   ? cellW * 0.92
-                  : cellH;
+                  : cellH) * size;
 
               const tokenW = Math.max(24, Math.round(baseTokenW * liveScale));
               const tokenH = Math.max(24, Math.round(baseTokenH * liveScale));
-              const barWidth = Math.max(58, Math.min(180, Math.round(tokenW * 0.92)));
-              const circlePx = Math.max(24, Math.round(Math.min(tokenW, tokenH) * 0.82));
+              const barWidth = Math.max(58, Math.min(220, Math.round(tokenW * 0.92)));
+              const circlePx = Math.max(24, Math.round(Math.min(tokenW, tokenH) * 0.85));
 
-              const cellC = getCellCenter(Number(tk.x) || 0, Number(tk.y) || 0, 1);
+              const cellC = getCellCenter(Number(tk.x) || 0, Number(tk.y) || 0, size);
               const footAnchorY = gridType === 'isometric'
-                ? cellC.cy + isoHalfH * 0.55
+                ? cellC.cy + isoHalfH * (size * 0.55)
                 : gridType === 'horizontal'
-                  ? cellC.cy + cellH * 0.45
-                  : cellC.cy + cellH * 0.5;
+                  ? cellC.cy + (cellH * size) * 0.45
+                  : cellC.cy + (cellH * size) * 0.5;
+              const footBoxW = size * cellW;
+              const footBoxH = size * cellH;
+              const footBoxLeft = ox + (Number(tk.x) || 0) * cellW;
+              const footBoxTop = oy + (Number(tk.y) || 0) * cellH;
 
               const leftPx = isDragging
                 ? dragState.px - tokenW / 2
@@ -24576,8 +26121,45 @@ function TacticalBoard({
               };
 
               return (
+                <React.Fragment key={tkKey}>
+                  {/* BASE DE OCUPAÇÃO NO CHÃO PARA TOKENS GRANDES (2x2, 3x3, 4x4) OU BOSS */}
+                  {(size > 1 || isBossToken) && !isDragging && (
+                    gridType === 'isometric' ? (
+                      <svg
+                        width={boardWidth}
+                        height={boardHeight}
+                        className="absolute inset-0 pointer-events-none z-[11] overflow-visible"
+                      >
+                        <polygon
+                          points={`${cellC.cx},${cellC.cy - isoHalfH * size} ${cellC.cx + isoHalfW * size},${cellC.cy} ${cellC.cx},${cellC.cy + isoHalfH * size} ${cellC.cx - isoHalfW * size},${cellC.cy}`}
+                          fill={isBossToken ? 'rgba(245,158,11,0.16)' : `${tk.color || '#22d3ee'}26`}
+                          stroke={isBossToken ? '#fbbf24' : (tk.color || '#22d3ee')}
+                          strokeWidth={isSelected ? 2.5 : 1.5}
+                          strokeDasharray={size > 1 ? '6 3' : undefined}
+                        />
+                      </svg>
+                    ) : (
+                      <div
+                        className="absolute pointer-events-none rounded-xl z-[11] transition-all"
+                        style={{
+                          left: `${footBoxLeft}px`,
+                          top: `${footBoxTop}px`,
+                          width: `${footBoxW}px`,
+                          height: `${footBoxH}px`,
+                          backgroundColor: isBossToken ? 'rgba(245, 158, 11, 0.14)' : `${tk.color || '#22d3ee'}20`,
+                          border: `${isSelected ? 2.5 : 1.5}px ${size > 1 ? 'dashed' : 'solid'} ${isBossToken ? '#fbbf24' : (tk.color || '#22d3ee')}`,
+                          boxShadow: isBossToken ? '0 0 18px rgba(245,158,11,0.35)' : undefined
+                        }}
+                      >
+                        {size > 1 && (
+                          <span className="absolute top-1 left-1.5 text-[9px] font-black px-1 py-0.2 rounded bg-slate-950/80 text-slate-200 border border-slate-700/70">
+                            {size}×{size}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  )}
                 <div
-                  key={tkKey}
                   onPointerDown={(e) => {
                     if (e.button === 1 || e.button === 2 || spacePressedRef.current || tool === 'pan' || e.shiftKey) return;
                     if (tool !== 'move') return;
@@ -24601,7 +26183,7 @@ function TacticalBoard({
                       origY: Number(tk.y) || 0,
                       curX: Number(tk.x) || 0,
                       curY: Number(tk.y) || 0,
-                      size: 1,
+                      size,
                       startClientX: e.clientX,
                       startClientY: e.clientY,
                       px,
@@ -24669,6 +26251,18 @@ function TacticalBoard({
                             <Skull className="w-4 h-4 text-rose-400" />
                           </div>
                         </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* SELO VISUAL DE CHEFÃO (BOSS) NO MAPA */}
+                  {isBossToken && (
+                    <div className={`pointer-events-none absolute ${isActiveTurn ? '-top-9' : '-top-5'} left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 border border-amber-200 text-[8px] font-black text-white whitespace-nowrap shadow-lg z-30 flex items-center gap-0.5`}>
+                      <span>👑 BOSS</span>
+                      {isGM && (
+                        <span className="text-amber-100 ml-0.5">
+                          ⚡{rawTk.bossData?.legendaryActionsCurrent ?? 2} 🛡️{rawTk.bossData?.dataResistanceCurrent ?? 3}
+                        </span>
                       )}
                     </div>
                   )}
@@ -24774,6 +26368,7 @@ function TacticalBoard({
                     </div>
                   </div>
                 </div>
+                </React.Fragment>
               );
             })}
 
@@ -25070,6 +26665,9 @@ function TacticalBoard({
             onRollBestiaryAction={onRollBestiaryAction}
             onUpsertToken={onUpsertToken}
             onAddLog={onAddBoardLog}
+            onOpenCrossCombo={onOpenCrossCombo}
+            onSpendBossDataResistance={onSpendBossDataResistance}
+            campaignPlayerCount={bossPlayerCount}
             showToast={showToast}
           />
         )}
@@ -25180,20 +26778,49 @@ function TacticalBoard({
 
                 {canControlToken(selectedToken) && (
                   <>
+                    {/* OCUPAÇÃO TÁTICA NO GRID (SOMENTE MESTRE: 1x1, 2x2, 3x3, 4x4) */}
+                    {isGM && (
+                      <div className="inline-flex items-center gap-0.5 bg-slate-950 border border-amber-500/40 rounded-lg px-1.5 py-1" title="Espaço ocupado pelo token no grid (somente Mestre)">
+                        <LayoutGrid className="w-3 h-3 text-amber-400 mr-0.5 shrink-0" />
+                        {TOKEN_FOOTPRINT_OPTIONS.map((sz) => {
+                          const activeFoot = getTokenFootprint(selectedToken) === sz;
+                          return (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => {
+                                const clampedX = gridType === 'isometric' ? (Number(selectedToken.x) || 0) : Math.max(0, Math.min(cols - sz, Number(selectedToken.x) || 0));
+                                const clampedY = gridType === 'isometric' ? (Number(selectedToken.y) || 0) : Math.max(0, Math.min(rows - sz, Number(selectedToken.y) || 0));
+                                onUpsertToken({ ...selectedToken, gridFootprint: sz, size: sz, x: clampedX, y: clampedY });
+                              }}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-black transition ${
+                                activeFoot
+                                  ? 'bg-amber-500 text-slate-950 shadow'
+                                  : 'bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {sz}×{sz}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {(() => {
                       const curSc = sliderScaleDraft !== null ? sliderScaleDraft : getTokenScale(selectedToken);
+                      const curFoot = getTokenFootprint(selectedToken);
                       const applyStep = (delta) => {
                         const next = Math.max(0.35, Math.min(4.0, Number((curSc + delta).toFixed(2))));
                         setSliderScaleDraft(null);
-                        onUpsertToken({ ...selectedToken, tokenScale: next, size: 1 });
+                        onUpsertToken({ ...selectedToken, tokenScale: next, gridFootprint: curFoot, size: curFoot });
                       };
                       return (
-                        <div className="inline-flex items-center gap-1 bg-slate-950 border border-cyan-500/35 rounded-lg px-2 py-1" title="Redimensionar token proporcionalmente (ou arraste os cantos do token no mapa)">
+                        <div className="inline-flex items-center gap-1 bg-slate-950 border border-cyan-500/35 rounded-lg px-2 py-1" title="Escala visual da arte (sem alterar o espaço ocupado no grid)">
                           <button
                             type="button"
                             onClick={() => applyStep(-0.1)}
                             className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black flex items-center justify-center"
-                            title="Diminuir tamanho (-10%)"
+                            title="Diminuir escala visual (-10%)"
                           >
                             -
                           </button>
@@ -25208,21 +26835,21 @@ function TacticalBoard({
                               if (sliderScaleDraft !== null) {
                                 const val = sliderScaleDraft;
                                 setSliderScaleDraft(null);
-                                onUpsertToken({ ...selectedToken, tokenScale: val, size: 1 });
+                                onUpsertToken({ ...selectedToken, tokenScale: val, gridFootprint: curFoot, size: curFoot });
                               }
                             }}
                             onTouchEnd={() => {
                               if (sliderScaleDraft !== null) {
                                 const val = sliderScaleDraft;
                                 setSliderScaleDraft(null);
-                                onUpsertToken({ ...selectedToken, tokenScale: val, size: 1 });
+                                onUpsertToken({ ...selectedToken, tokenScale: val, gridFootprint: curFoot, size: curFoot });
                               }
                             }}
                             onPointerUp={() => {
                               if (sliderScaleDraft !== null) {
                                 const val = sliderScaleDraft;
                                 setSliderScaleDraft(null);
-                                onUpsertToken({ ...selectedToken, tokenScale: val, size: 1 });
+                                onUpsertToken({ ...selectedToken, tokenScale: val, gridFootprint: curFoot, size: curFoot });
                               }
                             }}
                             className="w-20 sm:w-24 accent-cyan-400 cursor-pointer"
@@ -25231,7 +26858,7 @@ function TacticalBoard({
                             type="button"
                             onClick={() => applyStep(0.1)}
                             className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black flex items-center justify-center"
-                            title="Aumentar tamanho (+10%)"
+                            title="Aumentar escala visual (+10%)"
                           >
                             +
                           </button>
@@ -25239,10 +26866,10 @@ function TacticalBoard({
                             type="button"
                             onClick={() => {
                               setSliderScaleDraft(null);
-                              onUpsertToken({ ...selectedToken, tokenScale: 1, size: 1 });
+                              onUpsertToken({ ...selectedToken, tokenScale: 1, gridFootprint: curFoot, size: curFoot });
                             }}
                             className="text-[10px] font-mono font-bold text-cyan-300 hover:text-white px-1 min-w-[38px] text-center"
-                            title="Clique para voltar ao tamanho padrão (100%)"
+                            title="Clique para voltar à escala visual padrão (100%)"
                           >
                             {Math.round(curSc * 100)}%
                           </button>
@@ -25365,6 +26992,17 @@ function TacticalBoard({
                               <span>{cond}</span>
                               {editable && <X className="w-2.5 h-2.5 opacity-85" />}
                             </button>
+                            {isGM && selectedToken.bossData?.isBoss && Number(selectedToken.bossData.dataResistanceCurrent ?? 0) > 0 && onSpendBossDataResistance && (
+                              <button
+                                type="button"
+                                onClick={() => onSpendBossDataResistance(selectedToken, cond)}
+                                title={`Anular "${cond}" gastando 1 Resistência de Dados do Boss`}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-500/30 hover:bg-amber-500/50 border border-amber-300/70 text-amber-100 text-[9px] font-black shadow transition"
+                              >
+                                <Crown className="w-2.5 h-2.5" />
+                                <span>Anular</span>
+                              </button>
+                            )}
                             {editable && turnEff && (
                               <button
                                 type="button"
@@ -25435,7 +27073,16 @@ function TacticalBoard({
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">CD {selectedTokenBestiary.cd}</span>
                   {selectedTokenBestiary.xp && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">{selectedTokenBestiary.xp}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
+                      {selectedToken.bossData?.isBoss
+                        ? `${formatXpLabel(parseXpNumber(selectedToken.bossData.baseXp ?? selectedTokenBestiary.xp) * 2)} (Boss 2×)`
+                        : selectedTokenBestiary.xp}
+                    </span>
+                  )}
+                  {selectedToken.bossData?.isBoss && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black">
+                      👑 BOSS (+1d Dano • ⚡{selectedToken.bossData.legendaryActionsCurrent ?? 2}/{selectedToken.bossData.legendaryActionsMax ?? 2} • 🛡️{selectedToken.bossData.dataResistanceCurrent ?? 3}/{selectedToken.bossData.dataResistanceMax ?? 3})
+                    </span>
                   )}
                 </div>
 
@@ -25487,18 +27134,18 @@ function TacticalBoard({
                         <div className="flex items-center gap-1 shrink-0 pt-0.5">
                           <button
                             type="button"
-                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'hit', selectedTokenBestiary)}
+                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'hit', selectedTokenBestiary, selectedToken)}
                             className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
                           >
                             Acerto
                           </button>
                           <button
                             type="button"
-                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage', selectedTokenBestiary)}
+                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage', selectedTokenBestiary, selectedToken)}
                             className="px-2.5 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
                             title="Abre seletor de Vantagem / Desvantagem antes de rolar o dano"
                           >
-                            Dano ±
+                            Dano ±{selectedToken.bossData?.isBoss ? ' (+1d)' : ''}
                           </button>
                         </div>
                       </div>
@@ -25696,6 +27343,55 @@ function TacticalBoard({
               </div>
             </div>
 
+            {/* BARRA DO MODO CHEFÃO (BOSS — LIVRO DO MESTRE) */}
+            <div className={`rounded-xl border p-2.5 flex flex-wrap items-center justify-between gap-2.5 transition ${
+              spawnAsBoss
+                ? 'bg-gradient-to-r from-amber-950/60 via-rose-950/50 to-slate-950 border-amber-400/65 shadow-lg shadow-amber-950/40'
+                : 'bg-slate-950/85 border-slate-800'
+            }`}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setSpawnAsBoss((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 transition ${
+                    spawnAsBoss
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 border-amber-200 text-slate-950 shadow'
+                      : 'bg-slate-900 hover:bg-amber-950/40 border-amber-500/40 text-amber-200'
+                  }`}
+                >
+                  <Crown className="w-4 h-4" />
+                  <span>{spawnAsBoss ? '👑 Invocar como CHEFÃO (BOSS): ATIVO' : 'Invocar como Chefão (Boss)'}</span>
+                </button>
+                <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1 text-xs">
+                  <span className="text-slate-400 font-bold">Jogadores:</span>
+                  <button
+                    type="button"
+                    onClick={() => setBossPlayerCount((c) => Math.max(1, c - 1))}
+                    className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-white font-black"
+                  >-</button>
+                  <span className="w-5 text-center font-black text-amber-300">{bossPlayerCount}</span>
+                  <button
+                    type="button"
+                    onClick={() => setBossPlayerCount((c) => Math.min(12, c + 1))}
+                    className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-white font-black"
+                  >+</button>
+                </div>
+              </div>
+              <div className="text-[10px] text-slate-300 flex flex-wrap gap-1.5">
+                {spawnAsBoss ? (
+                  <>
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold">PV × {bossPlayerCount}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold">+1 Dado Dano</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold">2 Ações Lendárias</span>
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-bold">3 Resist. Dados</span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-bold">XP × 2</span>
+                  </>
+                ) : (
+                  <span className="text-slate-400">Ative o Modo Boss para escalonar PV, dano (+1 dado), Ações Lendárias, Resistência de Dados e XP automaticamente.</span>
+                )}
+              </div>
+            </div>
+
             {/* Filtros de Estágio + Busca */}
             <div className="flex flex-wrap items-center gap-1.5">
               {['Todos', 'Bebê', 'Rookie', 'Champion', 'Ultimate', 'Mega'].map((st) => (
@@ -25761,11 +27457,22 @@ function TacticalBoard({
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200">{cr.element}</span>
                             </div>
                             <div className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5">
-                              <span><strong className="text-emerald-400">PV {cr.hpMax}</strong></span>
+                              {spawnAsBoss ? (
+                                <span>
+                                  <strong className="text-amber-300">👑 PV {cr.hpMax * bossPlayerCount}</strong>
+                                  <span className="text-[10px] text-slate-500 ml-1">({cr.hpMax}×{bossPlayerCount})</span>
+                                </span>
+                              ) : (
+                                <span><strong className="text-emerald-400">PV {cr.hpMax}</strong></span>
+                              )}
                               <span><strong className="text-cyan-300">CA {cr.armor}</strong></span>
                               <span>Desl. {cr.speed}</span>
                               <span>CD {cr.cd}</span>
-                              {cr.xp && <span className="text-amber-300">{cr.xp}</span>}
+                              {cr.xp && (
+                                <span className="text-amber-300 font-bold">
+                                  {spawnAsBoss ? `${formatXpLabel(parseXpNumber(cr.xp) * 2)} (2×)` : cr.xp}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -25781,9 +27488,13 @@ function TacticalBoard({
                           <button
                             type="button"
                             onClick={() => handleSpawnBestiaryCreature(cr)}
-                            className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white text-xs font-extrabold shadow"
+                            className={`px-3 py-1.5 rounded-lg text-xs font-extrabold shadow transition ${
+                              spawnAsBoss
+                                ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-slate-950'
+                                : 'bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white'
+                            }`}
                           >
-                            + Colocar no Mapa
+                            {spawnAsBoss ? '👑 Invocar BOSS' : '+ Colocar no Mapa'}
                           </button>
                         </div>
                       </div>
