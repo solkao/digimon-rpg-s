@@ -55,13 +55,14 @@ const LOCAL_VPET_KEY = 'digimon_rpg_s_vpet_v1';
 const VPET_DOC_ID = '__digivice_vpet__';
 const VPET_DAILY_COIN_CAP = 50;
 
-// Linha evolutiva inicial do Teste Beta V1 (Ritmo de Campanha: 1, 3 e 7 dias)
+// Linha evolutiva inicial do Teste Beta V1 (Ritmo de Campanha Longo: 3, 7 e 14 dias)
 const VPET_LINE_AGUMON = [
   {
     id: 'agumon',
     name: 'Agumon',
     apiName: 'Agumon',
     stageLabel: 'Novato (Rookie)',
+    reqDays: 0,
     reqHours: 0,
     reqBond: 0,
     reqTrains: 0,
@@ -75,10 +76,11 @@ const VPET_LINE_AGUMON = [
     name: 'Greymon',
     apiName: 'Greymon',
     stageLabel: 'Campeão (Champion)',
-    reqHours: 24,
-    reqBond: 30,
-    reqTrains: 3,
-    evolveReward: 30,
+    reqDays: 3,
+    reqHours: 72,
+    reqBond: 50,
+    reqTrains: 5,
+    evolveReward: 40,
     attackName: 'Mega Chama',
     projectile: '🔥',
     accent: 'from-orange-500 to-red-500'
@@ -88,10 +90,11 @@ const VPET_LINE_AGUMON = [
     name: 'MetalGreymon',
     apiName: 'MetalGreymon',
     stageLabel: 'Perfeito (Ultimate)',
-    reqHours: 72,
-    reqBond: 80,
-    reqTrains: 8,
-    evolveReward: 60,
+    reqDays: 7,
+    reqHours: 168,
+    reqBond: 120,
+    reqTrains: 12,
+    evolveReward: 80,
     attackName: 'Giga Destruidor',
     projectile: '🚀',
     accent: 'from-cyan-400 to-orange-500'
@@ -101,10 +104,11 @@ const VPET_LINE_AGUMON = [
     name: 'WarGreymon',
     apiName: 'WarGreymon',
     stageLabel: 'Mega (Lendário)',
-    reqHours: 168,
-    reqBond: 160,
-    reqTrains: 16,
-    evolveReward: 120,
+    reqDays: 14,
+    reqHours: 336,
+    reqBond: 240,
+    reqTrains: 25,
+    evolveReward: 150,
     attackName: 'Força Terra',
     projectile: '☀️',
     accent: 'from-yellow-400 via-orange-500 to-rose-500'
@@ -30060,7 +30064,11 @@ function HomePortalSection({
         <section className="rounded-3xl bg-gradient-to-r from-slate-900 via-cyan-950/35 to-orange-950/30 border border-cyan-500/35 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
           <div className="flex items-center gap-4 min-w-0">
             <div className="relative w-16 h-16 rounded-2xl bg-slate-950/90 border-2 border-cyan-400/50 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
-              <VpetSpriteImage stage={vpetSnapshot.stage} className="w-14 h-14 object-contain" />
+              <VpetSpriteImage
+                stage={vpetSnapshot.stage}
+                animState={vpetSnapshot.isSleeping ? 'sleep' : vpetSnapshot.mood === 'grumpy' ? 'sad' : 'idle'}
+                className="w-14 h-14 object-contain"
+              />
               {(vpetSnapshot.needsCare || vpetSnapshot.canEvolve) && (
                 <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
               )}
@@ -31715,9 +31723,16 @@ function CampaignsHubSection({
 
 
 // ============================================================================
-// SUBCOMPONENTE: SPRITE HÍBRIDO DO DIGIVICE V-PET (/vpet/*.gif -> .png -> /tokens -> Digi-API)
+// SUBCOMPONENTE: SPRITE HÍBRIDO DO DIGIVICE V-PET (GIFs POR ESTADO -> /tokens -> Digi-API)
 // ============================================================================
-function VpetSpriteImage({ stage, className = 'w-20 h-20 object-contain', facing = 'right', isPixelated = true }) {
+function VpetSpriteImage({
+  stage,
+  animState = 'idle',
+  className = 'w-20 h-20 object-contain',
+  facing = 'right',
+  isPixelated = true,
+  onResolvedKind
+}) {
   const stageId = stage?.id || 'agumon';
   const apiName = stage?.apiName || stage?.name || 'Agumon';
   const [srcList, setSrcList] = useState([]);
@@ -31725,11 +31740,14 @@ function VpetSpriteImage({ stage, className = 'w-20 h-20 object-contain', facing
 
   useEffect(() => {
     let active = true;
-    const baseCandidates = [
+    const stateClean = String(animState || 'idle').toLowerCase();
+    const baseCandidates = Array.from(new Set([
+      `/vpet/${stageId}_${stateClean}.gif`,
+      `/vpet/${stageId}_idle.gif`,
       `/vpet/${stageId}.gif`,
       `/vpet/${stageId}.png`,
       `/tokens/${stageId}.png`
-    ];
+    ]));
     setSrcList(baseCandidates);
     setIdx(0);
 
@@ -31741,7 +31759,7 @@ function VpetSpriteImage({ stage, className = 'w-20 h-20 object-contain', facing
     return () => {
       active = false;
     };
-  }, [stageId, apiName]);
+  }, [stageId, apiName, animState]);
 
   const currentUrl = srcList[idx] || '';
   const flipStyle = facing === 'left' ? { transform: 'scaleX(-1)' } : undefined;
@@ -31760,8 +31778,27 @@ function VpetSpriteImage({ stage, className = 'w-20 h-20 object-contain', facing
       src={currentUrl}
       alt={stage?.name || 'Digimon'}
       draggable={false}
+      onLoad={() => onResolvedKind?.(currentUrl.endsWith('.gif'))}
       onError={() => setIdx((prev) => prev + 1)}
       style={{ ...flipStyle, ...pixelStyle }}
+      className={className}
+    />
+  );
+}
+
+function VpetAuxGif({ src, fallbackEmoji, alt = '', className = 'w-7 h-7 object-contain' }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [src]);
+  if (failed || !src) {
+    return <span className="text-xl drop-shadow select-none">{fallbackEmoji}</span>;
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      draggable={false}
+      onError={() => setFailed(true)}
+      style={{ imageRendering: 'pixelated' }}
       className={className}
     />
   );
@@ -31776,6 +31813,8 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
   const [nickInput, setNickInput] = useState(vpetSnapshot.nickname || 'Agumon');
   const [walkX, setWalkX] = useState(50);
   const [facing, setFacing] = useState('right');
+  const [isWalking, setIsWalking] = useState(false);
+  const [usingAnimatedGif, setUsingAnimatedGif] = useState(false);
   const [actionFx, setActionFx] = useState(null);
   const [isEvolvingAnim, setIsEvolvingAnim] = useState(false);
 
@@ -31789,18 +31828,30 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
     if (!editingNick) setNickInput(vpetSnapshot.nickname || vpetSnapshot.stage.name);
   }, [vpetSnapshot.nickname, vpetSnapshot.stage.name, editingNick]);
 
-  // Patrulha autônoma na tela LCD quando acordado e fora de treino/evolução
+  // Patrulha autônoma na tela LCD (alterna entre andar e descansar parado)
   useEffect(() => {
-    if (vpetSnapshot.isSleeping || isTrainingActive || isEvolvingAnim) return;
+    if (vpetSnapshot.isSleeping || isTrainingActive || isEvolvingAnim) {
+      setIsWalking(false);
+      return;
+    }
+    let stopTimer = null;
     const timer = setInterval(() => {
+      // Se estiver muito triste/com fome, caminha bem menos e fica emburrado
+      if (vpetSnapshot.mood === 'grumpy' && Math.random() < 0.65) return;
       setWalkX((prev) => {
-        const target = Math.max(18, Math.min(82, prev + (Math.random() > 0.5 ? 1 : -1) * (10 + Math.round(Math.random() * 18))));
+        const target = Math.max(18, Math.min(82, prev + (Math.random() > 0.5 ? 1 : -1) * (12 + Math.round(Math.random() * 18))));
         setFacing(target >= prev ? 'right' : 'left');
         return target;
       });
-    }, 2400);
-    return () => clearInterval(timer);
-  }, [vpetSnapshot.isSleeping, isTrainingActive, isEvolvingAnim]);
+      setIsWalking(true);
+      if (stopTimer) clearTimeout(stopTimer);
+      stopTimer = setTimeout(() => setIsWalking(false), 1750);
+    }, 3600);
+    return () => {
+      clearInterval(timer);
+      if (stopTimer) clearTimeout(stopTimer);
+    };
+  }, [vpetSnapshot.isSleeping, vpetSnapshot.mood, isTrainingActive, isEvolvingAnim]);
 
   // Loop 60fps da barra do mini-game de Treino
   useEffect(() => {
@@ -32117,6 +32168,19 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
   };
 
   const activeShell = VPET_SHELLS.find((s) => s.id === vpetSnapshot.equippedShell) || VPET_SHELLS[0];
+  const currentAnimState = isEvolvingAnim
+    ? 'happy'
+    : vpetSnapshot.isSleeping
+      ? 'sleep'
+      : actionFx?.type === 'train_hit' || actionFx?.type === 'train_miss'
+        ? 'attack'
+        : actionFx?.type === 'feed' || actionFx?.type === 'pet' || actionFx?.type === 'clean'
+          ? 'happy'
+          : isWalking
+            ? 'walk'
+            : vpetSnapshot.mood === 'grumpy'
+              ? 'sad'
+              : 'idle';
   const ageDays = Math.floor(vpetSnapshot.ageHours / 24);
   const ageRemHours = Math.floor(vpetSnapshot.ageHours % 24);
 
@@ -32168,7 +32232,7 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
               Digivice V-Pet • Beta V1
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 border border-orange-400/40 text-orange-200">
-              Ritmo de Campanha (1 / 3 / 7 dias)
+              Ritmo de Campanha (3 / 7 / 14 dias)
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-950 border border-slate-700 text-slate-300">
               1 por conta • {user ? 'Salvo na Nuvem' : 'Modo Local'}
@@ -32315,13 +32379,17 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                   {/* Chão Pixelado */}
                   <div className="absolute bottom-0 inset-x-0 h-11 bg-gradient-to-t from-black/55 to-transparent border-t border-cyan-400/15" />
 
-                  {/* Cocôs Digitais na tela */}
+                  {/* Cocôs Digitais na tela (pixel art animado /vpet/vpet_poop.gif) */}
                   {vpetSnapshot.poopCount > 0 && (
-                    <div className="absolute bottom-4 right-5 flex items-center gap-1.5 z-10">
+                    <div className="absolute bottom-3.5 right-5 flex items-end gap-1.5 z-10" title="Limpe a tela!">
                       {Array.from({ length: vpetSnapshot.poopCount }).map((_, idx) => (
-                        <span key={idx} className="text-xl drop-shadow animate-bounce" style={{ animationDelay: `${idx * 180}ms` }} title="Limpe a tela!">
-                          💩
-                        </span>
+                        <VpetAuxGif
+                          key={idx}
+                          src="/vpet/vpet_poop.gif"
+                          fallbackEmoji="💩"
+                          alt="Sujeira digital"
+                          className="w-8 h-8 object-contain drop-shadow"
+                        />
                       ))}
                     </div>
                   )}
@@ -32333,14 +32401,19 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                     </div>
                   )}
 
-                  {/* Projétil do Ataque no Treino */}
+                  {/* Projétil do Ataque no Treino (pixel art /vpet/<stage>_fireball.gif) */}
                   {actionFx?.type === 'train_hit' && (
                     <div
                       key={actionFx.key}
-                      className="absolute bottom-14 text-3xl z-20 pointer-events-none"
+                      className="absolute bottom-10 z-20 pointer-events-none"
                       style={{ animation: 'vpetShot 0.85s ease-out forwards' }}
                     >
-                      {actionFx.emoji}
+                      <VpetAuxGif
+                        src={`/vpet/${vpetSnapshot.stage.id}_fireball.gif`}
+                        fallbackEmoji={actionFx.emoji}
+                        alt={vpetSnapshot.stage.attackName}
+                        className="w-11 h-11 object-contain drop-shadow-[0_0_10px_rgba(249,115,22,0.8)]"
+                      />
                     </div>
                   )}
 
@@ -32376,23 +32449,25 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
 
                   {/* SPRITE ANIMADO DO DIGIMON */}
                   <div
-                    className="absolute bottom-6 -translate-x-1/2 z-10 transition-all duration-[1800ms] ease-in-out"
+                    className="absolute bottom-3.5 -translate-x-1/2 z-10 transition-all duration-[1800ms] ease-in-out"
                     style={{ left: `${walkX}%` }}
                   >
                     <div
                       style={{
                         animation: isEvolvingAnim
                           ? 'vpetEvoFlash 0.55s ease-in-out infinite'
-                          : vpetSnapshot.isSleeping
+                          : (vpetSnapshot.isSleeping || usingAnimatedGif)
                             ? 'none'
                             : 'vpetBob 1.3s ease-in-out infinite'
                       }}
-                      className={vpetSnapshot.isSleeping ? 'opacity-75 brightness-75' : ''}
+                      className={vpetSnapshot.isSleeping ? 'opacity-85 brightness-90' : ''}
                     >
                       <VpetSpriteImage
                         stage={vpetSnapshot.stage}
+                        animState={currentAnimState}
                         facing={facing}
-                        className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.65)]"
+                        onResolvedKind={setUsingAnimatedGif}
+                        className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.65)]"
                       />
                     </div>
                   </div>
@@ -32571,7 +32646,7 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                     <div className="flex justify-between">
                       <span>Tempo de vida</span>
                       <span className={vpetSnapshot.ageHours >= vpetSnapshot.nextStage.reqHours ? 'text-emerald-300 font-bold' : 'text-slate-400'}>
-                        {Math.floor(vpetSnapshot.ageHours)}h / {vpetSnapshot.nextStage.reqHours}h
+                        {ageDays}d {ageRemHours}h / {vpetSnapshot.nextStage.reqDays || Math.round(vpetSnapshot.nextStage.reqHours / 24)} dias ({vpetSnapshot.nextStage.reqHours}h)
                       </span>
                     </div>
                     <div className="flex justify-between">
