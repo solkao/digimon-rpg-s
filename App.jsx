@@ -52,10 +52,12 @@ const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
 const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
 const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
 const LOCAL_VPET_KEY = 'digimon_rpg_s_vpet_v1';
+const LOCAL_VPET_MINI_KEY = 'digimon_rpg_s_vpet_mini_collapsed_v1';
 const VPET_DOC_ID = '__digivice_vpet__';
 const VPET_DAILY_COIN_CAP = 50;
+const VPET_SIGNAL_COOLDOWN_MS = 3 * 3600000; // Sinal aleatório a cada 3 horas
 
-// Linha evolutiva inicial do Teste Beta V1 (Ritmo de Campanha Longo: 3, 7 e 14 dias)
+// Linha evolutiva inicial (Ritmo de Campanha Estendido: 5, 14 e 30 dias + Vínculo + Treinos + Vitórias)
 const VPET_LINE_AGUMON = [
   {
     id: 'agumon',
@@ -66,7 +68,10 @@ const VPET_LINE_AGUMON = [
     reqHours: 0,
     reqBond: 0,
     reqTrains: 0,
+    reqWins: 0,
     evolveReward: 0,
+    baseHp: 38,
+    baseAtk: 8,
     attackName: 'Chama Neném',
     projectile: '🔥',
     accent: 'from-amber-400 to-orange-500'
@@ -76,11 +81,14 @@ const VPET_LINE_AGUMON = [
     name: 'Greymon',
     apiName: 'Greymon',
     stageLabel: 'Campeão (Champion)',
-    reqDays: 3,
-    reqHours: 72,
-    reqBond: 50,
-    reqTrains: 5,
-    evolveReward: 40,
+    reqDays: 5,
+    reqHours: 120,
+    reqBond: 100,
+    reqTrains: 10,
+    reqWins: 3,
+    evolveReward: 50,
+    baseHp: 64,
+    baseAtk: 13,
     attackName: 'Mega Chama',
     projectile: '🔥',
     accent: 'from-orange-500 to-red-500'
@@ -90,11 +98,14 @@ const VPET_LINE_AGUMON = [
     name: 'MetalGreymon',
     apiName: 'MetalGreymon',
     stageLabel: 'Perfeito (Ultimate)',
-    reqDays: 7,
-    reqHours: 168,
-    reqBond: 120,
-    reqTrains: 12,
-    evolveReward: 80,
+    reqDays: 14,
+    reqHours: 336,
+    reqBond: 260,
+    reqTrains: 25,
+    reqWins: 10,
+    evolveReward: 100,
+    baseHp: 96,
+    baseAtk: 19,
     attackName: 'Giga Destruidor',
     projectile: '🚀',
     accent: 'from-cyan-400 to-orange-500'
@@ -104,15 +115,41 @@ const VPET_LINE_AGUMON = [
     name: 'WarGreymon',
     apiName: 'WarGreymon',
     stageLabel: 'Mega (Lendário)',
-    reqDays: 14,
-    reqHours: 336,
-    reqBond: 240,
-    reqTrains: 25,
-    evolveReward: 150,
+    reqDays: 30,
+    reqHours: 720,
+    reqBond: 550,
+    reqTrains: 50,
+    reqWins: 25,
+    evolveReward: 200,
+    baseHp: 140,
+    baseAtk: 27,
     attackName: 'Força Terra',
     projectile: '☀️',
     accent: 'from-yellow-400 via-orange-500 to-rose-500'
   }
+];
+
+const VPET_ARENA_OPPONENTS = [
+  { id: 'goblimon', name: 'Goblimon', apiName: 'Goblimon', stageLabel: 'Novato', tier: 0, hp: 32, atk: 6, coins: 10, bond: 8, energyCost: 15, attackName: 'Bomba Gobli', emoji: '💣' },
+  { id: 'gazimon', name: 'Gazimon', apiName: 'Gazimon', stageLabel: 'Novato', tier: 0, hp: 40, atk: 7, coins: 12, bond: 10, energyCost: 15, attackName: 'Sopro Paralisante', emoji: '💨' },
+  { id: 'ogremon', name: 'Ogremon', apiName: 'Ogremon', stageLabel: 'Campeão', tier: 1, hp: 60, atk: 11, coins: 16, bond: 14, energyCost: 20, attackName: 'Punho do Rei', emoji: '👊' },
+  { id: 'devimon', name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão', tier: 1, hp: 70, atk: 13, coins: 20, bond: 16, energyCost: 20, attackName: 'Garra da Morte', emoji: '🦇' },
+  { id: 'andromon', name: 'Andromon', apiName: 'Andromon', stageLabel: 'Perfeito', tier: 2, hp: 96, atk: 17, coins: 24, bond: 22, energyCost: 24, attackName: 'Espada Espiral', emoji: '⚡' },
+  { id: 'skullgreymon', name: 'SkullGreymon', apiName: 'SkullGreymon', stageLabel: 'Perfeito', tier: 2, hp: 114, atk: 20, coins: 28, bond: 26, energyCost: 25, attackName: 'Tiro Sombrio', emoji: '💀' },
+  { id: 'machinedramon', name: 'Machinedramon', apiName: 'Mugendramon', stageLabel: 'Mega', tier: 3, hp: 148, atk: 25, coins: 35, bond: 35, energyCost: 28, attackName: 'Canhão Giga', emoji: '☢️' },
+  { id: 'piedmon', name: 'Piedmon', apiName: 'Piemon', stageLabel: 'Mega', tier: 3, hp: 168, atk: 28, coins: 40, bond: 40, energyCost: 30, attackName: 'Espada Trunfo', emoji: '🃏' }
+];
+
+const VPET_EXPEDITIONS = [
+  { id: 'file_island', name: 'Ilha Arquivo', durationHours: 2, coins: 12, bond: 12, energyCost: 12, emoji: '🏝️', desc: 'Patrulha rápida pelas praias e florestas de dados iniciais.' },
+  { id: 'gear_savanna', name: 'Savana de Engrenagens', durationHours: 4, coins: 22, bond: 24, energyCost: 18, emoji: '⚙️', desc: 'Exploração intermediária entre engrenagens digitais e ruínas.' },
+  { id: 'spiral_mountain', name: 'Montanha Espiral', durationHours: 8, coins: 38, bond: 42, energyCost: 25, emoji: '⛰️', desc: 'Expedição longa de alto risco com grande recompensa de Vínculo.' }
+];
+
+const VPET_DAILY_QUESTS = [
+  { id: 'care', title: 'Cuidador Dedicado', target: 2, field: 'dailyCareCount', coins: 10, bond: 10, desc: 'Alimente ou limpe seu parceiro 2x hoje.' },
+  { id: 'train', title: 'Treino no Digivice', target: 1, field: 'dailyTrainCount', coins: 10, bond: 10, desc: 'Conclua 1 sessão de Treino hoje.' },
+  { id: 'battle', title: 'Combate Digital', target: 1, field: 'dailyBattleWins', coins: 15, bond: 15, desc: 'Vença 1 batalha na Arena Digital hoje.' }
 ];
 
 const VPET_SHELLS = [
@@ -120,11 +157,14 @@ const VPET_SHELLS = [
     id: 'classic_cyan',
     name: 'Digivice Clássico',
     price: 0,
-    desc: 'Carcaça ciano neon padrão dos Digiescolhidos.',
+    desc: 'Carcaça clássica branco-gelo & azul inspirada no Digivice Adventure.',
     bodyClass: 'from-slate-900 via-cyan-950/90 to-slate-950 border-cyan-400/60',
     bezelClass: 'border-cyan-500/45 bg-slate-950/90',
     btnAccent: 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200',
-    swatch: 'bg-gradient-to-br from-cyan-400 to-slate-800'
+    miniBody: 'from-sky-100 via-slate-200 to-sky-200 border-sky-300 text-slate-900',
+    miniBtn: 'from-blue-600 to-blue-800 border-blue-950 text-white',
+    miniRune: 'text-blue-700',
+    swatch: 'bg-gradient-to-br from-sky-200 via-cyan-300 to-blue-600'
   },
   {
     id: 'd3_orange',
@@ -134,6 +174,9 @@ const VPET_SHELLS = [
     bodyClass: 'from-orange-950/95 via-amber-950/85 to-slate-950 border-orange-400/70',
     bezelClass: 'border-amber-400/50 bg-slate-950/90',
     btnAccent: 'bg-orange-500/25 border-orange-400/65 text-orange-200',
+    miniBody: 'from-amber-200 via-orange-300 to-amber-400 border-orange-500 text-orange-950',
+    miniBtn: 'from-orange-600 to-red-700 border-red-950 text-white',
+    miniRune: 'text-orange-900',
     swatch: 'bg-gradient-to-br from-amber-400 to-orange-600'
   },
   {
@@ -144,6 +187,9 @@ const VPET_SHELLS = [
     bodyClass: 'from-rose-950/95 via-slate-900 to-slate-950 border-rose-500/70',
     bezelClass: 'border-rose-400/50 bg-slate-950/90',
     btnAccent: 'bg-rose-500/25 border-rose-400/65 text-rose-200',
+    miniBody: 'from-rose-800 via-rose-900 to-slate-900 border-rose-400 text-rose-50',
+    miniBtn: 'from-rose-500 to-red-700 border-rose-950 text-white',
+    miniRune: 'text-rose-200',
     swatch: 'bg-gradient-to-br from-rose-500 to-slate-900'
   },
   {
@@ -154,6 +200,9 @@ const VPET_SHELLS = [
     bodyClass: 'from-indigo-950/95 via-purple-950/85 to-slate-950 border-purple-400/70',
     bezelClass: 'border-purple-400/50 bg-slate-950/90',
     btnAccent: 'bg-purple-500/25 border-purple-400/65 text-purple-200',
+    miniBody: 'from-indigo-800 via-purple-800 to-indigo-950 border-purple-400 text-purple-50',
+    miniBtn: 'from-cyan-500 to-blue-700 border-indigo-950 text-white',
+    miniRune: 'text-cyan-200',
     swatch: 'bg-gradient-to-br from-purple-500 to-cyan-400'
   },
   {
@@ -164,6 +213,9 @@ const VPET_SHELLS = [
     bodyClass: 'from-amber-900/80 via-yellow-950/85 to-slate-950 border-yellow-300/80',
     bezelClass: 'border-yellow-300/60 bg-slate-950/95',
     btnAccent: 'bg-yellow-500/25 border-yellow-300/75 text-yellow-100',
+    miniBody: 'from-yellow-200 via-amber-300 to-yellow-500 border-yellow-200 text-amber-950',
+    miniBtn: 'from-amber-700 to-amber-900 border-amber-950 text-yellow-100',
+    miniRune: 'text-amber-900',
     swatch: 'bg-gradient-to-br from-yellow-300 via-amber-400 to-amber-700'
   }
 ];
@@ -237,6 +289,16 @@ const getVpetDayKey = (nowMs = Date.now()) => {
   return `${y}-${m}-${day}`;
 };
 
+const formatVpetDuration = (ms) => {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${Math.max(1, mins)}m`;
+};
+
 const createDefaultVpet = (nowMs = Date.now()) => ({
   id: VPET_DOC_ID,
   recordKind: 'digivice_vpet',
@@ -251,9 +313,16 @@ const createDefaultVpet = (nowMs = Date.now()) => ({
   isSleeping: false,
   bond: 0,
   trainCount: 0,
+  battleWins: 0,
   coins: 20,
   dailyDate: getVpetDayKey(nowMs),
   dailyCoinsEarned: 0,
+  dailyCareCount: 0,
+  dailyTrainCount: 0,
+  dailyBattleWins: 0,
+  claimedDailyQuests: [],
+  activeExpedition: null,
+  lastSignalClaimAt: 0,
   streakDays: 1,
   lastCheckInDate: getVpetDayKey(nowMs),
   lastPetAt: 0,
@@ -276,6 +345,13 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
   const unlockedTokenFrames = Array.isArray(raw.unlockedTokenFrames)
     ? Array.from(new Set(['none', ...raw.unlockedTokenFrames]))
     : ['none'];
+  const exp = raw.activeExpedition && typeof raw.activeExpedition === 'object' && raw.activeExpedition.id
+    ? {
+        id: String(raw.activeExpedition.id),
+        startedAt: Number(raw.activeExpedition.startedAt) || nowMs,
+        endsAt: Number(raw.activeExpedition.endsAt) || nowMs
+      }
+    : null;
   return {
     ...base,
     ...raw,
@@ -291,9 +367,16 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     isSleeping: Boolean(raw.isSleeping),
     bond: Math.max(0, Math.floor(Number(raw.bond) || 0)),
     trainCount: Math.max(0, Math.floor(Number(raw.trainCount) || 0)),
+    battleWins: Math.max(0, Math.floor(Number(raw.battleWins) || 0)),
     coins: Math.max(0, Math.floor(Number(raw.coins) || 0)),
     dailyDate: raw.dailyDate || base.dailyDate,
     dailyCoinsEarned: Math.max(0, Math.floor(Number(raw.dailyCoinsEarned) || 0)),
+    dailyCareCount: Math.max(0, Math.floor(Number(raw.dailyCareCount) || 0)),
+    dailyTrainCount: Math.max(0, Math.floor(Number(raw.dailyTrainCount) || 0)),
+    dailyBattleWins: Math.max(0, Math.floor(Number(raw.dailyBattleWins) || 0)),
+    claimedDailyQuests: Array.isArray(raw.claimedDailyQuests) ? raw.claimedDailyQuests : [],
+    activeExpedition: exp,
+    lastSignalClaimAt: Number(raw.lastSignalClaimAt) || 0,
     streakDays: Math.max(1, Math.floor(Number(raw.streakDays) || 1)),
     lastCheckInDate: raw.lastCheckInDate || base.lastCheckInDate,
     lastPetAt: Number(raw.lastPetAt) || 0,
@@ -307,7 +390,7 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
   };
 };
 
-// Simula o tempo decorrido desde a última visita (Ritmo de Campanha suave, sem morte permanente)
+// Simula o tempo decorrido desde a última visita (Ritmo de Campanha Estendido, sem morte permanente)
 const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   const v = normalizeVpetState(rawVpet, nowMs);
   const elapsedMs = Math.max(0, nowMs - (Number(v.lastUpdatedAt) || nowMs));
@@ -343,28 +426,101 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   energy = Math.round(energy);
 
   const todayKey = getVpetDayKey(nowMs);
-  const dailyCoinsEarned = v.dailyDate === todayKey ? v.dailyCoinsEarned : 0;
+  const isSameDay = v.dailyDate === todayKey;
+  const dailyCoinsEarned = isSameDay ? v.dailyCoinsEarned : 0;
   const dailyCoinsRemaining = Math.max(0, VPET_DAILY_COIN_CAP - dailyCoinsEarned);
+  const dailyCareCount = isSameDay ? v.dailyCareCount : 0;
+  const dailyTrainCount = isSameDay ? v.dailyTrainCount : 0;
+  const dailyBattleWins = isSameDay ? v.dailyBattleWins : 0;
+  const claimedDailyQuests = isSameDay ? v.claimedDailyQuests : [];
 
   const stageIdx = Math.max(0, VPET_LINE_AGUMON.findIndex((s) => s.id === v.stageId));
   const stage = VPET_LINE_AGUMON[stageIdx] || VPET_LINE_AGUMON[0];
   const nextStage = VPET_LINE_AGUMON[stageIdx + 1] || null;
   const ageHours = Math.max(0, (nowMs - (Number(v.hatchedAt) || nowMs)) / 3600000);
 
+  // Barra de progressão detalhada da evolução
+  let evolutionProgress = {
+    overallPct: 100,
+    timePct: 100,
+    bondPct: 100,
+    trainPct: 100,
+    winsPct: 100,
+    remainingMs: 0,
+    remainingText: 'Estágio Máximo!'
+  };
+  if (nextStage) {
+    const timePct = Math.min(100, Math.round((ageHours / Math.max(1, nextStage.reqHours)) * 100));
+    const bondPct = Math.min(100, Math.round((v.bond / Math.max(1, nextStage.reqBond)) * 100));
+    const trainPct = Math.min(100, Math.round((v.trainCount / Math.max(1, nextStage.reqTrains)) * 100));
+    const winsPct = Math.min(100, Math.round((v.battleWins / Math.max(1, nextStage.reqWins)) * 100));
+    const remainingMs = Math.max(0, (nextStage.reqHours - ageHours) * 3600000);
+    evolutionProgress = {
+      overallPct: Math.round((timePct + bondPct + trainPct + winsPct) / 4),
+      timePct,
+      bondPct,
+      trainPct,
+      winsPct,
+      remainingMs,
+      remainingText: remainingMs <= 0 ? 'Tempo completo ✓' : `Faltam ${formatVpetDuration(remainingMs)}`
+    };
+  }
+
+  // Estado da Expedição no Digimundo
+  let expeditionState = null;
+  if (v.activeExpedition) {
+    const meta = VPET_EXPEDITIONS.find((e) => e.id === v.activeExpedition.id) || VPET_EXPEDITIONS[0];
+    const totalMs = Math.max(1000, v.activeExpedition.endsAt - v.activeExpedition.startedAt);
+    const remMs = Math.max(0, v.activeExpedition.endsAt - nowMs);
+    const pct = Math.min(100, Math.round(((totalMs - remMs) / totalMs) * 100));
+    expeditionState = {
+      active: true,
+      ready: remMs <= 0,
+      remainingMs: remMs,
+      remainingText: remMs <= 0 ? 'Pronta para resgate!' : formatVpetDuration(remMs),
+      pct,
+      meta
+    };
+  }
+
+  // Sinal Detectado! (disponível de início e depois a cada 3h)
+  const signalReady = !v.isSleeping && (
+    !v.lastSignalClaimAt || (nowMs - v.lastSignalClaimAt >= VPET_SIGNAL_COOLDOWN_MS)
+  );
+  const signalCooldownMs = v.lastSignalClaimAt
+    ? Math.max(0, VPET_SIGNAL_COOLDOWN_MS - (nowMs - v.lastSignalClaimAt))
+    : 0;
+
+  // Missões Diárias prontas para resgate
+  const dailyCounts = { dailyCareCount, dailyTrainCount, dailyBattleWins };
+  const hasClaimableQuest = VPET_DAILY_QUESTS.some(
+    (q) => (dailyCounts[q.field] || 0) >= q.target && !claimedDailyQuests.includes(q.id)
+  ) || (
+    VPET_DAILY_QUESTS.every((q) => claimedDailyQuests.includes(q.id)) &&
+    !claimedDailyQuests.includes('bonus_all')
+  );
+
   const canEvolve = Boolean(
     nextStage &&
     !v.isSleeping &&
+    !expeditionState?.active &&
     ageHours >= nextStage.reqHours &&
     v.bond >= nextStage.reqBond &&
-    v.trainCount >= nextStage.reqTrains
+    v.trainCount >= nextStage.reqTrains &&
+    v.battleWins >= nextStage.reqWins
   );
 
   const needsCare = !v.isSleeping && (hunger <= 35 || hygiene <= 35 || poopCount > 0 || happiness <= 35);
+  const hasAlert = Boolean(needsCare || canEvolve || expeditionState?.ready || signalReady || hasClaimableQuest);
+
   let mood = 'normal';
   let moodLabel = 'Tranquilo';
   if (v.isSleeping) {
     mood = 'sleeping';
     moodLabel = energy >= 98 ? 'Descansado! Pode acordar ☀️' : 'Dormindo (Zzz...)';
+  } else if (expeditionState?.active) {
+    mood = expeditionState.ready ? 'happy' : 'normal';
+    moodLabel = expeditionState.ready ? `Voltou da ${expeditionState.meta.name}! 🎁` : `Explorando ${expeditionState.meta.name}...`;
   } else if (hunger <= 20 || hygiene <= 20 || poopCount >= 2) {
     mood = 'grumpy';
     moodLabel = poopCount >= 2 ? 'Precisando de limpeza!' : hunger <= 20 ? 'Com muita fome!' : 'Precisa de cuidados!';
@@ -372,6 +528,10 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     mood = 'happy';
     moodLabel = 'Em Sintonia!';
   }
+
+  // Poder de combate do parceiro na Arena Digital
+  const combatMaxHp = (stage.baseHp || 38) + Math.floor(v.bond / 15) * 2 + Math.floor(v.trainCount / 3);
+  const combatAtk = (stage.baseAtk || 8) + Math.floor(v.bond / 35) + Math.floor(v.trainCount / 6);
 
   return {
     ...v,
@@ -383,14 +543,26 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     dailyDate: todayKey,
     dailyCoinsEarned,
     dailyCoinsRemaining,
+    dailyCareCount,
+    dailyTrainCount,
+    dailyBattleWins,
+    claimedDailyQuests,
     stage,
     stageIdx,
     nextStage,
     ageHours,
+    evolutionProgress,
+    expeditionState,
+    signalReady,
+    signalCooldownMs,
+    hasClaimableQuest,
+    hasAlert,
     canEvolve,
     needsCare,
     mood,
-    moodLabel
+    moodLabel,
+    combatMaxHp,
+    combatAtk
   };
 };
 const OFFICIAL_DISCORD_URL = 'https://discord.gg/5Urv6Rgvwu';
@@ -5408,6 +5580,7 @@ export default function App() {
     return createDefaultVpet();
   });
   const [vpetClock, setVpetClock] = useState(() => Date.now());
+  const [vpetInitialTab, setVpetInitialTab] = useState('care');
   const lastLocalVpetSaveAtRef = useRef(0);
   const [damageRollModal, setDamageRollModal] = useState(null); // { atk, selectedMod }
   const [hitRollModal, setHitRollModal] = useState(null); // { title, sourceLabel, attrLabel, baseBonus, mode, extraBonus, rollFormula }
@@ -10534,7 +10707,7 @@ export default function App() {
                     { id: 'home', label: 'Início', icon: Home, liveDot: onlineTables.some((t) => t.status === 'live') },
                     { id: 'sheet', label: 'Ficha', icon: FileText, count: isViewingCampaignSheet ? null : sheets.length, countTone: 'cyan' },
                     { id: 'campaigns', label: 'Mesas', icon: Users, count: campaigns.length, countTone: 'purple' },
-                    { id: 'vpet', label: 'V-Pet', icon: Sparkles, alertDot: vpetSnapshot.needsCare || vpetSnapshot.canEvolve },
+                    { id: 'vpet', label: 'V-Pet', icon: Sparkles, alertDot: vpetSnapshot.hasAlert },
                     { id: 'community', label: 'Digi-Blog', icon: Dna, badge: communityPosts.length },
                     { id: 'system', label: 'O Sistema', icon: BookMarked }
                   ].map((tab) => {
@@ -14052,6 +14225,7 @@ export default function App() {
           {activeTab === 'vpet' && (
             <DigiviceVpetSection
               vpetSnapshot={vpetSnapshot}
+              initialSubTab={vpetInitialTab}
               user={user}
               onUpdateVpet={handleSaveVpet}
               onRequireLogin={() => setAuthModalOpen(true)}
@@ -14834,6 +15008,19 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* MINI DIGIVICE FLUTUANTE ESTILO TAMAGOTCHI (CANTO INFERIOR DIREITO — OCULTO NO VTT E NA ABA V-PET) */}
+      {!isVttMode && activeTab !== 'vpet' && (
+        <FloatingDigiviceWidget
+          vpetSnapshot={vpetSnapshot}
+          onOpenVpet={(initialSubTab = 'care') => {
+            setVpetInitialTab(initialSubTab);
+            setActiveTab('vpet');
+          }}
+          onUpdateVpet={handleSaveVpet}
+          showToast={showToast}
+        />
       )}
     </div>
   );
@@ -30058,58 +30245,6 @@ function HomePortalSection({
       </section>
 
       {/* ================================================================== */}
-      {/* 1.2 DIGIVICE V-PET BETA (MASCOTE DA CONTA • RITMO DE CAMPANHA)     */}
-      {/* ================================================================== */}
-      {vpetSnapshot && (
-        <section className="rounded-3xl bg-gradient-to-r from-slate-900 via-cyan-950/35 to-orange-950/30 border border-cyan-500/35 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="relative w-16 h-16 rounded-2xl bg-slate-950/90 border-2 border-cyan-400/50 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
-              <VpetSpriteImage
-                stage={vpetSnapshot.stage}
-                animState={vpetSnapshot.isSleeping ? 'sleep' : vpetSnapshot.mood === 'grumpy' ? 'sad' : 'idle'}
-                className="w-14 h-14 object-contain"
-              />
-              {(vpetSnapshot.needsCare || vpetSnapshot.canEvolve) && (
-                <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
-              )}
-            </div>
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">
-                  Digivice V-Pet • Beta
-                </span>
-                <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1">
-                  <Coins className="w-3.5 h-3.5" /> {vpetSnapshot.coins} Digi-Moedas
-                </span>
-                {vpetSnapshot.canEvolve && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-500 text-slate-950 animate-pulse">
-                    Pronto para Digievoluir!
-                  </span>
-                )}
-              </div>
-              <h3 className="text-sm sm:text-base font-black text-white truncate">
-                {vpetSnapshot.nickname} <span className="text-xs font-bold text-slate-400">({vpetSnapshot.stage.stageLabel})</span>
-              </h3>
-              <p className="text-xs text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                <span>Humor: <strong className="text-cyan-200">{vpetSnapshot.moodLabel}</strong></span>
-                <span>• Fome {vpetSnapshot.hunger}%</span>
-                <span>• Higiene {vpetSnapshot.hygiene}%</span>
-                <span>• Vínculo {vpetSnapshot.bond}</span>
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onGoToTab?.('vpet')}
-            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-orange-500 hover:from-cyan-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg transition shrink-0"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>{vpetSnapshot.canEvolve ? 'Digievoluir Agora!' : 'Abrir Digivice V-Pet'}</span>
-          </button>
-        </section>
-      )}
-
-      {/* ================================================================== */}
       {/* 1.5 ACESSO RÁPIDO — MINHAS MESAS (QUANDO LOGADO E COM MESAS)       */}
       {/* ================================================================== */}
       {user && campaigns.length > 0 && (
@@ -31786,6 +31921,47 @@ function VpetSpriteImage({
   );
 }
 
+function VpetEnemySprite({ enemy, className = 'w-20 h-20 object-contain', facing = 'left' }) {
+  const enemyId = enemy?.id || 'goblimon';
+  const apiName = enemy?.apiName || enemy?.name || 'Goblimon';
+  const [srcList, setSrcList] = useState([]);
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const base = [
+      `/vpet/enemy_${enemyId}.gif`,
+      `/vpet/enemy_${enemyId}.png`,
+      `/tokens/${enemyId}.png`
+    ];
+    setSrcList(base);
+    setIdx(0);
+    resolveDigimonImage(apiName).then((apiUrl) => {
+      if (!active || !apiUrl) return;
+      setSrcList((prev) => (prev.includes(apiUrl) ? prev : [...prev, apiUrl]));
+    });
+    return () => { active = false; };
+  }, [enemyId, apiName]);
+
+  const currentUrl = srcList[idx] || '';
+  const flipStyle = facing === 'left' && currentUrl.startsWith('/') ? { transform: 'scaleX(-1)' } : undefined;
+  const pixelStyle = currentUrl.startsWith('/') ? { imageRendering: 'pixelated' } : undefined;
+
+  if (!currentUrl) {
+    return <span className="text-3xl select-none">{enemy?.emoji || '👾'}</span>;
+  }
+  return (
+    <img
+      src={currentUrl}
+      alt={enemy?.name || 'Oponente'}
+      draggable={false}
+      onError={() => setIdx((prev) => prev + 1)}
+      style={{ ...flipStyle, ...pixelStyle }}
+      className={className}
+    />
+  );
+}
+
 function VpetAuxGif({ src, fallbackEmoji, alt = '', className = 'w-7 h-7 object-contain' }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => { setFailed(false); }, [src]);
@@ -31804,11 +31980,371 @@ function VpetAuxGif({ src, fallbackEmoji, alt = '', className = 'w-7 h-7 object-
   );
 }
 
+// Auxiliar compartilhado: registra ganho diário com teto de 50 Digi-Moedas + streak + missões
+const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap = 0, bondGain = 0, extra = {} }) => {
+  const todayKey = getVpetDayKey(now);
+  const yesterdayKey = getVpetDayKey(now - 86400000);
+  let streakDays = live.streakDays;
+  let checkInBonus = 0;
+  if (live.lastCheckInDate !== todayKey) {
+    streakDays = live.lastCheckInDate === yesterdayKey ? live.streakDays + 1 : 1;
+    checkInBonus = 10;
+  }
+  const sameDay = live.dailyDate === todayKey;
+  const alreadyEarned = sameDay ? live.dailyCoinsEarned : 0;
+  const roomLeft = Math.max(0, VPET_DAILY_COIN_CAP - alreadyEarned);
+  const totalWanted = Math.max(0, coinsReward + checkInBonus);
+  const cappedCoins = Math.min(roomLeft, totalWanted);
+  const grantedCoins = cappedCoins + Math.max(0, bonusCoinsBypassCap);
+
+  return {
+    patch: {
+      ...live,
+      dailyCareCount: sameDay ? live.dailyCareCount : 0,
+      dailyTrainCount: sameDay ? live.dailyTrainCount : 0,
+      dailyBattleWins: sameDay ? live.dailyBattleWins : 0,
+      claimedDailyQuests: sameDay ? live.claimedDailyQuests : [],
+      ...extra,
+      bond: live.bond + bondGain,
+      coins: live.coins + grantedCoins,
+      dailyDate: todayKey,
+      dailyCoinsEarned: alreadyEarned + cappedCoins,
+      streakDays,
+      lastCheckInDate: todayKey
+    },
+    grantedCoins,
+    cappedCoins,
+    checkInBonus,
+    hitCap: totalWanted > 0 && cappedCoins === 0 && bonusCoinsBypassCap === 0
+  };
+};
+
 // ============================================================================
-// SUBCOMPONENTE: DIGIVICE V-PET BETA (1 POR CONTA • RITMO DE CAMPANHA)
+// SUBCOMPONENTE: MINI DIGIVICE FLUTUANTE ESTILO TAMAGOTCHI (CANTO INFERIOR DIREITO)
 // ============================================================================
-function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin, showToast }) {
-  const [subTab, setSubTab] = useState('care'); // 'care' | 'shop'
+function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showToast }) {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(LOCAL_VPET_MINI_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [miniWalkX, setMiniWalkX] = useState(50);
+  const [miniFacing, setMiniFacing] = useState('right');
+  const [miniWalking, setMiniWalking] = useState(false);
+  const [miniFx, setMiniFx] = useState(null);
+
+  const toggleCollapsed = (nextVal) => {
+    setCollapsed(nextVal);
+    try { localStorage.setItem(LOCAL_VPET_MINI_KEY, nextVal ? '1' : '0'); } catch {}
+  };
+
+  useEffect(() => {
+    if (collapsed || vpetSnapshot.isSleeping) {
+      setMiniWalking(false);
+      return;
+    }
+    let stopT = null;
+    const t = setInterval(() => {
+      if (vpetSnapshot.mood === 'grumpy' && Math.random() < 0.65) return;
+      setMiniWalkX((prev) => {
+        const next = Math.max(24, Math.min(76, prev + (Math.random() > 0.5 ? 1 : -1) * (14 + Math.round(Math.random() * 16))));
+        setMiniFacing(next >= prev ? 'right' : 'left');
+        return next;
+      });
+      setMiniWalking(true);
+      if (stopT) clearTimeout(stopT);
+      stopT = setTimeout(() => setMiniWalking(false), 1400);
+    }, 3400);
+    return () => {
+      clearInterval(t);
+      if (stopT) clearTimeout(stopT);
+    };
+  }, [collapsed, vpetSnapshot.isSleeping, vpetSnapshot.mood]);
+
+  const flashMiniFx = (emoji) => {
+    setMiniFx({ emoji, key: Date.now() });
+    setTimeout(() => setMiniFx(null), 1200);
+  };
+
+  const handleQuickFeedOrClean = (e) => {
+    e.stopPropagation();
+    if (vpetSnapshot.isSleeping) {
+      onUpdateVpet((live) => ({ ...live, isSleeping: false }));
+      showToast(`☀️ ${vpetSnapshot.nickname} acordou!`, 'info');
+      return;
+    }
+    const now = Date.now();
+    const live = simulateVpetElapsed(vpetSnapshot, now);
+    if (live.poopCount > 0 || live.hygiene <= 45) {
+      const res = applyVpetCareReward(live, now, {
+        coinsReward: live.hygiene < 90 || live.poopCount > 0 ? 8 : 0,
+        bondGain: 3,
+        extra: {
+          hygiene: 100,
+          poopCount: 0,
+          happiness: Math.min(100, live.happiness + 6),
+          dailyCareCount: live.dailyCareCount + 1
+        }
+      });
+      onUpdateVpet(res.patch);
+      flashMiniFx('✨');
+      showToast(`✨ Digivice limpo!${res.grantedCoins > 0 ? ` +${res.grantedCoins} 🪙` : ''}`, 'success');
+      return;
+    }
+    if (live.hunger < 98) {
+      const res = applyVpetCareReward(live, now, {
+        coinsReward: live.hunger < 95 ? 6 : 0,
+        bondGain: 3,
+        extra: {
+          hunger: Math.min(100, live.hunger + 28),
+          happiness: Math.min(100, live.happiness + 4),
+          dailyCareCount: live.dailyCareCount + 1
+        }
+      });
+      onUpdateVpet(res.patch);
+      flashMiniFx('🍖');
+      showToast(`🍖 ${live.nickname} alimentado!${res.grantedCoins > 0 ? ` +${res.grantedCoins} 🪙` : ''}`, 'success');
+      return;
+    }
+    showToast(`${live.nickname} já está bem alimentado e limpo! Abra o Digivice para treinar ou batalhar.`, 'info');
+  };
+
+  const shell = VPET_SHELLS.find((s) => s.id === vpetSnapshot.equippedShell) || VPET_SHELLS[0];
+  const miniAnimState = vpetSnapshot.isSleeping
+    ? 'sleep'
+    : miniFx
+      ? 'happy'
+      : miniWalking
+        ? 'walk'
+        : vpetSnapshot.mood === 'grumpy'
+          ? 'sad'
+          : 'idle';
+
+  if (collapsed) {
+    return (
+      <div className="fixed bottom-4 right-4 z-40">
+        <button
+          type="button"
+          onClick={() => toggleCollapsed(false)}
+          title="Expandir Mini Digivice V-Pet"
+          className={`relative group flex items-center gap-2 pl-2 pr-3 py-2 rounded-full border-2 bg-gradient-to-br shadow-2xl hover:scale-105 transition ${shell.miniBody}`}
+        >
+          <div className="w-10 h-10 rounded-full bg-[#132a2e] border-2 border-slate-900 flex items-center justify-center overflow-hidden shadow-inner">
+            <VpetSpriteImage stage={vpetSnapshot.stage} animState={miniAnimState} className="w-9 h-9 object-contain" />
+          </div>
+          <div className="text-left leading-tight">
+            <div className="text-[11px] font-black">{vpetSnapshot.nickname}</div>
+            <div className="text-[9px] font-bold opacity-80">
+              {vpetSnapshot.canEvolve
+                ? '✨ Evoluir!'
+                : vpetSnapshot.expeditionState?.ready
+                  ? '🎁 Expedição!'
+                  : vpetSnapshot.signalReady
+                    ? '📡 Sinal!'
+                    : `Evo ${vpetSnapshot.evolutionProgress.overallPct}%`}
+            </div>
+          </div>
+          {vpetSnapshot.hasAlert && (
+            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-slate-950 animate-pulse" />
+          )}
+        </button>
+      </div>
+    );
+  }
+
+  const evo = vpetSnapshot.evolutionProgress;
+
+  return (
+    <div className="fixed bottom-4 right-4 z-40 select-none">
+      {/* CONJUNTO DIGIVICE CLÁSSICO ADVENTURE */}
+      <div className="relative pt-4">
+        {/* Antena preta clássica no canto superior esquerdo */}
+        <div
+          className="absolute top-0 left-5 w-3.5 h-8 bg-gradient-to-b from-slate-800 via-slate-950 to-slate-800 border border-slate-600 rounded-t-full -rotate-[28deg] origin-bottom shadow-md pointer-events-none"
+          aria-hidden="true"
+        >
+          <div className="w-full h-[2px] bg-slate-600/80 mt-2" />
+          <div className="w-full h-[2px] bg-slate-600/80 mt-1.5" />
+        </div>
+
+        {/* Pinos decorativos do topo do Digivice */}
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 flex items-center gap-12 pointer-events-none" aria-hidden="true">
+          <div className="w-2.5 h-3 rounded-t-md bg-slate-300/70 border border-slate-500/50" />
+          <div className="w-2.5 h-3 rounded-t-md bg-slate-300/70 border border-slate-500/50" />
+        </div>
+
+        {/* Botão discreto de minimizar no topo direito */}
+        <button
+          type="button"
+          onClick={() => toggleCollapsed(true)}
+          title="Recolher Mini Digivice"
+          className="absolute top-1.5 right-1 z-20 w-6 h-6 rounded-full bg-slate-950/90 hover:bg-slate-800 border border-slate-600 text-slate-300 hover:text-white flex items-center justify-center shadow"
+        >
+          <Minimize2 className="w-3 h-3" />
+        </button>
+
+        {/* Alerta flutuante no topo (Evolução / Expedição / Sinal) */}
+        {(vpetSnapshot.canEvolve || vpetSnapshot.expeditionState?.ready || vpetSnapshot.signalReady) && (
+          <button
+            type="button"
+            onClick={() => onOpenVpet(vpetSnapshot.expeditionState?.ready ? 'expeditions' : 'care')}
+            className="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-[9px] font-black uppercase shadow-lg border border-amber-200 whitespace-nowrap animate-bounce"
+          >
+            {vpetSnapshot.canEvolve
+              ? '✨ Digievoluir!'
+              : vpetSnapshot.expeditionState?.ready
+                ? '🎁 Resgatar Expedição!'
+                : '📡 Sinal Detectado!'}
+          </button>
+        )}
+
+        {/* CARCAÇA ARREDONDADA DO DIGIVICE */}
+        <div
+          className={`relative w-[244px] rounded-[2.4rem] border-2 bg-gradient-to-br p-3 shadow-[0_14px_34px_rgba(0,0,0,0.65)] ${shell.miniBody}`}
+        >
+          {/* Runas Digitais no topo do aro */}
+          <div className={`text-center text-[8px] font-mono font-black tracking-[0.22em] opacity-80 mb-1.5 ${shell.miniRune}`}>
+            ◂ ◈ ⟐ DIGIVICE S ⟐ ◈ ▸
+          </div>
+
+          {/* CORPO CENTRAL: BOTÃO ESQUERDO + ARO CIRCULAR LCD + 2 BOTÕES OVAIS DIREITOS */}
+          <div className="flex items-center justify-between gap-2">
+            {/* Botão Circular Esquerdo (Ação Rápida: Alimentar / Limpar / Acordar) */}
+            <button
+              type="button"
+              onClick={handleQuickFeedOrClean}
+              title={
+                vpetSnapshot.isSleeping
+                  ? 'Acordar parceiro'
+                  : vpetSnapshot.poopCount > 0 || vpetSnapshot.hygiene <= 45
+                    ? 'Limpar tela rapidamente'
+                    : 'Alimentar rapidamente'
+              }
+              className={`w-10 h-10 rounded-full border-2 bg-gradient-to-b shadow-md active:scale-95 transition flex items-center justify-center shrink-0 text-sm ${shell.miniBtn}`}
+            >
+              {vpetSnapshot.isSleeping ? '☀️' : (vpetSnapshot.poopCount > 0 || vpetSnapshot.hygiene <= 45) ? '✨' : '🍖'}
+            </button>
+
+            {/* ARO CIRCULAR COM CIRCUITOS + TELINHA LCD QUADRADA */}
+            <div
+              onClick={() => onOpenVpet('care')}
+              title="Clique para abrir o Digivice completo"
+              className="relative w-[112px] h-[112px] rounded-full bg-slate-950 border-[3px] border-slate-800 shadow-inner flex items-center justify-center cursor-pointer group shrink-0"
+              style={{
+                backgroundImage: 'repeating-conic-gradient(rgba(148,163,184,0.16) 0deg 12deg, transparent 12deg 24deg)'
+              }}
+            >
+              {/* Tela LCD quadrada clássica */}
+              <div
+                className={`relative w-[84px] h-[84px] rounded-lg overflow-hidden border-2 transition-colors ${
+                  vpetSnapshot.isSleeping
+                    ? 'bg-[#091524] border-indigo-400/50'
+                    : 'bg-gradient-to-b from-[#7fa194] via-[#8eb0a2] to-[#6d8e81] border-slate-900 shadow-inner'
+                }`}
+                style={{
+                  backgroundImage: vpetSnapshot.isSleeping
+                    ? 'linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)'
+                    : 'linear-gradient(rgba(0,0,0,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,0.08) 1px, transparent 1px)',
+                  backgroundSize: '8px 8px'
+                }}
+              >
+                {/* Chão sutil */}
+                <div className="absolute bottom-0 inset-x-0 h-2.5 bg-black/15" />
+
+                {/* Cocôs na mini LCD */}
+                {vpetSnapshot.poopCount > 0 && (
+                  <div className="absolute bottom-1 right-1 flex items-end gap-0.5 z-10">
+                    {Array.from({ length: Math.min(2, vpetSnapshot.poopCount) }).map((_, idx) => (
+                      <VpetAuxGif key={idx} src="/vpet/vpet_poop.gif" fallbackEmoji="💩" className="w-4 h-4 object-contain" />
+                    ))}
+                  </div>
+                )}
+
+                {/* FX rápido */}
+                {miniFx && (
+                  <div key={miniFx.key} className="absolute top-1 left-1/2 -translate-x-1/2 text-base z-20 animate-bounce">
+                    {miniFx.emoji}
+                  </div>
+                )}
+
+                {/* Zzz dormindo */}
+                {vpetSnapshot.isSleeping && (
+                  <div className="absolute top-1 right-1.5 text-[9px] font-black text-indigo-200 animate-pulse">Zzz</div>
+                )}
+
+                {/* Sprite ao vivo na mini LCD */}
+                <div
+                  className="absolute bottom-1 -translate-x-1/2 transition-all duration-[1400ms] ease-in-out"
+                  style={{ left: `${miniWalkX}%` }}
+                >
+                  <VpetSpriteImage
+                    stage={vpetSnapshot.stage}
+                    animState={miniAnimState}
+                    facing={miniFacing}
+                    className="w-16 h-16 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2 Botões Ovais Empilhados à Direita (Arena & Abrir Completo) */}
+            <div className="flex flex-col gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenVpet('arena')}
+                title="Abrir Arena de Batalha Digital"
+                className={`w-10 h-6 rounded-full border-2 bg-gradient-to-b shadow-md active:scale-95 transition flex items-center justify-center text-[11px] ${shell.miniBtn}`}
+              >
+                ⚔️
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenVpet('care')}
+                title="Abrir Digivice Completo (Status, Expedições e Loja)"
+                className={`w-10 h-6 rounded-full border-2 bg-gradient-to-b shadow-md active:scale-95 transition flex items-center justify-center text-[11px] ${shell.miniBtn}`}
+              >
+                ⚡
+              </button>
+            </div>
+          </div>
+
+          {/* RODAPÉ COMPACTO: NOME, MOEDAS E BARRA DE PROGRESSO DA EVOLUÇÃO */}
+          <div
+            onClick={() => onOpenVpet('care')}
+            className="mt-2 px-2 py-1.5 rounded-2xl bg-slate-950/85 border border-black/40 text-white cursor-pointer hover:bg-slate-900/95 transition space-y-1"
+          >
+            <div className="flex items-center justify-between text-[10px] font-extrabold gap-1">
+              <span className="truncate">{vpetSnapshot.nickname}</span>
+              <span className="text-amber-300 shrink-0">🪙 {vpetSnapshot.coins}</span>
+            </div>
+            <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full bg-gradient-to-r transition-all duration-500 ${
+                  vpetSnapshot.canEvolve ? 'from-amber-400 to-rose-500' : 'from-cyan-400 to-orange-400'
+                }`}
+                style={{ width: `${evo.overallPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[9px] text-slate-300 font-bold">
+              <span>{vpetSnapshot.nextStage ? `Próx: ${vpetSnapshot.nextStage.name}` : '🏆 Mega Máximo'}</span>
+              <span className="text-cyan-300">
+                {vpetSnapshot.nextStage ? `${evo.overallPct}% • ${evo.remainingText}` : '100%'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: DIGIVICE V-PET V2 (CUIDADOS + ARENA + EXPEDIÇÕES + MISSÕES + LOJA)
+// ============================================================================
+function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpdateVpet, onRequireLogin, showToast }) {
+  const [subTab, setSubTab] = useState(initialSubTab || 'care'); // 'care' | 'arena' | 'expeditions' | 'shop'
   const [editingNick, setEditingNick] = useState(false);
   const [nickInput, setNickInput] = useState(vpetSnapshot.nickname || 'Agumon');
   const [walkX, setWalkX] = useState(50);
@@ -31824,19 +32360,27 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
   const trainDirRef = useRef(1);
   const isTrainingActive = Boolean(trainingGame);
 
+  // Arena de Batalha Digital (na própria tela LCD)
+  const [battleState, setBattleState] = useState(null);
+  // battleState = { enemy, playerHp, playerMaxHp, enemyHp, enemyMaxHp, charge, autoMode, turnBusy, phase: 'fight'|'win'|'lose', playerAnim, enemyHit, projectile, log, isSignalBonus }
+  const battleAutoTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (initialSubTab) setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
   useEffect(() => {
     if (!editingNick) setNickInput(vpetSnapshot.nickname || vpetSnapshot.stage.name);
   }, [vpetSnapshot.nickname, vpetSnapshot.stage.name, editingNick]);
 
-  // Patrulha autônoma na tela LCD (alterna entre andar e descansar parado)
+  // Patrulha autônoma na tela LCD
   useEffect(() => {
-    if (vpetSnapshot.isSleeping || isTrainingActive || isEvolvingAnim) {
+    if (vpetSnapshot.isSleeping || isTrainingActive || isEvolvingAnim || battleState) {
       setIsWalking(false);
       return;
     }
     let stopTimer = null;
     const timer = setInterval(() => {
-      // Se estiver muito triste/com fome, caminha bem menos e fica emburrado
       if (vpetSnapshot.mood === 'grumpy' && Math.random() < 0.65) return;
       setWalkX((prev) => {
         const target = Math.max(18, Math.min(82, prev + (Math.random() > 0.5 ? 1 : -1) * (12 + Math.round(Math.random() * 18))));
@@ -31851,9 +32395,9 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
       clearInterval(timer);
       if (stopTimer) clearTimeout(stopTimer);
     };
-  }, [vpetSnapshot.isSleeping, vpetSnapshot.mood, isTrainingActive, isEvolvingAnim]);
+  }, [vpetSnapshot.isSleeping, vpetSnapshot.mood, isTrainingActive, isEvolvingAnim, Boolean(battleState)]);
 
-  // Loop 60fps da barra do mini-game de Treino
+  // Loop 60fps do mini-game de Treino
   useEffect(() => {
     if (!isTrainingActive) return;
     let rafId = null;
@@ -31891,38 +32435,6 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
     }, durationMs);
   }, []);
 
-  // Auxiliar síncrono: aplica streak diário + teto de 50 Digi-Moedas/dia
-  const buildCarePatch = useCallback((live, now, { coinsReward = 0, bondGain = 0, extra = {} }) => {
-    const todayKey = getVpetDayKey(now);
-    const yesterdayKey = getVpetDayKey(now - 86400000);
-    let streakDays = live.streakDays;
-    let checkInBonus = 0;
-    if (live.lastCheckInDate !== todayKey) {
-      streakDays = live.lastCheckInDate === yesterdayKey ? live.streakDays + 1 : 1;
-      checkInBonus = 10;
-    }
-    const alreadyEarned = live.dailyDate === todayKey ? live.dailyCoinsEarned : 0;
-    const roomLeft = Math.max(0, VPET_DAILY_COIN_CAP - alreadyEarned);
-    const totalWanted = Math.max(0, coinsReward + checkInBonus);
-    const grantedCoins = Math.min(roomLeft, totalWanted);
-
-    return {
-      patch: {
-        ...live,
-        ...extra,
-        bond: live.bond + bondGain,
-        coins: live.coins + grantedCoins,
-        dailyDate: todayKey,
-        dailyCoinsEarned: alreadyEarned + grantedCoins,
-        streakDays,
-        lastCheckInDate: todayKey
-      },
-      grantedCoins,
-      checkInBonus,
-      hitCap: totalWanted > 0 && grantedCoins === 0
-    };
-  }, []);
-
   const handleFeed = () => {
     if (vpetSnapshot.isSleeping) {
       showToast('Seu Digimon está dormindo! Acorde-o primeiro.', 'info');
@@ -31935,12 +32447,13 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
       return;
     }
     const reward = live.hunger < 95 ? 6 : 0;
-    const res = buildCarePatch(live, now, {
+    const res = applyVpetCareReward(live, now, {
       coinsReward: reward,
       bondGain: 3,
       extra: {
         hunger: Math.min(100, live.hunger + 28),
-        happiness: Math.min(100, live.happiness + 4)
+        happiness: Math.min(100, live.happiness + 4),
+        dailyCareCount: live.dailyCareCount + 1
       }
     });
     onUpdateVpet(res.patch);
@@ -31964,13 +32477,14 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
       return;
     }
     const reward = live.hygiene < 90 || live.poopCount > 0 ? 8 : 0;
-    const res = buildCarePatch(live, now, {
+    const res = applyVpetCareReward(live, now, {
       coinsReward: reward,
       bondGain: 3,
       extra: {
         hygiene: 100,
         poopCount: 0,
-        happiness: Math.min(100, live.happiness + 6)
+        happiness: Math.min(100, live.happiness + 6),
+        dailyCareCount: live.dailyCareCount + 1
       }
     });
     onUpdateVpet(res.patch);
@@ -31991,7 +32505,7 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
     const live = simulateVpetElapsed(vpetSnapshot, now);
     const cooldownMs = 15 * 60 * 1000;
     const onCooldown = now - (Number(live.lastPetAt) || 0) < cooldownMs;
-    const res = buildCarePatch(live, now, {
+    const res = applyVpetCareReward(live, now, {
       coinsReward: onCooldown ? 0 : 5,
       bondGain: onCooldown ? 0 : 4,
       extra: {
@@ -32007,13 +32521,17 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
       const minsLeft = Math.max(1, Math.ceil((cooldownMs - (now - live.lastPetAt)) / 60000));
       showToast(`❤️ Carinho feito! Próximo bônus de moedas/vínculo em ~${minsLeft} min.`, 'info');
     } else if (res.hitCap) {
-      showToast(`❤️ Carinho feito! +4 Vínculo (teto diário de moedas atingido).`, 'info');
+      showToast('❤️ Carinho feito! +4 Vínculo (teto diário de moedas atingido).', 'info');
     }
   };
 
   const handleStartTraining = () => {
     if (vpetSnapshot.isSleeping) {
       showToast('Acorde seu Digimon antes de treinar!', 'info');
+      return;
+    }
+    if (vpetSnapshot.expeditionState?.active) {
+      showToast('Seu parceiro está em expedição! Aguarde ou resgate primeiro.', 'info');
       return;
     }
     if (vpetSnapshot.energy < 18) {
@@ -32044,14 +32562,15 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
     const bondGain = isPerfect ? 10 : isGood ? 6 : 2;
     const trainDelta = isPerfect || isGood ? 1 : 0;
 
-    const res = buildCarePatch(live, now, {
+    const res = applyVpetCareReward(live, now, {
       coinsReward,
       bondGain,
       extra: {
         energy: Math.max(0, live.energy - 18),
         hunger: Math.max(0, live.hunger - 10),
         happiness: Math.min(100, live.happiness + (isPerfect ? 10 : isGood ? 5 : 0)),
-        trainCount: live.trainCount + trainDelta
+        trainCount: live.trainCount + trainDelta,
+        dailyTrainCount: live.dailyTrainCount + trainDelta
       }
     });
     onUpdateVpet(res.patch);
@@ -32074,9 +32593,8 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
       triggerFx({ type: 'train_miss', emoji: '💨', text: 'Quase! +2 Vínculo' }, 1300);
       showToast(`💨 Quase acertou o alvo! Ganhou +2 Vínculo e +${res.grantedCoins} Digi-Moedas mesmo assim.`, 'info');
     }
-  }, [isTrainingActive, vpetSnapshot, buildCarePatch, onUpdateVpet, triggerFx, showToast]);
+  }, [isTrainingActive, vpetSnapshot, onUpdateVpet, triggerFx, showToast]);
 
-  // Atalho Espaço para disparar durante o mini-game de treino no PC
   useEffect(() => {
     if (!isTrainingActive) return;
     const onKeyDown = (e) => {
@@ -32090,7 +32608,11 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
   }, [isTrainingActive, handleFireTraining]);
 
   const handleToggleSleep = () => {
-    if (isTrainingActive || isEvolvingAnim) return;
+    if (isTrainingActive || isEvolvingAnim || battleState) return;
+    if (vpetSnapshot.expeditionState?.active) {
+      showToast('Espere a expedição terminar para colocar seu parceiro para dormir!', 'info');
+      return;
+    }
     const goingToSleep = !vpetSnapshot.isSleeping;
     onUpdateVpet((live) => ({ ...live, isSleeping: goingToSleep }));
     showToast(
@@ -32099,6 +32621,294 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
         : `☀️ Bom dia! ${vpetSnapshot.nickname} acordou pronto para ação.`,
       'info'
     );
+  };
+
+  // --- SINAL DETECTADO! (EVENTO ALEATÓRIO A CADA 3 HORAS) ---
+  const handleInterceptSignal = () => {
+    if (!vpetSnapshot.signalReady) {
+      showToast(`Próximo sinal digital em ${formatVpetDuration(vpetSnapshot.signalCooldownMs)}.`, 'info');
+      return;
+    }
+    const now = Date.now();
+    const live = simulateVpetElapsed(vpetSnapshot, now);
+    const roll = Math.random();
+    if (roll < 0.65 || live.energy < 15 || live.expeditionState?.active) {
+      const bonusCoins = 8 + Math.floor(Math.random() * 8); // 8..15 moedas extras!
+      const res = applyVpetCareReward(live, now, {
+        bonusCoinsBypassCap: bonusCoins,
+        bondGain: 8,
+        extra: { lastSignalClaimAt: now }
+      });
+      onUpdateVpet(res.patch);
+      triggerFx({ type: 'pet', emoji: '📡', text: `Pacote de Dados! +${bonusCoins} 🪙` }, 1800);
+      showToast(`📡 Sinal interceptado! Você encontrou um Pacote de Dados Perdido: +${bonusCoins} Digi-Moedas e +8 Vínculo!`, 'success');
+    } else {
+      // Invasor Selvagem com recompensa bônus!
+      onUpdateVpet((cur) => ({ ...cur, lastSignalClaimAt: now }));
+      const matchingPool = VPET_ARENA_OPPONENTS.filter((o) => o.tier <= live.stageIdx);
+      const invader = matchingPool[Math.floor(Math.random() * matchingPool.length)] || VPET_ARENA_OPPONENTS[0];
+      setSubTab('arena');
+      startArenaBattle(invader, true);
+      showToast(`🚨 INVASOR DETECTADO! Derrote ${invader.name} para ganhar recompensa bônus!`, 'info');
+    }
+  };
+
+  // --- ARENA DE BATALHA DIGITAL ---
+  const startArenaBattle = (enemy, isSignalBonus = false) => {
+    if (vpetSnapshot.isSleeping) {
+      showToast('Acorde seu Digimon antes de entrar na Arena!', 'info');
+      return;
+    }
+    if (vpetSnapshot.expeditionState?.active) {
+      showToast('Seu Digimon está em expedição! Resgate-o primeiro.', 'info');
+      return;
+    }
+    const cost = isSignalBonus ? 10 : (enemy.energyCost || 15);
+    if (vpetSnapshot.energy < cost) {
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${cost})! Coloque-o para dormir um pouco.`, 'info');
+      return;
+    }
+    onUpdateVpet((live) => ({
+      ...live,
+      energy: Math.max(0, live.energy - cost),
+      hunger: Math.max(0, live.hunger - 6)
+    }));
+    setBattleState({
+      enemy,
+      playerHp: vpetSnapshot.combatMaxHp,
+      playerMaxHp: vpetSnapshot.combatMaxHp,
+      enemyHp: enemy.hp,
+      enemyMaxHp: enemy.hp,
+      charge: 1,
+      autoMode: false,
+      turnBusy: false,
+      phase: 'fight',
+      playerAnim: 'idle',
+      enemyHit: false,
+      playerHit: false,
+      projectile: false,
+      isSignalBonus,
+      log: `⚔️ ${vpetSnapshot.nickname} desafiou ${enemy.name}!`
+    });
+  };
+
+  const executeBattleTurn = useCallback((moveType) => {
+    setBattleState((prev) => {
+      if (!prev || prev.phase !== 'fight' || prev.turnBusy) return prev;
+      const isSpecial = moveType === 'special' && prev.charge >= 2;
+      const isDefend = moveType === 'defend';
+      const baseAtk = vpetSnapshot.combatAtk;
+      const randVar = 0.85 + Math.random() * 0.3;
+
+      let dmgToEnemy = 0;
+      let nextCharge = prev.charge;
+      let healSelf = 0;
+      let msg = '';
+
+      if (isSpecial) {
+        dmgToEnemy = Math.max(4, Math.round(baseAtk * 1.95 * randVar));
+        nextCharge = 0;
+        msg = `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}! (-${dmgToEnemy} HP)`;
+      } else if (isDefend) {
+        healSelf = Math.max(3, Math.round(prev.playerMaxHp * 0.1));
+        nextCharge = Math.min(3, prev.charge + 1);
+        msg = `🛡️ ${vpetSnapshot.nickname} se defendeu (+${healSelf} HP, +1 Carga)!`;
+      } else {
+        dmgToEnemy = Math.max(3, Math.round(baseAtk * randVar));
+        nextCharge = Math.min(3, prev.charge + 1);
+        msg = `⚔️ ${vpetSnapshot.nickname} atacou ${prev.enemy.name}! (-${dmgToEnemy} HP)`;
+      }
+
+      const nextEnemyHp = Math.max(0, prev.enemyHp - dmgToEnemy);
+      const nextPlayerHpMid = Math.min(prev.playerMaxHp, prev.playerHp + healSelf);
+
+      // Vitória imediata!
+      if (nextEnemyHp <= 0) {
+        const now = Date.now();
+        const live = simulateVpetElapsed(vpetSnapshot, now);
+        const bonusSignalCoins = prev.isSignalBonus ? 10 : 0;
+        const bondGain = prev.enemy.bond * (prev.isSignalBonus ? 2 : 1);
+        const res = applyVpetCareReward(live, now, {
+          coinsReward: prev.enemy.coins,
+          bonusCoinsBypassCap: bonusSignalCoins,
+          bondGain,
+          extra: {
+            battleWins: live.battleWins + 1,
+            dailyBattleWins: live.dailyBattleWins + 1,
+            happiness: Math.min(100, live.happiness + 10)
+          }
+        });
+        setTimeout(() => {
+          onUpdateVpet(res.patch);
+          showToast(`🏆 Vitória sobre ${prev.enemy.name}! +1 Vitória, +${bondGain} Vínculo e +${res.grantedCoins} Digi-Moedas!`, 'success');
+        }, 450);
+
+        return {
+          ...prev,
+          enemyHp: 0,
+          playerHp: nextPlayerHpMid,
+          charge: nextCharge,
+          turnBusy: false,
+          autoMode: false,
+          phase: 'win',
+          playerAnim: isSpecial ? 'attack' : 'happy',
+          enemyHit: true,
+          projectile: isSpecial,
+          log: `🏆 VITÓRIA! ${prev.enemy.name} foi derrotado! (+${prev.enemy.coins + bonusSignalCoins} 🪙 • +${bondGain} Vínculo)`
+        };
+      }
+
+      // Contra-ataque do inimigo após 650ms
+      setTimeout(() => {
+        setBattleState((cur) => {
+          if (!cur || cur.phase !== 'fight') return cur;
+          const enemyCrit = Math.random() < 0.14;
+          const rawEnemyDmg = Math.max(2, Math.round(cur.enemy.atk * (0.85 + Math.random() * 0.3) * (enemyCrit ? 1.4 : 1)));
+          const finalEnemyDmg = isDefend ? Math.max(1, Math.round(rawEnemyDmg * 0.4)) : rawEnemyDmg;
+          const nextPlayerHp = Math.max(0, cur.playerHp - finalEnemyDmg);
+
+          if (nextPlayerHp <= 0) {
+            const now = Date.now();
+            const live = simulateVpetElapsed(vpetSnapshot, now);
+            const res = applyVpetCareReward(live, now, {
+              coinsReward: 2,
+              bondGain: 3,
+              extra: {}
+            });
+            setTimeout(() => {
+              onUpdateVpet(res.patch);
+              showToast(`💥 ${cur.enemy.name} venceu essa! Mas ${live.nickname} ganhou +3 Vínculo pela experiência.`, 'info');
+            }, 350);
+            return {
+              ...cur,
+              playerHp: 0,
+              turnBusy: false,
+              autoMode: false,
+              phase: 'lose',
+              playerAnim: 'sad',
+              playerHit: true,
+              enemyHit: false,
+              projectile: false,
+              log: `💥 ${cur.enemy.name} usou ${cur.enemy.attackName} (-${finalEnemyDmg} HP). Treine mais e tente de novo!`
+            };
+          }
+
+          return {
+            ...cur,
+            playerHp: nextPlayerHp,
+            turnBusy: false,
+            playerAnim: 'idle',
+            playerHit: true,
+            enemyHit: false,
+            projectile: false,
+            log: `${cur.enemy.emoji} ${cur.enemy.name} usou ${cur.enemy.attackName}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)`
+          };
+        });
+      }, 650);
+
+      return {
+        ...prev,
+        enemyHp: nextEnemyHp,
+        playerHp: nextPlayerHpMid,
+        charge: nextCharge,
+        turnBusy: true,
+        playerAnim: isDefend ? 'idle' : 'attack',
+        enemyHit: dmgToEnemy > 0,
+        playerHit: false,
+        projectile: isSpecial,
+        log: msg
+      };
+    });
+  }, [vpetSnapshot, onUpdateVpet, showToast]);
+
+  // Loop de Auto-Luta (estilo Tamagotchi)
+  useEffect(() => {
+    if (battleAutoTimerRef.current) clearTimeout(battleAutoTimerRef.current);
+    if (!battleState || !battleState.autoMode || battleState.phase !== 'fight' || battleState.turnBusy) return;
+    battleAutoTimerRef.current = setTimeout(() => {
+      const move = battleState.charge >= 2 ? 'special' : (battleState.playerHp < battleState.playerMaxHp * 0.35 && Math.random() < 0.45 ? 'defend' : 'attack');
+      executeBattleTurn(move);
+    }, 850);
+    return () => {
+      if (battleAutoTimerRef.current) clearTimeout(battleAutoTimerRef.current);
+    };
+  }, [battleState, executeBattleTurn]);
+
+  // --- EXPEDIÇÕES NO DIGIMUNDO ---
+  const handleStartExpedition = (exp) => {
+    if (vpetSnapshot.isSleeping) {
+      showToast('Acorde seu Digimon antes de enviá-lo em expedição!', 'info');
+      return;
+    }
+    if (vpetSnapshot.expeditionState?.active) {
+      showToast('Já existe uma expedição em andamento!', 'info');
+      return;
+    }
+    if (vpetSnapshot.energy < exp.energyCost) {
+      showToast(`Energia baixa (${vpetSnapshot.energy}/${exp.energyCost})! Coloque-o para descansar primeiro.`, 'info');
+      return;
+    }
+    const now = Date.now();
+    const endsAt = now + exp.durationHours * 3600000;
+    onUpdateVpet((live) => ({
+      ...live,
+      energy: Math.max(0, live.energy - exp.energyCost),
+      activeExpedition: { id: exp.id, startedAt: now, endsAt }
+    }));
+    showToast(`${exp.emoji} ${vpetSnapshot.nickname} partiu para ${exp.name} (${exp.durationHours}h)!`, 'success');
+  };
+
+  const handleClaimExpedition = () => {
+    const expSt = vpetSnapshot.expeditionState;
+    if (!expSt || !expSt.ready) return;
+    const now = Date.now();
+    const live = simulateVpetElapsed(vpetSnapshot, now);
+    const res = applyVpetCareReward(live, now, {
+      coinsReward: expSt.meta.coins,
+      bondGain: expSt.meta.bond,
+      extra: {
+        activeExpedition: null,
+        happiness: Math.min(100, live.happiness + 12)
+      }
+    });
+    onUpdateVpet(res.patch);
+    triggerFx({ type: 'pet', emoji: '🎁', text: `+${res.grantedCoins} 🪙 • +${expSt.meta.bond} Vínculo` }, 1800);
+    showToast(`🎁 Expedição em ${expSt.meta.name} concluída! +${res.grantedCoins} Digi-Moedas e +${expSt.meta.bond} Vínculo!`, 'success');
+  };
+
+  // --- MISSÕES DIÁRIAS ---
+  const handleClaimDailyQuest = (quest) => {
+    const now = Date.now();
+    const live = simulateVpetElapsed(vpetSnapshot, now);
+    if (live.claimedDailyQuests.includes(quest.id)) return;
+    const currentVal = live[quest.field] || 0;
+    if (currentVal < quest.target) return;
+
+    const res = applyVpetCareReward(live, now, {
+      bonusCoinsBypassCap: quest.coins,
+      bondGain: quest.bond,
+      extra: {
+        claimedDailyQuests: [...live.claimedDailyQuests, quest.id]
+      }
+    });
+    onUpdateVpet(res.patch);
+    showToast(`✅ Missão "${quest.title}" resgatada! +${quest.coins} Digi-Moedas e +${quest.bond} Vínculo!`, 'success');
+  };
+
+  const handleClaimDailyBonusChest = () => {
+    const now = Date.now();
+    const live = simulateVpetElapsed(vpetSnapshot, now);
+    const all3Claimed = VPET_DAILY_QUESTS.every((q) => live.claimedDailyQuests.includes(q.id));
+    if (!all3Claimed || live.claimedDailyQuests.includes('bonus_all')) return;
+    const res = applyVpetCareReward(live, now, {
+      bonusCoinsBypassCap: 15,
+      bondGain: 15,
+      extra: {
+        claimedDailyQuests: [...live.claimedDailyQuests, 'bonus_all']
+      }
+    });
+    onUpdateVpet(res.patch);
+    showToast('🎁 Baú Diário Completo aberto! +15 Digi-Moedas Bônus e +15 Vínculo!', 'success');
   };
 
   const handleDigivolve = () => {
@@ -32176,13 +32986,15 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
         ? 'attack'
         : actionFx?.type === 'feed' || actionFx?.type === 'pet' || actionFx?.type === 'clean'
           ? 'happy'
-          : isWalking
+          : isWalking || vpetSnapshot.expeditionState?.active
             ? 'walk'
             : vpetSnapshot.mood === 'grumpy'
               ? 'sad'
               : 'idle';
+
   const ageDays = Math.floor(vpetSnapshot.ageHours / 24);
   const ageRemHours = Math.floor(vpetSnapshot.ageHours % 24);
+  const evo = vpetSnapshot.evolutionProgress;
 
   const statBars = [
     { label: 'Fome', value: vpetSnapshot.hunger, color: 'from-orange-500 to-amber-400', text: 'text-amber-300' },
@@ -32190,6 +33002,9 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
     { label: 'Higiene', value: vpetSnapshot.hygiene, color: 'from-cyan-500 to-sky-400', text: 'text-cyan-300' },
     { label: 'Energia', value: vpetSnapshot.energy, color: 'from-emerald-500 to-lime-400', text: 'text-emerald-300' }
   ];
+
+  const allDailyQuestsClaimed = VPET_DAILY_QUESTS.every((q) => vpetSnapshot.claimedDailyQuests.includes(q.id));
+  const dailyChestClaimed = vpetSnapshot.claimedDailyQuests.includes('bonus_all');
 
   return (
     <div className="space-y-5">
@@ -32208,9 +33023,9 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
           100% { left: 115%; opacity: 0.2; }
         }
         @keyframes vpetShot {
-          0% { left: 26%; opacity: 1; transform: scale(0.8); }
-          85% { left: 78%; opacity: 1; transform: scale(1.25); }
-          100% { left: 84%; opacity: 0; transform: scale(1.6); }
+          0% { left: 26%; opacity: 1; transform: scale(0.85); }
+          85% { left: 74%; opacity: 1; transform: scale(1.2); }
+          100% { left: 80%; opacity: 0; transform: scale(1.5); }
         }
         @keyframes vpetEvoFlash {
           0%, 100% { filter: brightness(1) drop-shadow(0 0 0px #fff); transform: scale(1); }
@@ -32229,17 +33044,17 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-cyan-500/20 border border-cyan-400/45 text-cyan-200">
-              Digivice V-Pet • Beta V1
+              Digivice V-Pet • V2
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 border border-orange-400/40 text-orange-200">
-              Ritmo de Campanha (3 / 7 / 14 dias)
+              Campanha Estendida (5 / 14 / 30 dias)
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-950 border border-slate-700 text-slate-300">
               1 por conta • {user ? 'Salvo na Nuvem' : 'Modo Local'}
             </span>
           </div>
           <h2 className="text-lg sm:text-xl font-black text-white">
-            Cuide do seu Parceiro Digital entre as sessões da Guilda
+            Cuide, Treine, Batalhe e Explore com seu Parceiro Digital
           </h2>
         </div>
 
@@ -32254,7 +33069,7 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
             </div>
           </div>
 
-          <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <div className="flex flex-wrap bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1">
             <button
               type="button"
               onClick={() => setSubTab('care')}
@@ -32266,15 +33081,129 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
             </button>
             <button
               type="button"
+              onClick={() => setSubTab('arena')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
+                subTab === 'arena' ? 'bg-rose-500/25 text-rose-100 border border-rose-400/50' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Swords className="w-3.5 h-3.5" /> Arena
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('expeditions')}
+              className={`relative px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
+                subTab === 'expeditions' ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/50' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" /> Expedições
+              {vpetSnapshot.expeditionState?.ready && (
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setSubTab('shop')}
               className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
                 subTab === 'shop' ? 'bg-amber-500/25 text-amber-100 border border-amber-400/50' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5" /> Cosméticos
+              <ShoppingBag className="w-3.5 h-3.5" /> Loja
             </button>
           </div>
         </div>
+      </div>
+
+      {/* BARRA DE PROGRESSÃO DE EVOLUÇÃO EM DESTAQUE (VISÍVEL LOGO AO ABRIR O V-PET) */}
+      <div className="bg-slate-900/90 border border-orange-500/30 rounded-2xl p-4 space-y-3 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Dna className="w-4 h-4 text-orange-400" />
+            <span className="text-xs sm:text-sm font-black text-white">
+              {vpetSnapshot.nextStage
+                ? `Progresso de Digievolução → ${vpetSnapshot.nextStage.name} (${vpetSnapshot.nextStage.stageLabel})`
+                : `🏆 Estágio Máximo Alcançado: ${vpetSnapshot.stage.name}!`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {vpetSnapshot.nextStage && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-slate-950 border border-cyan-500/40 text-cyan-200">
+                {evo.overallPct}% • {evo.remainingText}
+              </span>
+            )}
+            {vpetSnapshot.signalReady && (
+              <button
+                type="button"
+                onClick={handleInterceptSignal}
+                className="px-3 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black flex items-center gap-1 shadow animate-pulse"
+              >
+                <Radio className="w-3.5 h-3.5" /> Sinal Detectado!
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Barra principal unificada */}
+        <div className="h-3 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+          <div
+            className={`h-full bg-gradient-to-r transition-all duration-500 ${
+              vpetSnapshot.canEvolve
+                ? 'from-amber-400 via-orange-500 to-rose-500'
+                : 'from-cyan-500 via-sky-400 to-orange-400'
+            }`}
+            style={{ width: `${evo.overallPct}%` }}
+          />
+        </div>
+
+        {vpetSnapshot.nextStage && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-0.5">
+            {[
+              {
+                label: 'Tempo de Vida',
+                pct: evo.timePct,
+                text: `${ageDays}d ${ageRemHours}h / ${vpetSnapshot.nextStage.reqDays}d`,
+                done: vpetSnapshot.ageHours >= vpetSnapshot.nextStage.reqHours
+              },
+              {
+                label: 'Vínculo',
+                pct: evo.bondPct,
+                text: `${vpetSnapshot.bond} / ${vpetSnapshot.nextStage.reqBond}`,
+                done: vpetSnapshot.bond >= vpetSnapshot.nextStage.reqBond
+              },
+              {
+                label: 'Treinos',
+                pct: evo.trainPct,
+                text: `${vpetSnapshot.trainCount} / ${vpetSnapshot.nextStage.reqTrains}`,
+                done: vpetSnapshot.trainCount >= vpetSnapshot.nextStage.reqTrains
+              },
+              {
+                label: 'Vitórias na Arena',
+                pct: evo.winsPct,
+                text: `${vpetSnapshot.battleWins} / ${vpetSnapshot.nextStage.reqWins}`,
+                done: vpetSnapshot.battleWins >= vpetSnapshot.nextStage.reqWins
+              }
+            ].map((req) => (
+              <div
+                key={req.label}
+                className={`p-2 rounded-xl border text-[11px] space-y-1 ${
+                  req.done ? 'bg-emerald-950/35 border-emerald-500/45' : 'bg-slate-950/80 border-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between font-bold">
+                  <span className="text-slate-300">{req.label}</span>
+                  <span className={req.done ? 'text-emerald-300 font-black' : 'text-cyan-200'}>
+                    {req.done ? '✓ ' : ''}{req.text}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-500 ${req.done ? 'bg-emerald-400' : 'bg-cyan-400'}`}
+                    style={{ width: `${req.pct}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {!user && (
@@ -32290,7 +33219,10 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
         </div>
       )}
 
-      {subTab === 'care' ? (
+      {/* =================================================================== */}
+      {/* SUB-ABA 1: DIGIVICE (CUIDADOS, TREINO & MISSÕES DIÁRIAS)            */}
+      {/* =================================================================== */}
+      {subTab === 'care' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* COLUNA ESQUERDA: CARCAÇA DO DIGIVICE + TELA LCD ANIMADA */}
           <div className="lg:col-span-7">
@@ -32372,14 +33304,22 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                       {vpetSnapshot.moodLabel}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-slate-950/75 border border-white/10 text-slate-300">
-                      Idade: {ageDays}d {ageRemHours}h
+                      HP {vpetSnapshot.combatMaxHp} • ATK {vpetSnapshot.combatAtk}
                     </span>
                   </div>
+
+                  {/* Banner de Expedição ativa dentro da LCD */}
+                  {vpetSnapshot.expeditionState?.active && (
+                    <div className="absolute top-10 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-emerald-950/90 border border-emerald-400/60 text-[10px] font-black text-emerald-200 flex items-center gap-1.5 whitespace-nowrap">
+                      <span>{vpetSnapshot.expeditionState.meta.emoji} {vpetSnapshot.expeditionState.meta.name}</span>
+                      <span>• {vpetSnapshot.expeditionState.remainingText}</span>
+                    </div>
+                  )}
 
                   {/* Chão Pixelado */}
                   <div className="absolute bottom-0 inset-x-0 h-11 bg-gradient-to-t from-black/55 to-transparent border-t border-cyan-400/15" />
 
-                  {/* Cocôs Digitais na tela (pixel art animado /vpet/vpet_poop.gif) */}
+                  {/* Cocôs Digitais na tela */}
                   {vpetSnapshot.poopCount > 0 && (
                     <div className="absolute bottom-3.5 right-5 flex items-end gap-1.5 z-10" title="Limpe a tela!">
                       {Array.from({ length: vpetSnapshot.poopCount }).map((_, idx) => (
@@ -32401,7 +33341,7 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                     </div>
                   )}
 
-                  {/* Projétil do Ataque no Treino (pixel art /vpet/<stage>_fireball.gif) */}
+                  {/* Projétil do Ataque no Treino */}
                   {actionFx?.type === 'train_hit' && (
                     <div
                       key={actionFx.key}
@@ -32436,7 +33376,7 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                     </div>
                   )}
 
-                  {/* Efeito flutuante (Carne / Coração / Texto) */}
+                  {/* Efeito flutuante */}
                   {actionFx && (
                     <div
                       key={actionFx.key}
@@ -32503,7 +33443,18 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                 )}
               </div>
 
-              {/* BOTÃO DE DIGIEVOLUÇÃO (QUANDO ATINGE OS REQUISITOS) */}
+              {/* BOTÃO DE RESGATE DE EXPEDIÇÃO PRONTA */}
+              {vpetSnapshot.expeditionState?.ready && (
+                <button
+                  type="button"
+                  onClick={handleClaimExpedition}
+                  className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm shadow-lg flex items-center justify-center gap-2"
+                >
+                  <span>🎁 Resgatar Expedição ({vpetSnapshot.expeditionState.meta.name}: +{vpetSnapshot.expeditionState.meta.coins} 🪙 / +{vpetSnapshot.expeditionState.meta.bond} Vínculo)</span>
+                </button>
+              )}
+
+              {/* BOTÃO DE DIGIEVOLUÇÃO (QUANDO ATINGE OS 4 REQUISITOS) */}
               {vpetSnapshot.canEvolve && vpetSnapshot.nextStage && (
                 <button
                   type="button"
@@ -32517,7 +33468,7 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
               )}
 
               {/* BOTÕES DE CUIDADO CLÁSSICOS DO DIGIVICE */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                 <button
                   type="button"
                   disabled={isTrainingActive || isEvolvingAnim}
@@ -32557,8 +33508,17 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                 <button
                   type="button"
                   disabled={isTrainingActive || isEvolvingAnim}
+                  onClick={() => setSubTab('arena')}
+                  className={`py-2.5 px-2 rounded-xl border text-xs font-extrabold flex flex-col items-center gap-1 transition hover:brightness-125 disabled:opacity-40 ${activeShell.btnAccent}`}
+                >
+                  <span className="text-base leading-none">⚔️</span>
+                  <span>Batalhar</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isTrainingActive || isEvolvingAnim}
                   onClick={handleToggleSleep}
-                  className={`col-span-2 sm:col-span-1 py-2.5 px-2 rounded-xl border text-xs font-extrabold flex flex-col items-center gap-1 transition hover:brightness-125 disabled:opacity-40 ${
+                  className={`py-2.5 px-2 rounded-xl border text-xs font-extrabold flex flex-col items-center gap-1 transition hover:brightness-125 disabled:opacity-40 ${
                     vpetSnapshot.isSleeping
                       ? 'bg-indigo-500/35 border-indigo-300 text-white'
                       : activeShell.btnAccent
@@ -32571,7 +33531,7 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
             </div>
           </div>
 
-          {/* COLUNA DIREITA: BARRAS DE STATUS + LINHA EVOLUTIVA (RITMO DE CAMPANHA) */}
+          {/* COLUNA DIREITA: STATUS + MISSÕES DIÁRIAS + LINHA EVOLUTIVA */}
           <div className="lg:col-span-5 space-y-4">
             {/* Status Vitais */}
             <div className="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 space-y-3">
@@ -32580,17 +33540,17 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                   <Activity className="w-4 h-4 text-cyan-400" /> Status do Parceiro
                 </h3>
                 <span className="text-[11px] font-bold text-amber-300">
-                  Vínculo: {vpetSnapshot.bond} • Treinos: {vpetSnapshot.trainCount}
+                  Vínculo {vpetSnapshot.bond} • Vitórias {vpetSnapshot.battleWins}
                 </span>
               </div>
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {statBars.map((b) => (
                   <div key={b.label} className="space-y-1">
                     <div className="flex justify-between text-[11px] font-bold">
                       <span className="text-slate-300">{b.label}</span>
                       <span className={b.text}>{b.value}%</span>
                     </div>
-                    <div className="h-2.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+                    <div className="h-2 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
                       <div
                         className={`h-full bg-gradient-to-r ${b.color} transition-all duration-500`}
                         style={{ width: `${b.value}%` }}
@@ -32604,12 +33564,83 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
               </p>
             </div>
 
-            {/* Progresso de Evolução (Ritmo de Campanha) */}
-            <div className="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 space-y-3">
-              <h3 className="text-xs font-black uppercase text-slate-300 flex items-center gap-1.5">
-                <Dna className="w-4 h-4 text-orange-400" /> Linha Evolutiva (Teste Beta)
-              </h3>
+            {/* Missões Diárias (Checklist de Engajamento) */}
+            <div className="bg-slate-900/85 border border-amber-500/25 rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-black uppercase text-amber-300 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-amber-400" /> Missões Diárias
+                </h3>
+                <span className="text-[10px] text-slate-400 font-bold">Renovam à meia-noite</span>
+              </div>
 
+              <div className="space-y-2">
+                {VPET_DAILY_QUESTS.map((q) => {
+                  const cur = Math.min(q.target, vpetSnapshot[q.field] || 0);
+                  const claimed = vpetSnapshot.claimedDailyQuests.includes(q.id);
+                  const ready = cur >= q.target && !claimed;
+                  return (
+                    <div
+                      key={q.id}
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                        claimed
+                          ? 'bg-emerald-950/25 border-emerald-500/30 opacity-75'
+                          : ready
+                            ? 'bg-amber-950/35 border-amber-400/60'
+                            : 'bg-slate-950/80 border-slate-800'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                          <span>{q.title}</span>
+                          <span className="text-[10px] text-cyan-300">({cur}/{q.target})</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400">{q.desc}</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!ready}
+                        onClick={() => handleClaimDailyQuest(q)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black shrink-0 transition ${
+                          claimed
+                            ? 'bg-emerald-500/20 text-emerald-300 cursor-default'
+                            : ready
+                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow'
+                              : 'bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed'
+                        }`}
+                      >
+                        {claimed ? '✓ Feita' : ready ? `Resgatar +${q.coins}🪙` : `+${q.coins}🪙`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Baú Bônus ao fechar as 3 missões */}
+              <button
+                type="button"
+                disabled={!allDailyQuestsClaimed || dailyChestClaimed}
+                onClick={handleClaimDailyBonusChest}
+                className={`w-full py-2 rounded-xl text-xs font-black transition border ${
+                  dailyChestClaimed
+                    ? 'bg-emerald-950/40 border-emerald-500/35 text-emerald-300 cursor-default'
+                    : allDailyQuestsClaimed
+                      ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 border-amber-200 animate-pulse shadow-lg'
+                      : 'bg-slate-950 border-slate-800 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {dailyChestClaimed
+                  ? '✓ Baú Bônus Diário Resgatado Hoje!'
+                  : allDailyQuestsClaimed
+                    ? '🎁 Abrir Baú Diário Completo (+15 🪙 Extras +15 Vínculo)'
+                    : '🔒 Complete as 3 Missões para abrir o Baú Bônus (+15 🪙 Extras)'}
+              </button>
+            </div>
+
+            {/* Miniaturas da Linha Evolutiva */}
+            <div className="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+              <h3 className="text-xs font-black uppercase text-slate-300 flex items-center gap-1.5">
+                <Dna className="w-4 h-4 text-orange-400" /> Linha Evolutiva
+              </h3>
               <div className="grid grid-cols-4 gap-1.5">
                 {VPET_LINE_AGUMON.map((st, idx) => {
                   const unlocked = idx <= vpetSnapshot.stageIdx;
@@ -32631,48 +33662,342 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
                         </div>
                       </div>
                       <div className="text-[10px] font-black truncate">{unlocked ? st.name : '???'}</div>
+                      <div className="text-[9px] text-slate-400">{st.reqDays === 0 ? 'Dia 0' : `${st.reqDays}d`}</div>
                     </div>
                   );
                 })}
               </div>
-
-              {vpetSnapshot.nextStage ? (
-                <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2 text-[11px]">
-                  <div className="font-bold text-amber-200 flex items-center justify-between">
-                    <span>Próxima forma: {vpetSnapshot.nextStage.name}</span>
-                    <span className="text-[10px] text-amber-300">+{vpetSnapshot.nextStage.evolveReward} 🪙</span>
-                  </div>
-                  <div className="space-y-1 text-slate-300">
-                    <div className="flex justify-between">
-                      <span>Tempo de vida</span>
-                      <span className={vpetSnapshot.ageHours >= vpetSnapshot.nextStage.reqHours ? 'text-emerald-300 font-bold' : 'text-slate-400'}>
-                        {ageDays}d {ageRemHours}h / {vpetSnapshot.nextStage.reqDays || Math.round(vpetSnapshot.nextStage.reqHours / 24)} dias ({vpetSnapshot.nextStage.reqHours}h)
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Vínculo acumulado</span>
-                      <span className={vpetSnapshot.bond >= vpetSnapshot.nextStage.reqBond ? 'text-emerald-300 font-bold' : 'text-slate-400'}>
-                        {vpetSnapshot.bond} / {vpetSnapshot.nextStage.reqBond}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Treinos concluídos</span>
-                      <span className={vpetSnapshot.trainCount >= vpetSnapshot.nextStage.reqTrains ? 'text-emerald-300 font-bold' : 'text-slate-400'}>
-                        {vpetSnapshot.trainCount} / {vpetSnapshot.nextStage.reqTrains}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/20 to-orange-500/15 border border-amber-400/50 text-xs text-amber-100 font-bold">
-                  🏆 Estágio Mega atingido! Você concluiu a linha evolutiva do Teste Beta e pode continuar acumulando Digi-Moedas diariamente.
-                </div>
-              )}
             </div>
           </div>
         </div>
-      ) : (
-        /* ABA DA LOJA COSMÉTICA (100% COSMÉTICA — SEM QUEBRAR O EQUILÍBRIO DO RPG) */
+      )}
+
+      {/* =================================================================== */}
+      {/* SUB-ABA 2: ARENA DE BATALHA DIGITAL (LUTINHAS NA TELA LCD)          */}
+      {/* =================================================================== */}
+      {subTab === 'arena' && (
+        <div className="space-y-4">
+          {battleState ? (
+            <div className={`rounded-3xl border-2 bg-gradient-to-br p-4 sm:p-6 shadow-2xl space-y-4 ${activeShell.bodyClass}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                  <Swords className="w-4 h-4 text-rose-400" />
+                  Arena Digital: {vpetSnapshot.nickname} vs {battleState.enemy.name}
+                  {battleState.isSignalBonus && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">INVASOR 2x</span>
+                  )}
+                </h3>
+                <div className="flex items-center gap-2">
+                  {battleState.phase === 'fight' && (
+                    <button
+                      type="button"
+                      onClick={() => setBattleState((p) => (p ? { ...p, autoMode: !p.autoMode } : p))}
+                      className={`px-3 py-1 rounded-xl text-xs font-black border transition ${
+                        battleState.autoMode
+                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                          : 'bg-slate-950/80 border-slate-700 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {battleState.autoMode ? '🤖 Auto-Luta: ON' : '🤖 Auto-Luta: OFF'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setBattleState(null)}
+                    className="px-3 py-1 rounded-xl text-xs font-bold bg-slate-950/80 hover:bg-slate-900 border border-slate-700 text-slate-300"
+                  >
+                    {battleState.phase === 'fight' ? 'Fugir' : 'Voltar à Lista'}
+                  </button>
+                </div>
+              </div>
+
+              {/* TELA LCD DE BATALHA */}
+              <div className={`rounded-3xl border-2 p-2.5 ${activeShell.bezelClass}`}>
+                <div
+                  className="relative h-60 sm:h-64 rounded-2xl overflow-hidden border border-rose-500/35 bg-gradient-to-b from-[#171c2b] via-[#1b2235] to-[#0f1722] select-none"
+                  style={{
+                    backgroundImage: 'linear-gradient(rgba(244,63,94,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(244,63,94,0.06) 1px, transparent 1px)',
+                    backgroundSize: '16px 16px'
+                  }}
+                >
+                  {/* Barras de HP no topo da LCD */}
+                  <div className="absolute top-3 inset-x-3 grid grid-cols-2 gap-4 z-20">
+                    <div className="bg-slate-950/85 border border-cyan-500/40 rounded-xl p-2 space-y-1">
+                      <div className="flex justify-between text-[10px] font-black text-cyan-200">
+                        <span className="truncate">{vpetSnapshot.nickname}</span>
+                        <span>{battleState.playerHp}/{battleState.playerMaxHp} HP</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
+                          style={{ width: `${Math.round((battleState.playerHp / battleState.playerMaxHp) * 100)}%` }}
+                        />
+                      </div>
+                      <div className="text-[9px] font-bold text-amber-300">
+                        Carga Especial: {'⚡'.repeat(battleState.charge)}{'○'.repeat(Math.max(0, 2 - battleState.charge))}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/85 border border-rose-500/40 rounded-xl p-2 space-y-1">
+                      <div className="flex justify-between text-[10px] font-black text-rose-200">
+                        <span className="truncate">{battleState.enemy.name}</span>
+                        <span>{battleState.enemyHp}/{battleState.enemyMaxHp} HP</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-rose-500 to-orange-400 transition-all duration-300"
+                          style={{ width: `${Math.round((battleState.enemyHp / battleState.enemyMaxHp) * 100)}%` }}
+                        />
+                      </div>
+                      <div className="text-[9px] font-bold text-slate-400">
+                        {battleState.enemy.stageLabel} • ATK {battleState.enemy.atk}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Chão da Arena */}
+                  <div className="absolute bottom-0 inset-x-0 h-12 bg-gradient-to-t from-black/60 to-transparent border-t border-rose-500/20" />
+
+                  {/* Projétil do Especial voando */}
+                  {battleState.projectile && (
+                    <div
+                      className="absolute bottom-14 z-30 pointer-events-none"
+                      style={{ animation: 'vpetShot 0.65s ease-out forwards' }}
+                    >
+                      <VpetAuxGif
+                        src={`/vpet/${vpetSnapshot.stage.id}_fireball.gif`}
+                        fallbackEmoji={vpetSnapshot.stage.projectile || '🔥'}
+                        className="w-12 h-12 object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.9)]"
+                      />
+                    </div>
+                  )}
+
+                  {/* Digimon do Jogador (Esquerda) */}
+                  <div className={`absolute bottom-5 left-[22%] -translate-x-1/2 z-10 transition-transform duration-200 ${battleState.playerHit ? 'scale-95 brightness-150' : ''}`}>
+                    <VpetSpriteImage
+                      stage={vpetSnapshot.stage}
+                      animState={battleState.playerAnim}
+                      facing="right"
+                      className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.7)]"
+                    />
+                  </div>
+
+                  {/* Oponente Selvagem (Direita) */}
+                  <div className={`absolute bottom-5 left-[78%] -translate-x-1/2 z-10 transition-all duration-200 ${battleState.enemyHit ? 'scale-90 brightness-200' : ''} ${battleState.enemyHp <= 0 ? 'opacity-25 grayscale' : ''}`}>
+                    <VpetEnemySprite
+                      enemy={battleState.enemy}
+                      facing="left"
+                      className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.7)]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Log de Combate */}
+              <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 text-xs font-bold text-slate-200 text-center">
+                {battleState.log}
+              </div>
+
+              {/* Botões de Combate */}
+              {battleState.phase === 'fight' ? (
+                <div className="grid grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={battleState.turnBusy || battleState.autoMode}
+                    onClick={() => executeBattleTurn('attack')}
+                    className="py-3 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <Swords className="w-4 h-4" /> Atacar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={battleState.turnBusy || battleState.autoMode || battleState.charge < 2}
+                    onClick={() => executeBattleTurn('special')}
+                    className="py-3 px-3 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 hover:brightness-110 disabled:opacity-35 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <Flame className="w-4 h-4" /> {vpetSnapshot.stage.attackName}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={battleState.turnBusy || battleState.autoMode}
+                    onClick={() => executeBattleTurn('defend')}
+                    className="py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-600 text-slate-100 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5"
+                  >
+                    <Shield className="w-4 h-4" /> Defender
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => startArenaBattle(battleState.enemy, false)}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 text-white font-black text-xs sm:text-sm shadow-lg"
+                  >
+                    ⚔️ Lutar Novamente
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBattleState(null)}
+                    className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs sm:text-sm border border-slate-700"
+                  >
+                    Escolher Outro Oponente
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <section className="bg-slate-900/85 border border-rose-500/25 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                    <Swords className="w-4 h-4 text-rose-400" /> Arena de Batalha Digital
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Enfrente Digimons selvagens para ganhar <strong>Vitórias</strong> (requisito de evolução), <strong>Vínculo</strong> e <strong>Digi-Moedas</strong>!
+                  </p>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-200">
+                  Seu poder: {vpetSnapshot.combatMaxHp} HP • {vpetSnapshot.combatAtk} ATK • ⚡ {vpetSnapshot.energy}% Energia
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {VPET_ARENA_OPPONENTS.map((opp) => {
+                  const tough = opp.tier > vpetSnapshot.stageIdx;
+                  return (
+                    <div
+                      key={opp.id}
+                      className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 ${
+                        tough ? 'bg-slate-950/60 border-rose-500/30' : 'bg-slate-950/90 border-slate-800 hover:border-cyan-500/50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-14 h-14 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0 overflow-hidden">
+                          <VpetEnemySprite enemy={opp} className="w-12 h-12 object-contain" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-white truncate">{opp.name}</div>
+                          <div className={`text-[10px] font-bold ${tough ? 'text-rose-400' : 'text-cyan-300'}`}>
+                            {opp.stageLabel} {tough ? '• Forte!' : ''}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {opp.hp} HP • {opp.atk} ATK
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-bold bg-slate-900/90 rounded-lg px-2 py-1 text-amber-200">
+                        <span>+{opp.coins} 🪙 • +{opp.bond} Vínc.</span>
+                        <span className="text-emerald-300">-{opp.energyCost} ⚡</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => startArenaBattle(opp, false)}
+                        className="w-full py-2 rounded-xl bg-gradient-to-r from-rose-600 to-orange-500 hover:brightness-110 text-white font-black text-xs shadow"
+                      >
+                        ⚔️ Desafiar
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* SUB-ABA 3: EXPEDIÇÕES NO DIGIMUNDO (MISSÕES COM RELÓGIO REAL)       */}
+      {/* =================================================================== */}
+      {subTab === 'expeditions' && (
+        <section className="bg-slate-900/85 border border-emerald-500/25 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                <MapIcon className="w-4 h-4 text-emerald-400" /> Expedições no Digimundo
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Envie seu parceiro para explorar áreas digitais enquanto você joga, trabalha ou estuda — volte quando o relógio zerar para resgatar!
+              </p>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-emerald-300">
+              ⚡ Energia atual: {vpetSnapshot.energy}%
+            </span>
+          </div>
+
+          {vpetSnapshot.expeditionState?.active && (
+            <div className="p-4 rounded-2xl bg-emerald-950/35 border border-emerald-400/50 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-black text-white flex items-center gap-2">
+                  <span>{vpetSnapshot.expeditionState.meta.emoji}</span>
+                  <span>Explorando {vpetSnapshot.expeditionState.meta.name}</span>
+                </div>
+                <span className="text-xs font-black text-emerald-300">
+                  {vpetSnapshot.expeditionState.pct}% • {vpetSnapshot.expeditionState.remainingText}
+                </span>
+              </div>
+              <div className="h-2.5 rounded-full bg-slate-950 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-500"
+                  style={{ width: `${vpetSnapshot.expeditionState.pct}%` }}
+                />
+              </div>
+              {vpetSnapshot.expeditionState.ready && (
+                <button
+                  type="button"
+                  onClick={handleClaimExpedition}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-black text-sm shadow-lg"
+                >
+                  🎁 Resgatar Recompensa (+{vpetSnapshot.expeditionState.meta.coins} 🪙 • +{vpetSnapshot.expeditionState.meta.bond} Vínculo)
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {VPET_EXPEDITIONS.map((exp) => {
+              const isThisActive = vpetSnapshot.expeditionState?.meta?.id === exp.id;
+              return (
+                <div
+                  key={exp.id}
+                  className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 ${
+                    isThisActive ? 'bg-emerald-950/30 border-emerald-400' : 'bg-slate-950/85 border-slate-800'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-2xl">{exp.emoji}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-900 border border-slate-700 text-cyan-200 flex items-center gap-1">
+                        <Clock className="w-3 h-3" /> {exp.durationHours} horas
+                      </span>
+                    </div>
+                    <h4 className="text-sm font-black text-white">{exp.name}</h4>
+                    <p className="text-xs text-slate-400 leading-relaxed">{exp.desc}</p>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold bg-slate-900 rounded-xl px-2.5 py-1.5">
+                      <span className="text-amber-300">+{exp.coins} 🪙 • +{exp.bond} Vínc.</span>
+                      <span className="text-emerald-300">-{exp.energyCost} ⚡</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={Boolean(vpetSnapshot.expeditionState?.active)}
+                      onClick={() => handleStartExpedition(exp)}
+                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black text-xs transition"
+                    >
+                      {isThisActive ? 'Em andamento...' : 'Iniciar Expedição'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* =================================================================== */}
+      {/* SUB-ABA 4: LOJA COSMÉTICA (MOLDURAS VTT + CARCAÇAS DO DIGIVICE)     */}
+      {/* =================================================================== */}
+      {subTab === 'shop' && (
         <div className="space-y-5">
           {/* PRATELEIRA 1: MOLDURAS DE TOKEN PARA O VTT */}
           <section className="bg-slate-900/85 border border-cyan-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
@@ -32730,10 +34055,10 @@ function DigiviceVpetSection({ vpetSnapshot, user, onUpdateVpet, onRequireLogin,
           <section className="bg-slate-900/85 border border-cyan-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
             <div>
               <h3 className="text-sm font-black text-white flex items-center gap-2">
-                <Cpu className="w-4 h-4 text-cyan-400" /> Carcaças do Digivice
+                <Cpu className="w-4 h-4 text-cyan-400" /> Carcaças do Digivice (Completo & Mini Flutuante)
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Personalize o visual do seu aparelho V-Pet.
+                Muda a cor tanto do painel completo quanto do seu Mini Digivice no canto da tela!
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
