@@ -57,83 +57,118 @@ const VPET_DOC_ID = '__digivice_vpet__';
 const VPET_DAILY_COIN_CAP = 50;
 const VPET_SIGNAL_COOLDOWN_MS = 3 * 3600000; // Sinal aleatório a cada 3 horas
 
-// Linha evolutiva inicial (Ritmo de Campanha Estendido: 5, 14 e 30 dias + Vínculo + Treinos + Vitórias)
-const VPET_LINE_AGUMON = [
-  {
+// Catálogo de Parceiros Iniciais do Digivice V-Pet (3 Linhas Evolutivas Completas • Ritmo 5 / 14 / 30 dias)
+const VPET_STARTER_LINES = {
+  agumon: {
     id: 'agumon',
     name: 'Agumon',
-    apiName: 'Agumon',
-    stageLabel: 'Novato (Rookie)',
-    reqDays: 0,
-    reqHours: 0,
-    reqBond: 0,
-    reqTrains: 0,
-    reqWins: 0,
-    evolveReward: 0,
-    baseHp: 38,
-    baseAtk: 8,
-    attackName: 'Chama Neném',
-    projectile: '🔥',
-    accent: 'from-amber-400 to-orange-500'
+    tagline: 'Coragem & Chamas',
+    element: 'Fogo',
+    badgeClass: 'from-amber-400 to-orange-500 text-slate-950',
+    cardBorder: 'border-orange-400/70 bg-gradient-to-b from-orange-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Equilibrado e valente. Evolui para a linha lendária dos dragões de fogo até WarGreymon.',
+    stages: [
+      {
+        id: 'agumon', name: 'Agumon', apiName: 'Agumon', stageLabel: 'Novato (Rookie)',
+        reqDays: 0, reqHours: 0, reqBond: 0, reqTrains: 0, reqWins: 0, evolveReward: 0,
+        baseHp: 38, baseAtk: 8, attackName: 'Chama Neném', projectile: '🔥', accent: 'from-amber-400 to-orange-500'
+      },
+      {
+        id: 'greymon', name: 'Greymon', apiName: 'Greymon', stageLabel: 'Campeão (Champion)',
+        reqDays: 5, reqHours: 120, reqBond: 100, reqTrains: 10, reqWins: 3, evolveReward: 50,
+        baseHp: 64, baseAtk: 13, attackName: 'Mega Chama', projectile: '🔥', accent: 'from-orange-500 to-red-500'
+      },
+      {
+        id: 'metalgreymon', name: 'MetalGreymon', apiName: 'MetalGreymon', stageLabel: 'Perfeito (Ultimate)',
+        reqDays: 14, reqHours: 336, reqBond: 260, reqTrains: 25, reqWins: 10, evolveReward: 100,
+        baseHp: 96, baseAtk: 19, attackName: 'Giga Destruidor', projectile: '🚀', accent: 'from-cyan-400 to-orange-500'
+      },
+      {
+        id: 'wargreymon', name: 'WarGreymon', apiName: 'WarGreymon', stageLabel: 'Mega (Lendário)',
+        reqDays: 30, reqHours: 720, reqBond: 550, reqTrains: 50, reqWins: 25, evolveReward: 200,
+        baseHp: 140, baseAtk: 27, attackName: 'Força Terra', projectile: '☀️', accent: 'from-yellow-400 via-orange-500 to-rose-500'
+      }
+    ]
   },
-  {
-    id: 'greymon',
-    name: 'Greymon',
-    apiName: 'Greymon',
-    stageLabel: 'Campeão (Champion)',
-    reqDays: 5,
-    reqHours: 120,
-    reqBond: 100,
-    reqTrains: 10,
-    reqWins: 3,
-    evolveReward: 50,
-    baseHp: 64,
-    baseAtk: 13,
-    attackName: 'Mega Chama',
-    projectile: '🔥',
-    accent: 'from-orange-500 to-red-500'
+  gabumon: {
+    id: 'gabumon',
+    name: 'Gabumon',
+    tagline: 'Amizade & Fogo Azul',
+    element: 'Gelo',
+    badgeClass: 'from-sky-400 to-indigo-500 text-slate-950',
+    cardBorder: 'border-sky-400/70 bg-gradient-to-b from-sky-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Ágil e leal. Evolui do lobo ártico Garurumon até o arsenal cibernético de MetalGarurumon.',
+    stages: [
+      {
+        id: 'gabumon', name: 'Gabumon', apiName: 'Gabumon', stageLabel: 'Novato (Rookie)',
+        reqDays: 0, reqHours: 0, reqBond: 0, reqTrains: 0, reqWins: 0, evolveReward: 0,
+        baseHp: 38, baseAtk: 8, attackName: 'Fogo Azul', projectile: '❄️', accent: 'from-sky-400 to-indigo-500'
+      },
+      {
+        id: 'garurumon', name: 'Garurumon', apiName: 'Garurumon', stageLabel: 'Campeão (Champion)',
+        reqDays: 5, reqHours: 120, reqBond: 100, reqTrains: 10, reqWins: 3, evolveReward: 50,
+        baseHp: 64, baseAtk: 13, attackName: 'Uivo Explosivo', projectile: '❄️', accent: 'from-cyan-400 to-blue-600'
+      },
+      {
+        id: 'weregarurumon', name: 'WereGarurumon', apiName: 'WereGarurumon', stageLabel: 'Perfeito (Ultimate)',
+        reqDays: 14, reqHours: 336, reqBond: 260, reqTrains: 25, reqWins: 10, evolveReward: 100,
+        baseHp: 96, baseAtk: 19, attackName: 'Garra do Lobo', projectile: '⚡', accent: 'from-indigo-400 to-amber-400'
+      },
+      {
+        id: 'metalgarurumon', name: 'MetalGarurumon', apiName: 'MetalGarurumon', stageLabel: 'Mega (Lendário)',
+        reqDays: 30, reqHours: 720, reqBond: 550, reqTrains: 50, reqWins: 25, evolveReward: 200,
+        baseHp: 140, baseAtk: 27, attackName: 'Garuru Tomahawk', projectile: '🚀', accent: 'from-blue-400 via-cyan-300 to-amber-400'
+      }
+    ]
   },
-  {
-    id: 'metalgreymon',
-    name: 'MetalGreymon',
-    apiName: 'MetalGreymon',
-    stageLabel: 'Perfeito (Ultimate)',
-    reqDays: 14,
-    reqHours: 336,
-    reqBond: 260,
-    reqTrains: 25,
-    reqWins: 10,
-    evolveReward: 100,
-    baseHp: 96,
-    baseAtk: 19,
-    attackName: 'Giga Destruidor',
-    projectile: '🚀',
-    accent: 'from-cyan-400 to-orange-500'
-  },
-  {
-    id: 'wargreymon',
-    name: 'WarGreymon',
-    apiName: 'WarGreymon',
-    stageLabel: 'Mega (Lendário)',
-    reqDays: 30,
-    reqHours: 720,
-    reqBond: 550,
-    reqTrains: 50,
-    reqWins: 25,
-    evolveReward: 200,
-    baseHp: 140,
-    baseAtk: 27,
-    attackName: 'Força Terra',
-    projectile: '☀️',
-    accent: 'from-yellow-400 via-orange-500 to-rose-500'
+  guilmon: {
+    id: 'guilmon',
+    name: 'Guilmon',
+    tagline: 'Bravura & Cavaleiro Real',
+    element: 'Fogo / Vírus',
+    badgeClass: 'from-rose-500 to-red-600 text-white',
+    cardBorder: 'border-rose-500/70 bg-gradient-to-b from-rose-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Feroz e protetor. Evolui da linhagem rubra de Growlmon até o Cavaleiro Real Gallantmon.',
+    stages: [
+      {
+        id: 'guilmon', name: 'Guilmon', apiName: 'Guilmon', stageLabel: 'Novato (Rookie)',
+        reqDays: 0, reqHours: 0, reqBond: 0, reqTrains: 0, reqWins: 0, evolveReward: 0,
+        baseHp: 38, baseAtk: 8, attackName: 'Bola de Fogo', projectile: '🔥', accent: 'from-red-500 to-orange-500'
+      },
+      {
+        id: 'growlmon', name: 'Growlmon', apiName: 'Growmon', stageLabel: 'Campeão (Champion)',
+        reqDays: 5, reqHours: 120, reqBond: 100, reqTrains: 10, reqWins: 3, evolveReward: 50,
+        baseHp: 64, baseAtk: 13, attackName: 'Chama Exaustora', projectile: '🔥', accent: 'from-rose-500 to-red-600'
+      },
+      {
+        id: 'wargrowlmon', name: 'WarGrowlmon', apiName: 'MegaloGrowmon', stageLabel: 'Perfeito (Ultimate)',
+        reqDays: 14, reqHours: 336, reqBond: 260, reqTrains: 25, reqWins: 10, evolveReward: 100,
+        baseHp: 96, baseAtk: 19, attackName: 'Detonador Atômico', projectile: '☢️', accent: 'from-red-500 via-pink-500 to-slate-300'
+      },
+      {
+        id: 'gallantmon', name: 'Gallantmon', apiName: 'Dukemon', stageLabel: 'Mega (Cavaleiro Real)',
+        reqDays: 30, reqHours: 720, reqBond: 550, reqTrains: 50, reqWins: 25, evolveReward: 200,
+        baseHp: 140, baseAtk: 27, attackName: 'Sabre Real', projectile: '⚔️', accent: 'from-rose-500 via-yellow-400 to-cyan-300'
+      }
+    ]
   }
-];
+};
+
+const VPET_STARTER_LIST = [VPET_STARTER_LINES.agumon, VPET_STARTER_LINES.gabumon, VPET_STARTER_LINES.guilmon];
+const VPET_LINE_AGUMON = VPET_STARTER_LINES.agumon.stages;
+
+const getVpetStarterMeta = (speciesLine) =>
+  VPET_STARTER_LINES[speciesLine] || VPET_STARTER_LINES.agumon;
+
+const getVpetLine = (speciesLine) =>
+  getVpetStarterMeta(speciesLine).stages;
 
 const VPET_ARENA_OPPONENTS = [
   { id: 'goblimon', name: 'Goblimon', apiName: 'Goblimon', stageLabel: 'Novato', tier: 0, hp: 32, atk: 6, coins: 10, bond: 8, energyCost: 15, attackName: 'Bomba Gobli', emoji: '💣' },
-  { id: 'gazimon', name: 'Gazimon', apiName: 'Gazimon', stageLabel: 'Novato', tier: 0, hp: 40, atk: 7, coins: 12, bond: 10, energyCost: 15, attackName: 'Sopro Paralisante', emoji: '💨' },
-  { id: 'ogremon', name: 'Ogremon', apiName: 'Ogremon', stageLabel: 'Campeão', tier: 1, hp: 60, atk: 11, coins: 16, bond: 14, energyCost: 20, attackName: 'Punho do Rei', emoji: '👊' },
-  { id: 'devimon', name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão', tier: 1, hp: 70, atk: 13, coins: 20, bond: 16, energyCost: 20, attackName: 'Garra da Morte', emoji: '🦇' },
+  { id: 'impmon', name: 'Impmon', apiName: 'Impmon', stageLabel: 'Novato', tier: 0, hp: 40, atk: 7, coins: 12, bond: 10, energyCost: 15, attackName: 'Bola de Fogo Sombria', emoji: '🔥' },
+  { id: 'ogremon', name: 'Ogremon', apiName: 'Ogremon', stageLabel: 'Campeão', tier: 1, hp: 58, atk: 11, coins: 16, bond: 14, energyCost: 20, attackName: 'Punho do Rei', emoji: '👊' },
+  { id: 'tyrannomon', name: 'Tyrannomon', apiName: 'Tyranomon', stageLabel: 'Campeão', tier: 1, hp: 64, atk: 12, coins: 18, bond: 15, energyCost: 20, attackName: 'Sopro de Fogo', emoji: '🦖' },
+  { id: 'devimon', name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão', tier: 1, hp: 72, atk: 13, coins: 20, bond: 16, energyCost: 20, attackName: 'Garra da Morte', emoji: '🦇' },
   { id: 'andromon', name: 'Andromon', apiName: 'Andromon', stageLabel: 'Perfeito', tier: 2, hp: 96, atk: 17, coins: 24, bond: 22, energyCost: 24, attackName: 'Espada Espiral', emoji: '⚡' },
   { id: 'skullgreymon', name: 'SkullGreymon', apiName: 'SkullGreymon', stageLabel: 'Perfeito', tier: 2, hp: 114, atk: 20, coins: 28, bond: 26, energyCost: 25, attackName: 'Tiro Sombrio', emoji: '💀' },
   { id: 'machinedramon', name: 'Machinedramon', apiName: 'Mugendramon', stageLabel: 'Mega', tier: 3, hp: 148, atk: 25, coins: 35, bond: 35, energyCost: 28, attackName: 'Canhão Giga', emoji: '☢️' },
@@ -302,6 +337,7 @@ const formatVpetDuration = (ms) => {
 const createDefaultVpet = (nowMs = Date.now()) => ({
   id: VPET_DOC_ID,
   recordKind: 'digivice_vpet',
+  starterChosen: false,
   speciesLine: 'agumon',
   stageId: 'agumon',
   nickname: 'Agumon',
@@ -338,7 +374,9 @@ const createDefaultVpet = (nowMs = Date.now()) => ({
 const normalizeVpetState = (raw, nowMs = Date.now()) => {
   const base = createDefaultVpet(nowMs);
   if (!raw || typeof raw !== 'object') return base;
-  const validStage = VPET_LINE_AGUMON.some((s) => s.id === raw.stageId) ? raw.stageId : 'agumon';
+  const speciesLine = VPET_STARTER_LINES[raw.speciesLine] ? raw.speciesLine : 'agumon';
+  const lineStages = getVpetLine(speciesLine);
+  const validStage = lineStages.some((s) => s.id === raw.stageId) ? raw.stageId : lineStages[0].id;
   const unlockedShells = Array.isArray(raw.unlockedShells)
     ? Array.from(new Set(['classic_cyan', ...raw.unlockedShells]))
     : ['classic_cyan'];
@@ -357,8 +395,10 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     ...raw,
     id: VPET_DOC_ID,
     recordKind: 'digivice_vpet',
+    starterChosen: Boolean(raw.starterChosen),
+    speciesLine,
     stageId: validStage,
-    nickname: String(raw.nickname || '').trim() || (VPET_LINE_AGUMON.find((s) => s.id === validStage)?.name || 'Agumon'),
+    nickname: String(raw.nickname || '').trim() || (lineStages.find((s) => s.id === validStage)?.name || lineStages[0].name),
     hunger: Math.max(0, Math.min(100, Number(raw.hunger ?? base.hunger))),
     happiness: Math.max(0, Math.min(100, Number(raw.happiness ?? base.happiness))),
     hygiene: Math.max(0, Math.min(100, Number(raw.hygiene ?? base.hygiene))),
@@ -434,9 +474,11 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   const dailyBattleWins = isSameDay ? v.dailyBattleWins : 0;
   const claimedDailyQuests = isSameDay ? v.claimedDailyQuests : [];
 
-  const stageIdx = Math.max(0, VPET_LINE_AGUMON.findIndex((s) => s.id === v.stageId));
-  const stage = VPET_LINE_AGUMON[stageIdx] || VPET_LINE_AGUMON[0];
-  const nextStage = VPET_LINE_AGUMON[stageIdx + 1] || null;
+  const starterMeta = getVpetStarterMeta(v.speciesLine);
+  const lineStages = starterMeta.stages;
+  const stageIdx = Math.max(0, lineStages.findIndex((s) => s.id === v.stageId));
+  const stage = lineStages[stageIdx] || lineStages[0];
+  const nextStage = lineStages[stageIdx + 1] || null;
   const ageHours = Math.max(0, (nowMs - (Number(v.hatchedAt) || nowMs)) / 3600000);
 
   // Barra de progressão detalhada da evolução
@@ -510,8 +552,8 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     v.battleWins >= nextStage.reqWins
   );
 
-  const needsCare = !v.isSleeping && (hunger <= 35 || hygiene <= 35 || poopCount > 0 || happiness <= 35);
-  const hasAlert = Boolean(needsCare || canEvolve || expeditionState?.ready || signalReady || hasClaimableQuest);
+  const needsCare = v.starterChosen && !v.isSleeping && (hunger <= 35 || hygiene <= 35 || poopCount > 0 || happiness <= 35);
+  const hasAlert = Boolean(!v.starterChosen || needsCare || canEvolve || expeditionState?.ready || signalReady || hasClaimableQuest);
 
   let mood = 'normal';
   let moodLabel = 'Tranquilo';
@@ -547,6 +589,8 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     dailyTrainCount,
     dailyBattleWins,
     claimedDailyQuests,
+    starterMeta,
+    lineStages,
     stage,
     stageIdx,
     nextStage,
@@ -32034,6 +32078,13 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
   const [miniFacing, setMiniFacing] = useState('right');
   const [miniWalking, setMiniWalking] = useState(false);
   const [miniFx, setMiniFx] = useState(null);
+  const [previewIdx, setPreviewIdx] = useState(0);
+
+  useEffect(() => {
+    if (vpetSnapshot.starterChosen) return;
+    const t = setInterval(() => setPreviewIdx((p) => (p + 1) % VPET_STARTER_LIST.length), 2400);
+    return () => clearInterval(t);
+  }, [vpetSnapshot.starterChosen]);
 
   const toggleCollapsed = (nextVal) => {
     setCollapsed(nextVal);
@@ -32070,6 +32121,10 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
 
   const handleQuickFeedOrClean = (e) => {
     e.stopPropagation();
+    if (!vpetSnapshot.starterChosen) {
+      onOpenVpet('care');
+      return;
+    }
     if (vpetSnapshot.isSleeping) {
       onUpdateVpet((live) => ({ ...live, isSleeping: false }));
       showToast(`☀️ ${vpetSnapshot.nickname} acordou!`, 'info');
@@ -32132,18 +32187,26 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
           className={`relative group flex items-center gap-2 pl-2 pr-3 py-2 rounded-full border-2 bg-gradient-to-br shadow-2xl hover:scale-105 transition ${shell.miniBody}`}
         >
           <div className="w-10 h-10 rounded-full bg-[#132a2e] border-2 border-slate-900 flex items-center justify-center overflow-hidden shadow-inner">
-            <VpetSpriteImage stage={vpetSnapshot.stage} animState={miniAnimState} className="w-9 h-9 object-contain" />
+            <VpetSpriteImage
+              stage={vpetSnapshot.starterChosen ? vpetSnapshot.stage : VPET_STARTER_LIST[previewIdx].stages[0]}
+              animState={vpetSnapshot.starterChosen ? miniAnimState : 'idle'}
+              className="w-9 h-9 object-contain"
+            />
           </div>
           <div className="text-left leading-tight">
-            <div className="text-[11px] font-black">{vpetSnapshot.nickname}</div>
+            <div className="text-[11px] font-black">
+              {vpetSnapshot.starterChosen ? vpetSnapshot.nickname : 'PRESS START'}
+            </div>
             <div className="text-[9px] font-bold opacity-80">
-              {vpetSnapshot.canEvolve
-                ? '✨ Evoluir!'
-                : vpetSnapshot.expeditionState?.ready
-                  ? '🎁 Expedição!'
-                  : vpetSnapshot.signalReady
-                    ? '📡 Sinal!'
-                    : `Evo ${vpetSnapshot.evolutionProgress.overallPct}%`}
+              {!vpetSnapshot.starterChosen
+                ? 'Escolher Digimon!'
+                : vpetSnapshot.canEvolve
+                  ? '✨ Evoluir!'
+                  : vpetSnapshot.expeditionState?.ready
+                    ? '🎁 Expedição!'
+                    : vpetSnapshot.signalReady
+                      ? '📡 Sinal!'
+                      : `Evo ${vpetSnapshot.evolutionProgress.overallPct}%`}
             </div>
           </div>
           {vpetSnapshot.hasAlert && (
@@ -32185,18 +32248,20 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
           <Minimize2 className="w-3 h-3" />
         </button>
 
-        {/* Alerta flutuante no topo (Evolução / Expedição / Sinal) */}
-        {(vpetSnapshot.canEvolve || vpetSnapshot.expeditionState?.ready || vpetSnapshot.signalReady) && (
+        {/* Alerta flutuante no topo (Start / Evolução / Expedição / Sinal) */}
+        {(!vpetSnapshot.starterChosen || vpetSnapshot.canEvolve || vpetSnapshot.expeditionState?.ready || vpetSnapshot.signalReady) && (
           <button
             type="button"
             onClick={() => onOpenVpet(vpetSnapshot.expeditionState?.ready ? 'expeditions' : 'care')}
             className="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-[9px] font-black uppercase shadow-lg border border-amber-200 whitespace-nowrap animate-bounce"
           >
-            {vpetSnapshot.canEvolve
-              ? '✨ Digievoluir!'
-              : vpetSnapshot.expeditionState?.ready
-                ? '🎁 Resgatar Expedição!'
-                : '📡 Sinal Detectado!'}
+            {!vpetSnapshot.starterChosen
+              ? '▶ Escolher Parceiro!'
+              : vpetSnapshot.canEvolve
+                ? '✨ Digievoluir!'
+                : vpetSnapshot.expeditionState?.ready
+                  ? '🎁 Resgatar Expedição!'
+                  : '📡 Sinal Detectado!'}
           </button>
         )}
 
@@ -32274,15 +32339,15 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
                   <div className="absolute top-1 right-1.5 text-[9px] font-black text-indigo-200 animate-pulse">Zzz</div>
                 )}
 
-                {/* Sprite ao vivo na mini LCD */}
+                {/* Sprite ao vivo na mini LCD (ou carrossel dos 3 iniciais antes do Start) */}
                 <div
                   className="absolute bottom-1 -translate-x-1/2 transition-all duration-[1400ms] ease-in-out"
-                  style={{ left: `${miniWalkX}%` }}
+                  style={{ left: `${vpetSnapshot.starterChosen ? miniWalkX : 50}%` }}
                 >
                   <VpetSpriteImage
-                    stage={vpetSnapshot.stage}
-                    animState={miniAnimState}
-                    facing={miniFacing}
+                    stage={vpetSnapshot.starterChosen ? vpetSnapshot.stage : VPET_STARTER_LIST[previewIdx].stages[0]}
+                    animState={vpetSnapshot.starterChosen ? miniAnimState : 'idle'}
+                    facing={vpetSnapshot.starterChosen ? miniFacing : 'right'}
                     className="w-16 h-16 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]"
                   />
                 </div>
@@ -32310,29 +32375,38 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
             </div>
           </div>
 
-          {/* RODAPÉ COMPACTO: NOME, MOEDAS E BARRA DE PROGRESSO DA EVOLUÇÃO */}
+          {/* RODAPÉ COMPACTO: PRESS START OU STATUS/EVOLUÇÃO */}
           <div
             onClick={() => onOpenVpet('care')}
             className="mt-2 px-2 py-1.5 rounded-2xl bg-slate-950/85 border border-black/40 text-white cursor-pointer hover:bg-slate-900/95 transition space-y-1"
           >
-            <div className="flex items-center justify-between text-[10px] font-extrabold gap-1">
-              <span className="truncate">{vpetSnapshot.nickname}</span>
-              <span className="text-amber-300 shrink-0">🪙 {vpetSnapshot.coins}</span>
-            </div>
-            <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full bg-gradient-to-r transition-all duration-500 ${
-                  vpetSnapshot.canEvolve ? 'from-amber-400 to-rose-500' : 'from-cyan-400 to-orange-400'
-                }`}
-                style={{ width: `${evo.overallPct}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[9px] text-slate-300 font-bold">
-              <span>{vpetSnapshot.nextStage ? `Próx: ${vpetSnapshot.nextStage.name}` : '🏆 Mega Máximo'}</span>
-              <span className="text-cyan-300">
-                {vpetSnapshot.nextStage ? `${evo.overallPct}% • ${evo.remainingText}` : '100%'}
-              </span>
-            </div>
+            {!vpetSnapshot.starterChosen ? (
+              <div className="text-center py-0.5 space-y-0.5">
+                <div className="text-[10px] font-black text-amber-300 tracking-wider">▶ PRESS START</div>
+                <div className="text-[9px] text-cyan-200 font-bold">Agumon • Gabumon • Guilmon</div>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between text-[10px] font-extrabold gap-1">
+                  <span className="truncate">{vpetSnapshot.nickname}</span>
+                  <span className="text-amber-300 shrink-0">🪙 {vpetSnapshot.coins}</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full bg-gradient-to-r transition-all duration-500 ${
+                      vpetSnapshot.canEvolve ? 'from-amber-400 to-rose-500' : 'from-cyan-400 to-orange-400'
+                    }`}
+                    style={{ width: `${evo.overallPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[9px] text-slate-300 font-bold">
+                  <span>{vpetSnapshot.nextStage ? `Próx: ${vpetSnapshot.nextStage.name}` : '🏆 Mega Máximo'}</span>
+                  <span className="text-cyan-300">
+                    {vpetSnapshot.nextStage ? `${evo.overallPct}% • ${evo.remainingText}` : '100%'}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -32345,6 +32419,9 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
 // ============================================================================
 function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpdateVpet, onRequireLogin, showToast }) {
   const [subTab, setSubTab] = useState(initialSubTab || 'care'); // 'care' | 'arena' | 'expeditions' | 'shop'
+  const [showStarterScreen, setShowStarterScreen] = useState(false);
+  const [selectedStarterId, setSelectedStarterId] = useState(vpetSnapshot.speciesLine || 'agumon');
+  const [starterNickInput, setStarterNickInput] = useState('');
   const [editingNick, setEditingNick] = useState(false);
   const [nickInput, setNickInput] = useState(vpetSnapshot.nickname || 'Agumon');
   const [walkX, setWalkX] = useState(50);
@@ -33006,6 +33083,194 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
   const allDailyQuestsClaimed = VPET_DAILY_QUESTS.every((q) => vpetSnapshot.claimedDailyQuests.includes(q.id));
   const dailyChestClaimed = vpetSnapshot.claimedDailyQuests.includes('bonus_all');
 
+  // Confirma a escolha do Digimon inicial na Tela de Start (ou troca de parceiro)
+  const handleConfirmStarter = () => {
+    const chosenMeta = getVpetStarterMeta(selectedStarterId);
+    const firstStage = chosenMeta.stages[0];
+    const cleanNick = starterNickInput.trim().slice(0, 22) || firstStage.name;
+    const now = Date.now();
+    const isSameLineUpgrade = !vpetSnapshot.starterChosen && vpetSnapshot.speciesLine === chosenMeta.id;
+
+    onUpdateVpet((live) => {
+      if (isSameLineUpgrade) {
+        return {
+          ...live,
+          starterChosen: true,
+          speciesLine: chosenMeta.id,
+          nickname: starterNickInput.trim() ? cleanNick : (live.nickname || firstStage.name)
+        };
+      }
+      return {
+        ...live,
+        starterChosen: true,
+        speciesLine: chosenMeta.id,
+        stageId: firstStage.id,
+        nickname: cleanNick,
+        hunger: 85,
+        happiness: 85,
+        hygiene: 95,
+        energy: 100,
+        poopCount: 0,
+        isSleeping: false,
+        bond: 0,
+        trainCount: 0,
+        battleWins: 0,
+        activeExpedition: null,
+        hatchedAt: now,
+        lastUpdatedAt: now
+      };
+    });
+
+    setShowStarterScreen(false);
+    setStarterNickInput('');
+    setSubTab('care');
+    showToast(`✨ ${cleanNick} (${chosenMeta.name}) entrou no seu Digivice! Boa jornada!`, 'success');
+  };
+
+  // =========================================================================
+  // TELA DE START — ESCOLHA DO PARCEIRO INICIAL (AGUMON / GABUMON / GUILMON)
+  // =========================================================================
+  if (!vpetSnapshot.starterChosen || showStarterScreen) {
+    const pickedMeta = getVpetStarterMeta(selectedStarterId);
+    const isSwitching = Boolean(vpetSnapshot.starterChosen && showStarterScreen);
+
+    return (
+      <div className="space-y-5">
+        <div className="relative overflow-hidden rounded-[2rem] border-2 border-cyan-400/50 bg-gradient-to-br from-slate-950 via-cyan-950/40 to-slate-950 p-5 sm:p-8 shadow-2xl space-y-6">
+          {/* Topo Retrô PRESS START */}
+          <div className="text-center space-y-2 max-w-2xl mx-auto">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/50 text-amber-300 text-[11px] font-black uppercase tracking-widest">
+              <Sparkles className="w-3.5 h-3.5" /> Digivice V-Pet • Press Start
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-black text-white">
+              {isSwitching ? 'Trocar Parceiro Digital' : 'Escolha seu Parceiro Digital!'}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Selecione qual dos <strong>3 Digimons iniciais</strong> vai nascer no seu Digivice. Cuide, treine, explore o Digimundo e batalhe na Arena para desbloquear todas as <strong>4 evoluções</strong>!
+            </p>
+            {isSwitching && (
+              <p className="text-[11px] text-amber-200 bg-amber-950/40 border border-amber-500/40 rounded-xl px-3 py-2 inline-block">
+                Suas <strong>{vpetSnapshot.coins} Digi-Moedas</strong>, <strong>Carcaças</strong> e <strong>Molduras do VTT</strong> são preservadas — apenas o progresso de evolução reinicia para o novo parceiro.
+              </p>
+            )}
+          </div>
+
+          {/* 3 CARDS DOS INICIAIS (AGUMON • GABUMON • GUILMON) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {VPET_STARTER_LIST.map((line) => {
+              const isSelected = selectedStarterId === line.id;
+              const rookie = line.stages[0];
+              return (
+                <button
+                  key={line.id}
+                  type="button"
+                  onClick={() => setSelectedStarterId(line.id)}
+                  className={`text-left rounded-3xl border-2 p-4 sm:p-5 flex flex-col justify-between gap-4 transition-all ${
+                    isSelected
+                      ? `${line.cardBorder} ring-2 ring-amber-400 scale-[1.02] shadow-2xl`
+                      : 'border-slate-800 bg-slate-900/75 hover:border-slate-600 opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-gradient-to-r ${line.badgeClass}`}>
+                        {line.tagline}
+                      </span>
+                      {isSelected && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">
+                          ✓ Selecionado
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Palco LCD com sprite animado ao vivo */}
+                    <div
+                      className="relative h-36 rounded-2xl border-2 border-cyan-500/35 bg-gradient-to-b from-[#11262b] via-[#153137] to-[#0d2024] flex items-center justify-center overflow-hidden shadow-inner"
+                      style={{
+                        backgroundImage: 'linear-gradient(rgba(34,211,238,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,0.06) 1px, transparent 1px)',
+                        backgroundSize: '14px 14px'
+                      }}
+                    >
+                      <div className="absolute bottom-0 inset-x-0 h-8 bg-gradient-to-t from-black/50 to-transparent" />
+                      <VpetSpriteImage
+                        stage={rookie}
+                        animState={isSelected ? 'happy' : 'idle'}
+                        className="w-28 h-28 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.65)]"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-lg font-black text-white">{line.name}</h3>
+                        <span className="text-[11px] font-bold text-slate-300">{line.element}</span>
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed mt-1">{line.desc}</p>
+                    </div>
+                  </div>
+
+                  {/* Preview da Linha Evolutiva Completa */}
+                  <div className="pt-3 border-t border-white/10 space-y-1.5">
+                    <div className="text-[10px] font-black uppercase text-slate-400">Linha Evolutiva Completa</div>
+                    <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold text-cyan-200">
+                      {line.stages.map((st, idx) => (
+                        <React.Fragment key={st.id}>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-700/80">
+                            {st.name}
+                          </span>
+                          {idx < line.stages.length - 1 && <span className="text-slate-500">→</span>}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* APELIDO OPCIONAL + BOTÃO START */}
+          <div className="max-w-lg mx-auto space-y-3 pt-2">
+            <div className="space-y-1">
+              <label className="block text-[11px] font-bold text-slate-300 text-center">
+                Apelido do parceiro (opcional — deixe em branco para usar "{pickedMeta.name}")
+              </label>
+              <input
+                type="text"
+                value={starterNickInput}
+                onChange={(e) => setStarterNickInput(e.target.value)}
+                maxLength={22}
+                placeholder={`Ex.: ${pickedMeta.name}`}
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 outline-none text-sm font-bold text-white text-center"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {isSwitching && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowStarterScreen(false);
+                    setStarterNickInput('');
+                  }}
+                  className="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs sm:text-sm"
+                >
+                  Cancelar e Voltar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleConfirmStarter}
+                className="flex-1 min-w-[240px] py-3.5 px-6 rounded-2xl bg-gradient-to-r from-cyan-400 via-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base shadow-xl shadow-orange-950/50 transition flex items-center justify-center gap-2"
+              >
+                <Sparkles className="w-5 h-5" />
+                <span>▶ INICIAR COM {pickedMeta.name.toUpperCase()}!</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <style>{`
@@ -33110,6 +33375,19 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
               <ShoppingBag className="w-3.5 h-3.5" /> Loja
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedStarterId(vpetSnapshot.speciesLine || 'agumon');
+              setStarterNickInput('');
+              setShowStarterScreen(true);
+            }}
+            title="Abrir tela de Start para trocar de Digimon inicial"
+            className="px-2.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1.5 transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Trocar Parceiro
+          </button>
         </div>
       </div>
 
@@ -33642,7 +33920,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                 <Dna className="w-4 h-4 text-orange-400" /> Linha Evolutiva
               </h3>
               <div className="grid grid-cols-4 gap-1.5">
-                {VPET_LINE_AGUMON.map((st, idx) => {
+                {(vpetSnapshot.lineStages || VPET_LINE_AGUMON).map((st, idx) => {
                   const unlocked = idx <= vpetSnapshot.stageIdx;
                   const isCurrent = idx === vpetSnapshot.stageIdx;
                   return (
