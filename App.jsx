@@ -53,102 +53,131 @@ const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
 const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
 const LOCAL_VPET_KEY = 'digimon_rpg_s_vpet_v1';
 const LOCAL_VPET_MINI_KEY = 'digimon_rpg_s_vpet_mini_collapsed_v1';
+const LOCAL_VPET_PVP_KEY = 'digimon_rpg_s_vpet_pvp_roster_v1';
+const VPET_PVP_REMATCH_COOLDOWN_MS = 10 * 60 * 1000; // 10 min p/ contar Troféus contra o mesmo rival
 const VPET_DOC_ID = '__digivice_vpet__';
 const VPET_DAILY_COIN_CAP = 50;
 const VPET_SIGNAL_COOLDOWN_MS = 3 * 3600000; // Sinal aleatório a cada 3 horas
 
-// Catálogo de Parceiros Iniciais do Digivice V-Pet (3 Linhas Evolutivas Completas • Ritmo 5 / 14 / 30 dias)
+// Tabela de XP do V-Pet Mini-RPG (Nv. 1 a 20 — Marcos de Evolução Oficiais do Digimon RPG S: Nv. 5 / 10 / 15)
+const VPET_XP_TABLE = {
+  1: 0, 2: 80, 3: 190, 4: 330, 5: 500,
+  6: 710, 7: 960, 8: 1260, 9: 1610, 10: 2020,
+  11: 2500, 12: 3050, 13: 3680, 14: 4400, 15: 5200,
+  16: 6100, 17: 7100, 18: 8200, 19: 9400, 20: 10800
+};
+
+const getVpetLevelFromXp = (rawXp) => {
+  const xp = Math.max(0, Math.floor(Number(rawXp) || 0));
+  let lvl = 1;
+  for (let i = 2; i <= 20; i++) {
+    if (xp >= VPET_XP_TABLE[i]) lvl = i;
+    else break;
+  }
+  const curMin = VPET_XP_TABLE[lvl] || 0;
+  const nextReq = lvl < 20 ? VPET_XP_TABLE[lvl + 1] : VPET_XP_TABLE[20];
+  const pct = lvl >= 20 ? 100 : Math.max(0, Math.min(100, Math.round(((xp - curMin) / Math.max(1, nextReq - curMin)) * 100)));
+  return { level: lvl, xp, curMin, nextReq, xpToNext: Math.max(0, nextReq - xp), pct };
+};
+
+// Catálogo de Parceiros Iniciais do Digivice V-Pet RPG (Baseado nos 4 Atributos + Tipos + Elementos do Digimon RPG S)
 const VPET_STARTER_LINES = {
   agumon: {
     id: 'agumon',
     name: 'Agumon',
-    tagline: 'Coragem & Chamas',
+    tagline: 'Coragem • Vacina',
+    type: 'Vacina',
     element: 'Fogo',
+    baseAttrs: { forca: 3, espirito: 2, agilidade: 2, resistencia: 2 },
     badgeClass: 'from-amber-400 to-orange-500 text-slate-950',
     cardBorder: 'border-orange-400/70 bg-gradient-to-b from-orange-950/55 via-slate-900/95 to-slate-950',
-    desc: 'Equilibrado e valente. Evolui para a linha lendária dos dragões de fogo até WarGreymon.',
+    desc: 'Equilibrado e letal contra inimigos Vírus. Evolui até WarGreymon com alto poder de ataque.',
     stages: [
       {
         id: 'agumon', name: 'Agumon', apiName: 'Agumon', stageLabel: 'Novato (Rookie)',
-        reqDays: 0, reqHours: 0, reqBond: 0, reqTrains: 0, reqWins: 0, evolveReward: 0,
-        baseHp: 38, baseAtk: 8, attackName: 'Chama Neném', projectile: '🔥', accent: 'from-amber-400 to-orange-500'
+        type: 'Vacina', element: 'Fogo', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Chama Neném', projectile: '🔥', accent: 'from-amber-400 to-orange-500'
       },
       {
         id: 'greymon', name: 'Greymon', apiName: 'Greymon', stageLabel: 'Campeão (Champion)',
-        reqDays: 5, reqHours: 120, reqBond: 100, reqTrains: 10, reqWins: 3, evolveReward: 50,
-        baseHp: 64, baseAtk: 13, attackName: 'Mega Chama', projectile: '🔥', accent: 'from-orange-500 to-red-500'
+        type: 'Vacina', element: 'Fogo', reqLevel: 5, stageAttrBonus: 2, hpBonus: 24, evolveReward: 50,
+        attackName: 'Mega Chama', projectile: '🔥', accent: 'from-orange-500 to-red-500'
       },
       {
         id: 'metalgreymon', name: 'MetalGreymon', apiName: 'MetalGreymon', stageLabel: 'Perfeito (Ultimate)',
-        reqDays: 14, reqHours: 336, reqBond: 260, reqTrains: 25, reqWins: 10, evolveReward: 100,
-        baseHp: 96, baseAtk: 19, attackName: 'Giga Destruidor', projectile: '🚀', accent: 'from-cyan-400 to-orange-500'
+        type: 'Vacina', element: 'Fogo', reqLevel: 10, stageAttrBonus: 4, hpBonus: 54, evolveReward: 100,
+        attackName: 'Giga Destruidor', projectile: '🚀', accent: 'from-cyan-400 to-orange-500'
       },
       {
         id: 'wargreymon', name: 'WarGreymon', apiName: 'WarGreymon', stageLabel: 'Mega (Lendário)',
-        reqDays: 30, reqHours: 720, reqBond: 550, reqTrains: 50, reqWins: 25, evolveReward: 200,
-        baseHp: 140, baseAtk: 27, attackName: 'Força Terra', projectile: '☀️', accent: 'from-yellow-400 via-orange-500 to-rose-500'
+        type: 'Vacina', element: 'Fogo', reqLevel: 15, stageAttrBonus: 6, hpBonus: 92, evolveReward: 200,
+        attackName: 'Força Terra', projectile: '☀️', accent: 'from-yellow-400 via-orange-500 to-rose-500'
       }
     ]
   },
   gabumon: {
     id: 'gabumon',
     name: 'Gabumon',
-    tagline: 'Amizade & Fogo Azul',
+    tagline: 'Amizade • Data',
+    type: 'Data',
     element: 'Gelo',
+    baseAttrs: { forca: 2, espirito: 3, agilidade: 3, resistencia: 1 },
     badgeClass: 'from-sky-400 to-indigo-500 text-slate-950',
     cardBorder: 'border-sky-400/70 bg-gradient-to-b from-sky-950/55 via-slate-900/95 to-slate-950',
-    desc: 'Ágil e leal. Evolui do lobo ártico Garurumon até o arsenal cibernético de MetalGarurumon.',
+    desc: 'Veloz, esquivo e com especiais devastadores. Evolui até MetalGarurumon com foco em AGI e ESP.',
     stages: [
       {
         id: 'gabumon', name: 'Gabumon', apiName: 'Gabumon', stageLabel: 'Novato (Rookie)',
-        reqDays: 0, reqHours: 0, reqBond: 0, reqTrains: 0, reqWins: 0, evolveReward: 0,
-        baseHp: 38, baseAtk: 8, attackName: 'Fogo Azul', projectile: '❄️', accent: 'from-sky-400 to-indigo-500'
+        type: 'Data', element: 'Gelo', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Fogo Azul', projectile: '❄️', accent: 'from-sky-400 to-indigo-500'
       },
       {
         id: 'garurumon', name: 'Garurumon', apiName: 'Garurumon', stageLabel: 'Campeão (Champion)',
-        reqDays: 5, reqHours: 120, reqBond: 100, reqTrains: 10, reqWins: 3, evolveReward: 50,
-        baseHp: 64, baseAtk: 13, attackName: 'Uivo Explosivo', projectile: '❄️', accent: 'from-cyan-400 to-blue-600'
+        type: 'Data', element: 'Gelo', reqLevel: 5, stageAttrBonus: 2, hpBonus: 24, evolveReward: 50,
+        attackName: 'Uivo Explosivo', projectile: '❄️', accent: 'from-cyan-400 to-blue-600'
       },
       {
         id: 'weregarurumon', name: 'WereGarurumon', apiName: 'WereGarurumon', stageLabel: 'Perfeito (Ultimate)',
-        reqDays: 14, reqHours: 336, reqBond: 260, reqTrains: 25, reqWins: 10, evolveReward: 100,
-        baseHp: 96, baseAtk: 19, attackName: 'Garra do Lobo', projectile: '⚡', accent: 'from-indigo-400 to-amber-400'
+        type: 'Data', element: 'Gelo', reqLevel: 10, stageAttrBonus: 4, hpBonus: 54, evolveReward: 100,
+        attackName: 'Garra do Lobo', projectile: '⚡', accent: 'from-indigo-400 to-amber-400'
       },
       {
         id: 'metalgarurumon', name: 'MetalGarurumon', apiName: 'MetalGarurumon', stageLabel: 'Mega (Lendário)',
-        reqDays: 30, reqHours: 720, reqBond: 550, reqTrains: 50, reqWins: 25, evolveReward: 200,
-        baseHp: 140, baseAtk: 27, attackName: 'Garuru Tomahawk', projectile: '🚀', accent: 'from-blue-400 via-cyan-300 to-amber-400'
+        type: 'Data', element: 'Gelo', reqLevel: 15, stageAttrBonus: 6, hpBonus: 92, evolveReward: 200,
+        attackName: 'Garuru Tomahawk', projectile: '🚀', accent: 'from-blue-400 via-cyan-300 to-amber-400'
       }
     ]
   },
   guilmon: {
     id: 'guilmon',
     name: 'Guilmon',
-    tagline: 'Bravura & Cavaleiro Real',
-    element: 'Fogo / Vírus',
+    tagline: 'Bravura • Vírus',
+    type: 'Vírus',
+    element: 'Fogo',
+    baseAttrs: { forca: 3, espirito: 2, agilidade: 1, resistencia: 3 },
     badgeClass: 'from-rose-500 to-red-600 text-white',
     cardBorder: 'border-rose-500/70 bg-gradient-to-b from-rose-950/55 via-slate-900/95 to-slate-950',
-    desc: 'Feroz e protetor. Evolui da linhagem rubra de Growlmon até o Cavaleiro Real Gallantmon.',
+    desc: 'Tanque brutal com muita Vida e Força. Evolui da linhagem rubra até o Cavaleiro Real Gallantmon.',
     stages: [
       {
         id: 'guilmon', name: 'Guilmon', apiName: 'Guilmon', stageLabel: 'Novato (Rookie)',
-        reqDays: 0, reqHours: 0, reqBond: 0, reqTrains: 0, reqWins: 0, evolveReward: 0,
-        baseHp: 38, baseAtk: 8, attackName: 'Bola de Fogo', projectile: '🔥', accent: 'from-red-500 to-orange-500'
+        type: 'Vírus', element: 'Fogo', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Bola de Fogo', projectile: '🔥', accent: 'from-red-500 to-orange-500'
       },
       {
         id: 'growlmon', name: 'Growlmon', apiName: 'Growmon', stageLabel: 'Campeão (Champion)',
-        reqDays: 5, reqHours: 120, reqBond: 100, reqTrains: 10, reqWins: 3, evolveReward: 50,
-        baseHp: 64, baseAtk: 13, attackName: 'Chama Exaustora', projectile: '🔥', accent: 'from-rose-500 to-red-600'
+        type: 'Vírus', element: 'Fogo', reqLevel: 5, stageAttrBonus: 2, hpBonus: 24, evolveReward: 50,
+        attackName: 'Chama Exaustora', projectile: '🔥', accent: 'from-rose-500 to-red-600'
       },
       {
         id: 'wargrowlmon', name: 'WarGrowlmon', apiName: 'MegaloGrowmon', stageLabel: 'Perfeito (Ultimate)',
-        reqDays: 14, reqHours: 336, reqBond: 260, reqTrains: 25, reqWins: 10, evolveReward: 100,
-        baseHp: 96, baseAtk: 19, attackName: 'Detonador Atômico', projectile: '☢️', accent: 'from-red-500 via-pink-500 to-slate-300'
+        type: 'Vírus', element: 'Fogo', reqLevel: 10, stageAttrBonus: 4, hpBonus: 54, evolveReward: 100,
+        attackName: 'Detonador Atômico', projectile: '☢️', accent: 'from-red-500 via-pink-500 to-slate-300'
       },
       {
         id: 'gallantmon', name: 'Gallantmon', apiName: 'Dukemon', stageLabel: 'Mega (Cavaleiro Real)',
-        reqDays: 30, reqHours: 720, reqBond: 550, reqTrains: 50, reqWins: 25, evolveReward: 200,
-        baseHp: 140, baseAtk: 27, attackName: 'Sabre Real', projectile: '⚔️', accent: 'from-rose-500 via-yellow-400 to-cyan-300'
+        type: 'Vírus', element: 'Luz', reqLevel: 15, stageAttrBonus: 6, hpBonus: 92, evolveReward: 200,
+        attackName: 'Sabre Real', projectile: '⚔️', accent: 'from-rose-500 via-yellow-400 to-cyan-300'
       }
     ]
   }
@@ -164,27 +193,98 @@ const getVpetLine = (speciesLine) =>
   getVpetStarterMeta(speciesLine).stages;
 
 const VPET_ARENA_OPPONENTS = [
-  { id: 'goblimon', name: 'Goblimon', apiName: 'Goblimon', stageLabel: 'Novato', tier: 0, hp: 32, atk: 6, coins: 10, bond: 8, energyCost: 15, attackName: 'Bomba Gobli', emoji: '💣' },
-  { id: 'impmon', name: 'Impmon', apiName: 'Impmon', stageLabel: 'Novato', tier: 0, hp: 40, atk: 7, coins: 12, bond: 10, energyCost: 15, attackName: 'Bola de Fogo Sombria', emoji: '🔥' },
-  { id: 'ogremon', name: 'Ogremon', apiName: 'Ogremon', stageLabel: 'Campeão', tier: 1, hp: 58, atk: 11, coins: 16, bond: 14, energyCost: 20, attackName: 'Punho do Rei', emoji: '👊' },
-  { id: 'tyrannomon', name: 'Tyrannomon', apiName: 'Tyranomon', stageLabel: 'Campeão', tier: 1, hp: 64, atk: 12, coins: 18, bond: 15, energyCost: 20, attackName: 'Sopro de Fogo', emoji: '🦖' },
-  { id: 'devimon', name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão', tier: 1, hp: 72, atk: 13, coins: 20, bond: 16, energyCost: 20, attackName: 'Garra da Morte', emoji: '🦇' },
-  { id: 'andromon', name: 'Andromon', apiName: 'Andromon', stageLabel: 'Perfeito', tier: 2, hp: 96, atk: 17, coins: 24, bond: 22, energyCost: 24, attackName: 'Espada Espiral', emoji: '⚡' },
-  { id: 'blackweregarurumon', name: 'BlackWereGarurumon', apiName: 'WereGarurumon (Black)', stageLabel: 'Perfeito', tier: 2, hp: 112, atk: 20, coins: 28, bond: 26, energyCost: 25, attackName: 'Garra Sombria', emoji: '🐺' },
-  { id: 'blackmetalgarurumon', name: 'BlackMetalGarurumon', apiName: 'MetalGarurumon (Black)', stageLabel: 'Mega', tier: 3, hp: 148, atk: 25, coins: 35, bond: 35, energyCost: 28, attackName: 'Míssil Congelante X', emoji: '❄️' },
-  { id: 'blackwargreymon', name: 'BlackWarGreymon', apiName: 'BlackWarGreymon', stageLabel: 'Mega', tier: 3, hp: 168, atk: 28, coins: 40, bond: 40, energyCost: 30, attackName: 'Força Terra Sombria', emoji: '🌑' }
+  { id: 'goblimon', name: 'Goblimon', apiName: 'Goblimon', stageLabel: 'Novato', level: 1, tier: 0, type: 'Vírus', element: 'Terra', hp: 36, atk: 9, def: 1, xp: 35, coins: 10, bond: 8, energyCost: 15, attackName: 'Bomba Gobli', emoji: '💣' },
+  { id: 'impmon', name: 'Impmon', apiName: 'Impmon', stageLabel: 'Novato', level: 3, tier: 0, type: 'Vírus', element: 'Fogo', hp: 48, atk: 12, def: 2, xp: 52, coins: 12, bond: 10, energyCost: 15, attackName: 'Bola de Fogo Sombria', emoji: '🔥' },
+  { id: 'ogremon', name: 'Ogremon', apiName: 'Ogremon', stageLabel: 'Campeão', level: 5, tier: 1, type: 'Vírus', element: 'Terra', hp: 82, atk: 17, def: 3, xp: 88, coins: 16, bond: 14, energyCost: 20, attackName: 'Punho do Rei', emoji: '👊' },
+  { id: 'tyrannomon', name: 'Tyrannomon', apiName: 'Tyranomon', stageLabel: 'Campeão', level: 7, tier: 1, type: 'Data', element: 'Fogo', hp: 96, atk: 20, def: 4, xp: 112, coins: 18, bond: 15, energyCost: 20, attackName: 'Sopro de Fogo', emoji: '🦖' },
+  { id: 'devimon', name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão', level: 8, tier: 1, type: 'Vírus', element: 'Trevas', hp: 112, atk: 22, def: 4, xp: 135, coins: 20, bond: 16, energyCost: 20, attackName: 'Garra da Morte', emoji: '🦇' },
+  { id: 'andromon', name: 'Andromon', apiName: 'Andromon', stageLabel: 'Perfeito', level: 10, tier: 2, type: 'Vacina', element: 'Metal', hp: 158, atk: 28, def: 6, xp: 195, coins: 24, bond: 22, energyCost: 24, attackName: 'Espada Espiral', emoji: '⚡' },
+  { id: 'blackweregarurumon', name: 'BlackWereGarurumon', apiName: 'WereGarurumon (Black)', stageLabel: 'Perfeito', level: 12, tier: 2, type: 'Vírus', element: 'Trevas', hp: 186, atk: 33, def: 7, xp: 245, coins: 28, bond: 26, energyCost: 25, attackName: 'Garra Sombria', emoji: '🐺' },
+  { id: 'blackmetalgarurumon', name: 'BlackMetalGarurumon', apiName: 'MetalGarurumon (Black)', stageLabel: 'Mega', level: 15, tier: 3, type: 'Vírus', element: 'Gelo', hp: 255, atk: 42, def: 9, xp: 350, coins: 35, bond: 35, energyCost: 28, attackName: 'Míssil Congelante X', emoji: '❄️' },
+  { id: 'blackwargreymon', name: 'BlackWarGreymon', apiName: 'BlackWarGreymon', stageLabel: 'Mega', level: 18, tier: 3, type: 'Vírus', element: 'Trevas', hp: 305, atk: 48, def: 11, xp: 460, coins: 40, bond: 40, energyCost: 30, attackName: 'Força Terra Sombria', emoji: '🌑' }
 ];
 
 const VPET_EXPEDITIONS = [
-  { id: 'file_island', name: 'Ilha Arquivo', durationHours: 2, coins: 12, bond: 12, energyCost: 12, emoji: '🏝️', desc: 'Patrulha rápida pelas praias e florestas de dados iniciais.' },
-  { id: 'gear_savanna', name: 'Savana de Engrenagens', durationHours: 4, coins: 22, bond: 24, energyCost: 18, emoji: '⚙️', desc: 'Exploração intermediária entre engrenagens digitais e ruínas.' },
-  { id: 'spiral_mountain', name: 'Montanha Espiral', durationHours: 8, coins: 38, bond: 42, energyCost: 25, emoji: '⛰️', desc: 'Expedição longa de alto risco com grande recompensa de Vínculo.' }
+  { id: 'file_island', name: 'Ilha Arquivo', durationHours: 2, xp: 75, coins: 12, bond: 12, energyCost: 12, emoji: '🏝️', desc: 'Patrulha rápida pelas praias e florestas de dados iniciais.' },
+  { id: 'gear_savanna', name: 'Savana de Engrenagens', durationHours: 4, xp: 165, coins: 22, bond: 24, energyCost: 18, emoji: '⚙️', desc: 'Exploração intermediária entre engrenagens digitais e ruínas.' },
+  { id: 'spiral_mountain', name: 'Montanha Espiral', durationHours: 8, xp: 340, coins: 38, bond: 42, energyCost: 25, emoji: '⛰️', desc: 'Expedição longa de alto risco com grande recompensa de XP e Vínculo.' }
 ];
 
 const VPET_DAILY_QUESTS = [
-  { id: 'care', title: 'Cuidador Dedicado', target: 2, field: 'dailyCareCount', coins: 10, bond: 10, desc: 'Alimente ou limpe seu parceiro 2x hoje.' },
-  { id: 'train', title: 'Treino no Digivice', target: 1, field: 'dailyTrainCount', coins: 10, bond: 10, desc: 'Conclua 1 sessão de Treino hoje.' },
-  { id: 'battle', title: 'Combate Digital', target: 1, field: 'dailyBattleWins', coins: 15, bond: 15, desc: 'Vença 1 batalha na Arena Digital hoje.' }
+  { id: 'care', title: 'Cuidador Dedicado', target: 2, field: 'dailyCareCount', xp: 45, coins: 10, bond: 10, desc: 'Alimente ou limpe seu parceiro 2x hoje.' },
+  { id: 'train', title: 'Treino no Digivice', target: 1, field: 'dailyTrainCount', xp: 55, coins: 10, bond: 10, desc: 'Conclua 1 sessão de Treino hoje.' },
+  { id: 'battle', title: 'Combate Digital', target: 1, field: 'dailyBattleWins', xp: 75, coins: 15, bond: 15, desc: 'Vença 1 batalha na Arena Digital hoje.' }
+];
+
+// Plug-ins & Chips de Equipamento do V-Pet RPG (3 Slots: Ataque, Defesa e Tático)
+const VPET_GEAR_SLOTS = [
+  { id: 'attack', label: 'Slot 1 • Plug-in de Ataque', short: 'Ataque', icon: '⚔️' },
+  { id: 'defense', label: 'Slot 2 • Placa Defensiva', short: 'Defesa', icon: '🛡️' },
+  { id: 'tactical', label: 'Slot 3 • Chip Tático', short: 'Tático', icon: '⚡' }
+];
+
+const VPET_GEAR_ITEMS = [
+  {
+    id: 'atk_garra_1', slot: 'attack', tier: 'Comum', name: 'Plug-in de Garra Mk.I', price: 40, emoji: '🗡️',
+    bonuses: { forca: 2, espirito: 0, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
+    desc: '+2 FOR nos golpes físicos do seu Digimon.'
+  },
+  {
+    id: 'atk_plasma_1', slot: 'attack', tier: 'Comum', name: 'Chip de Plasma Mk.I', price: 40, emoji: '🔮',
+    bonuses: { forca: 0, espirito: 2, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
+    desc: '+2 ESP para fortalecer ataques especiais e projéteis.'
+  },
+  {
+    id: 'atk_furia_2', slot: 'attack', tier: 'Raro', name: 'Plug-in Fúria Solar Mk.II', price: 110, emoji: '🔥',
+    bonuses: { forca: 3, espirito: 2, agilidade: 0, resistencia: 0, hp: 0, crit: 3, xpPct: 0 },
+    desc: '+3 FOR, +2 ESP e +3% Crítico em batalha.'
+  },
+  {
+    id: 'atk_dramon_3', slot: 'attack', tier: 'Épico', name: 'Núcleo Dramon Killer', price: 220, emoji: '⚔️',
+    bonuses: { forca: 5, espirito: 4, agilidade: 1, resistencia: 0, hp: 0, crit: 5, xpPct: 0 },
+    desc: '+5 FOR, +4 ESP, +1 AGI e +5% Crítico. Elite da Arena!'
+  },
+  {
+    id: 'def_bronze_1', slot: 'defense', tier: 'Comum', name: 'Placa Bronze Digital', price: 40, emoji: '🛡️',
+    bonuses: { forca: 0, espirito: 0, agilidade: 0, resistencia: 2, hp: 10, crit: 0, xpPct: 0 },
+    desc: '+2 RES e +10 PV Máximo para segurar golpes pesados.'
+  },
+  {
+    id: 'def_digizoid_2', slot: 'defense', tier: 'Raro', name: 'Armadura Digizoid Prata', price: 110, emoji: '⚙️',
+    bonuses: { forca: 0, espirito: 0, agilidade: 1, resistencia: 4, hp: 24, crit: 0, xpPct: 0 },
+    desc: '+4 RES, +1 AGI e +24 PV Máximo.'
+  },
+  {
+    id: 'def_aegis_3', slot: 'defense', tier: 'Épico', name: 'Égide Chrome Digizoid', price: 220, emoji: '👑',
+    bonuses: { forca: 0, espirito: 1, agilidade: 1, resistencia: 6, hp: 45, crit: 0, xpPct: 0 },
+    desc: '+6 RES, +1 ESP, +1 AGI e +45 PV Máximo.'
+  },
+  {
+    id: 'tac_vel_1', slot: 'tactical', tier: 'Comum', name: 'Plug-in de Velocidade', price: 45, emoji: '💨',
+    bonuses: { forca: 0, espirito: 0, agilidade: 2, resistencia: 0, hp: 0, crit: 5, xpPct: 0 },
+    desc: '+2 AGI (esquiva) e +5% chance de Crítico.'
+  },
+  {
+    id: 'tac_visor_2', slot: 'tactical', tier: 'Raro', name: 'Visor de Sintonia XP', price: 120, emoji: '📡',
+    bonuses: { forca: 0, espirito: 2, agilidade: 2, resistencia: 0, hp: 0, crit: 3, xpPct: 12 },
+    desc: '+2 AGI, +2 ESP, +3% Crítico e +12% XP em tudo!'
+  },
+  {
+    id: 'tac_xproto_3', slot: 'tactical', tier: 'Épico', name: 'Chip Anticorpo X-Proto', price: 240, emoji: '🧬',
+    bonuses: { forca: 2, espirito: 2, agilidade: 4, resistencia: 1, hp: 15, crit: 10, xpPct: 18 },
+    desc: '+4 AGI, +2 FOR/ESP, +1 RES, +15 PV, +10% Crítico e +18% XP!'
+  }
+];
+
+const VPET_CONSUMABLES = [
+  {
+    id: 'cons_battery', name: 'Bateria Digital', price: 15, emoji: '🔋',
+    desc: 'Restaura +50% de Energia instantaneamente para continuar lutando na Arena.'
+  },
+  {
+    id: 'cons_super_meat', name: 'Carne Suprema', price: 12, emoji: '🥩',
+    desc: 'Enche Fome para 100%, +25% Felicidade e +25 XP imediatos.'
+  }
 ];
 
 const VPET_SHELLS = [
@@ -316,6 +416,74 @@ const VPET_TOKEN_FRAMES = [
 const getVpetTokenFrameStyle = (frameId) =>
   VPET_TOKEN_FRAMES.find((f) => f.id === frameId) || VPET_TOKEN_FRAMES[0];
 
+// Ligas & Elo do Coliseu PvP do Digivice V-Pet
+const VPET_PVP_LEAGUES = [
+  { id: 'royal', name: 'Cavaleiro Real', minRating: 1600, icon: '👑', badgeClass: 'bg-yellow-500/20 border-yellow-300/70 text-yellow-200' },
+  { id: 'diamond', name: 'Diamante', minRating: 1400, icon: '💎', badgeClass: 'bg-cyan-500/20 border-cyan-300/70 text-cyan-200' },
+  { id: 'gold', name: 'Ouro', minRating: 1200, icon: '🥇', badgeClass: 'bg-amber-500/20 border-amber-400/65 text-amber-200' },
+  { id: 'silver', name: 'Prata', minRating: 1050, icon: '🥈', badgeClass: 'bg-slate-400/20 border-slate-300/60 text-slate-100' },
+  { id: 'bronze', name: 'Bronze', minRating: 0, icon: '🥉', badgeClass: 'bg-orange-900/35 border-orange-500/50 text-orange-200' }
+];
+
+const getVpetPvpLeague = (rating = 1000) => {
+  const r = Number(rating) || 1000;
+  return VPET_PVP_LEAGUES.find((l) => r >= l.minRating) || VPET_PVP_LEAGUES[VPET_PVP_LEAGUES.length - 1];
+};
+
+const computePvpEloDelta = (myRating, oppRating, won) => {
+  const diff = (Number(oppRating) || 1000) - (Number(myRating) || 1000);
+  if (won) {
+    return Math.max(12, Math.min(34, Math.round(20 + diff / 28)));
+  }
+  return -Math.max(6, Math.min(18, Math.round(12 - diff / 35)));
+};
+
+const buildVpetPvpProfilePayload = (snap, userObj, nowMs = Date.now()) => {
+  if (!snap || !userObj?.uid) return null;
+  const fallbackName = String(userObj.displayName || '').trim()
+    || String(userObj.email || '').split('@')[0]
+    || 'Domador';
+  return {
+    id: `vpet_pvp_${userObj.uid}`,
+    recordKind: 'vpet_pvp_profile',
+    authorId: userObj.uid,
+    tamerName: fallbackName.slice(0, 28),
+    speciesLine: snap.speciesLine || 'agumon',
+    stageId: snap.stage?.id || snap.stageId || 'agumon',
+    stageName: snap.stage?.name || 'Agumon',
+    apiName: snap.stage?.apiName || snap.stage?.name || 'Agumon',
+    stageLabel: snap.stage?.stageLabel || 'Novato (Rookie)',
+    nickname: String(snap.nickname || snap.stage?.name || 'Agumon').slice(0, 22),
+    level: snap.level || 1,
+    type: snap.stage?.type || 'Vacina',
+    element: snap.stage?.element || 'Fogo',
+    attackName: snap.stage?.attackName || 'Ataque Especial',
+    projectile: snap.stage?.projectile || '🔥',
+    rpgAttrs: {
+      forca: snap.rpgAttrs?.forca || 2,
+      espirito: snap.rpgAttrs?.espirito || 2,
+      agilidade: snap.rpgAttrs?.agilidade || 2,
+      resistencia: snap.rpgAttrs?.resistencia || 2
+    },
+    combatMaxHp: snap.combatMaxHp || 40,
+    combatAtk: snap.combatAtk || 10,
+    combatSpecialAtk: snap.combatSpecialAtk || 16,
+    combatDef: snap.combatDef || 1,
+    combatCa: snap.combatCa || 12,
+    combatDodgePct: snap.combatDodgePct || 6,
+    combatCritPct: snap.combatCritPct || 10,
+    powerScore: snap.powerScore || 50,
+    equippedTokenFrame: snap.equippedTokenFrame || 'none',
+    equippedShell: snap.equippedShell || 'classic_cyan',
+    equippedGear: snap.equippedGear || { attack: '', defense: '', tactical: '' },
+    pvpRating: Math.max(800, Math.floor(Number(snap.pvpRating) || 1000)),
+    pvpWins: Math.max(0, Math.floor(Number(snap.pvpWins) || 0)),
+    pvpLosses: Math.max(0, Math.floor(Number(snap.pvpLosses) || 0)),
+    pvpStreak: Math.max(0, Math.floor(Number(snap.pvpStreak) || 0)),
+    updatedAt: nowMs
+  };
+};
+
 const getVpetDayKey = (nowMs = Date.now()) => {
   const d = new Date(nowMs);
   const y = d.getFullYear();
@@ -341,6 +509,11 @@ const createDefaultVpet = (nowMs = Date.now()) => ({
   speciesLine: 'agumon',
   stageId: 'agumon',
   nickname: 'Agumon',
+  xp: 0,
+  allocatedAttrs: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 },
+  unlockedGear: [],
+  equippedGear: { attack: '', defense: '', tactical: '' },
+  partyMaxSlots: 1, // Pronto para expandir para time de 3 Digimons no futuro
   hunger: 82,
   happiness: 80,
   hygiene: 92,
@@ -350,6 +523,11 @@ const createDefaultVpet = (nowMs = Date.now()) => ({
   bond: 0,
   trainCount: 0,
   battleWins: 0,
+  pvpRating: 1000,
+  pvpWins: 0,
+  pvpLosses: 0,
+  pvpStreak: 0,
+  pvpLastFoughtMap: {},
   coins: 20,
   dailyDate: getVpetDayKey(nowMs),
   dailyCoinsEarned: 0,
@@ -383,6 +561,16 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
   const unlockedTokenFrames = Array.isArray(raw.unlockedTokenFrames)
     ? Array.from(new Set(['none', ...raw.unlockedTokenFrames]))
     : ['none'];
+  const validGearIds = new Set(VPET_GEAR_ITEMS.map((g) => g.id));
+  const unlockedGear = Array.isArray(raw.unlockedGear)
+    ? Array.from(new Set(raw.unlockedGear.filter((id) => validGearIds.has(id))))
+    : [];
+  const rawEq = raw.equippedGear && typeof raw.equippedGear === 'object' ? raw.equippedGear : {};
+  const equippedGear = {
+    attack: unlockedGear.includes(rawEq.attack) ? rawEq.attack : '',
+    defense: unlockedGear.includes(rawEq.defense) ? rawEq.defense : '',
+    tactical: unlockedGear.includes(rawEq.tactical) ? rawEq.tactical : ''
+  };
   const exp = raw.activeExpedition && typeof raw.activeExpedition === 'object' && raw.activeExpedition.id
     ? {
         id: String(raw.activeExpedition.id),
@@ -390,6 +578,25 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
         endsAt: Number(raw.activeExpedition.endsAt) || nowMs
       }
     : null;
+
+  const bondVal = Math.max(0, Math.floor(Number(raw.bond) || 0));
+  const trainVal = Math.max(0, Math.floor(Number(raw.trainCount) || 0));
+  const winsVal = Math.max(0, Math.floor(Number(raw.battleWins) || 0));
+
+  // Migração retroativa gentil: quem já jogou antes do sistema de XP converte progresso antigo em XP inicial!
+  const computedLegacyXp = raw.xp === undefined || raw.xp === null
+    ? (bondVal * 2 + winsVal * 32 + trainVal * 16)
+    : Number(raw.xp);
+  const xp = Math.max(0, Math.floor(computedLegacyXp || 0));
+
+  const rawAlloc = raw.allocatedAttrs && typeof raw.allocatedAttrs === 'object' ? raw.allocatedAttrs : {};
+  const allocatedAttrs = {
+    forca: Math.max(0, Math.floor(Number(rawAlloc.forca) || 0)),
+    espirito: Math.max(0, Math.floor(Number(rawAlloc.espirito) || 0)),
+    agilidade: Math.max(0, Math.floor(Number(rawAlloc.agilidade) || 0)),
+    resistencia: Math.max(0, Math.floor(Number(rawAlloc.resistencia) || 0))
+  };
+
   return {
     ...base,
     ...raw,
@@ -399,15 +606,25 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     speciesLine,
     stageId: validStage,
     nickname: String(raw.nickname || '').trim() || (lineStages.find((s) => s.id === validStage)?.name || lineStages[0].name),
+    xp,
+    allocatedAttrs,
+    unlockedGear,
+    equippedGear,
+    partyMaxSlots: Math.max(1, Math.min(3, Math.floor(Number(raw.partyMaxSlots) || 1))),
     hunger: Math.max(0, Math.min(100, Number(raw.hunger ?? base.hunger))),
     happiness: Math.max(0, Math.min(100, Number(raw.happiness ?? base.happiness))),
     hygiene: Math.max(0, Math.min(100, Number(raw.hygiene ?? base.hygiene))),
     energy: Math.max(0, Math.min(100, Number(raw.energy ?? base.energy))),
     poopCount: Math.max(0, Math.min(3, Math.floor(Number(raw.poopCount) || 0))),
     isSleeping: Boolean(raw.isSleeping),
-    bond: Math.max(0, Math.floor(Number(raw.bond) || 0)),
-    trainCount: Math.max(0, Math.floor(Number(raw.trainCount) || 0)),
-    battleWins: Math.max(0, Math.floor(Number(raw.battleWins) || 0)),
+    bond: bondVal,
+    trainCount: trainVal,
+    battleWins: winsVal,
+    pvpRating: Math.max(800, Math.floor(Number(raw.pvpRating) || 1000)),
+    pvpWins: Math.max(0, Math.floor(Number(raw.pvpWins) || 0)),
+    pvpLosses: Math.max(0, Math.floor(Number(raw.pvpLosses) || 0)),
+    pvpStreak: Math.max(0, Math.floor(Number(raw.pvpStreak) || 0)),
+    pvpLastFoughtMap: raw.pvpLastFoughtMap && typeof raw.pvpLastFoughtMap === 'object' ? raw.pvpLastFoughtMap : {},
     coins: Math.max(0, Math.floor(Number(raw.coins) || 0)),
     dailyDate: raw.dailyDate || base.dailyDate,
     dailyCoinsEarned: Math.max(0, Math.floor(Number(raw.dailyCoinsEarned) || 0)),
@@ -430,7 +647,7 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
   };
 };
 
-// Simula o tempo decorrido desde a última visita (Ritmo de Campanha Estendido, sem morte permanente)
+// Simula o tempo decorrido + calcula o pacote completo de RPG (Digimon RPG S: Nível, XP, FOR/ESP/AGI/RES, Chips e Buff Em Sintonia)
 const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   const v = normalizeVpetState(rawVpet, nowMs);
   const elapsedMs = Math.max(0, nowMs - (Number(v.lastUpdatedAt) || nowMs));
@@ -481,32 +698,16 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   const nextStage = lineStages[stageIdx + 1] || null;
   const ageHours = Math.max(0, (nowMs - (Number(v.hatchedAt) || nowMs)) / 3600000);
 
-  // Barra de progressão detalhada da evolução
-  let evolutionProgress = {
-    overallPct: 100,
-    timePct: 100,
-    bondPct: 100,
-    trainPct: 100,
-    winsPct: 100,
-    remainingMs: 0,
-    remainingText: 'Estágio Máximo!'
-  };
-  if (nextStage) {
-    const timePct = Math.min(100, Math.round((ageHours / Math.max(1, nextStage.reqHours)) * 100));
-    const bondPct = Math.min(100, Math.round((v.bond / Math.max(1, nextStage.reqBond)) * 100));
-    const trainPct = Math.min(100, Math.round((v.trainCount / Math.max(1, nextStage.reqTrains)) * 100));
-    const winsPct = Math.min(100, Math.round((v.battleWins / Math.max(1, nextStage.reqWins)) * 100));
-    const remainingMs = Math.max(0, (nextStage.reqHours - ageHours) * 3600000);
-    evolutionProgress = {
-      overallPct: Math.round((timePct + bondPct + trainPct + winsPct) / 4),
-      timePct,
-      bondPct,
-      trainPct,
-      winsPct,
-      remainingMs,
-      remainingText: remainingMs <= 0 ? 'Tempo completo ✓' : `Faltam ${formatVpetDuration(remainingMs)}`
-    };
-  }
+  // Progressão de RPG: Nível & XP
+  const levelInfo = getVpetLevelFromXp(v.xp);
+  const level = levelInfo.level;
+  const totalAttrPointsEarned = Math.max(0, level - 1);
+  const spentAttrPoints =
+    (v.allocatedAttrs.forca || 0) +
+    (v.allocatedAttrs.espirito || 0) +
+    (v.allocatedAttrs.agilidade || 0) +
+    (v.allocatedAttrs.resistencia || 0);
+  const freeAttrPoints = Math.max(0, totalAttrPointsEarned - spentAttrPoints);
 
   // Estado da Expedição no Digimundo
   let expeditionState = null;
@@ -542,19 +743,7 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     !claimedDailyQuests.includes('bonus_all')
   );
 
-  const canEvolve = Boolean(
-    nextStage &&
-    !v.isSleeping &&
-    !expeditionState?.active &&
-    ageHours >= nextStage.reqHours &&
-    v.bond >= nextStage.reqBond &&
-    v.trainCount >= nextStage.reqTrains &&
-    v.battleWins >= nextStage.reqWins
-  );
-
-  const needsCare = v.starterChosen && !v.isSleeping && (hunger <= 35 || hygiene <= 35 || poopCount > 0 || happiness <= 35);
-  const hasAlert = Boolean(!v.starterChosen || needsCare || canEvolve || expeditionState?.ready || signalReady || hasClaimableQuest);
-
+  // Humor & Buff "Em Sintonia" (cuidados bem feitos dão +15% XP e +1 em todos os atributos!)
   let mood = 'normal';
   let moodLabel = 'Tranquilo';
   if (v.isSleeping) {
@@ -568,12 +757,80 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     moodLabel = poopCount >= 2 ? 'Precisando de limpeza!' : hunger <= 20 ? 'Com muita fome!' : 'Precisa de cuidados!';
   } else if ((hunger + happiness + hygiene) / 3 >= 75) {
     mood = 'happy';
-    moodLabel = 'Em Sintonia!';
+    moodLabel = 'Em Sintonia! (+15% XP)';
+  }
+  const inSyncBuff = mood === 'happy';
+
+  // Bônus dos Chips / Plug-ins equipados
+  const gearBonuses = { forca: 0, espirito: 0, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 };
+  ['attack', 'defense', 'tactical'].forEach((slotKey) => {
+    const gId = v.equippedGear?.[slotKey];
+    if (!gId) return;
+    const item = VPET_GEAR_ITEMS.find((g) => g.id === gId);
+    if (!item) return;
+    gearBonuses.forca += item.bonuses.forca || 0;
+    gearBonuses.espirito += item.bonuses.espirito || 0;
+    gearBonuses.agilidade += item.bonuses.agilidade || 0;
+    gearBonuses.resistencia += item.bonuses.resistencia || 0;
+    gearBonuses.hp += item.bonuses.hp || 0;
+    gearBonuses.crit += item.bonuses.crit || 0;
+    gearBonuses.xpPct += item.bonuses.xpPct || 0;
+  });
+
+  // Os 4 Atributos Oficiais do Digimon RPG S (Base + Estágio + Pontos Livres + Plug-ins + Buff Sintonia)
+  const stBonus = stage.stageAttrBonus || 0;
+  const syncAttr = inSyncBuff ? 1 : 0;
+  const baseA = starterMeta.baseAttrs || { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 };
+  const rpgAttrs = {
+    forca: (baseA.forca || 2) + stBonus + (v.allocatedAttrs.forca || 0) + gearBonuses.forca + syncAttr,
+    espirito: (baseA.espirito || 2) + stBonus + (v.allocatedAttrs.espirito || 0) + gearBonuses.espirito + syncAttr,
+    agilidade: (baseA.agilidade || 2) + stBonus + (v.allocatedAttrs.agilidade || 0) + gearBonuses.agilidade + syncAttr,
+    resistencia: (baseA.resistencia || 2) + stBonus + (v.allocatedAttrs.resistencia || 0) + gearBonuses.resistencia + syncAttr
+  };
+
+  // Status de combate derivados (Digimon RPG S adaptado ao V-Pet)
+  const combatMaxHp = 24 + rpgAttrs.resistencia * 6 + (level - 1) * 5 + (stage.hpBonus || 0) + gearBonuses.hp;
+  const combatAtk = 6 + rpgAttrs.forca * 2;
+  const combatSpecialAtk = 10 + rpgAttrs.espirito * 3;
+  const combatDef = Math.floor(rpgAttrs.resistencia / 2);
+  const combatCa = 10 + rpgAttrs.agilidade;
+  const combatDodgePct = Math.min(28, 4 + Math.round(rpgAttrs.agilidade * 1.2));
+  const combatCritPct = Math.min(45, 8 + Math.round(rpgAttrs.agilidade * 1.3) + gearBonuses.crit);
+  const xpBonusPct = (inSyncBuff ? 15 : 0) + gearBonuses.xpPct;
+  const powerScore = Math.round(combatMaxHp * 0.6 + combatAtk * 3 + combatSpecialAtk * 2 + combatDef * 4 + combatCritPct * 1.2);
+
+  // Evolução por Nível (Marcos Oficiais: Nv. 5 Campeão • Nv. 10 Perfeito • Nv. 15 Mega)
+  let evolutionProgress = {
+    overallPct: 100,
+    reqLevel: stage.reqLevel || 1,
+    remainingLevels: 0,
+    remainingText: 'Estágio Máximo!'
+  };
+  if (nextStage) {
+    const prevReqXp = VPET_XP_TABLE[stage.reqLevel || 1] || 0;
+    const targetReqXp = VPET_XP_TABLE[nextStage.reqLevel] || 500;
+    const spanXp = Math.max(1, targetReqXp - prevReqXp);
+    const pct = level >= nextStage.reqLevel
+      ? 100
+      : Math.max(0, Math.min(99, Math.round(((v.xp - prevReqXp) / spanXp) * 100)));
+    const remLvls = Math.max(0, nextStage.reqLevel - level);
+    evolutionProgress = {
+      overallPct: pct,
+      reqLevel: nextStage.reqLevel,
+      remainingLevels: remLvls,
+      remainingText: remLvls === 0 ? 'Pronto p/ Evoluir! ✨' : `Nv. ${level}/${nextStage.reqLevel}`
+    };
   }
 
-  // Poder de combate do parceiro na Arena Digital
-  const combatMaxHp = (stage.baseHp || 38) + Math.floor(v.bond / 15) * 2 + Math.floor(v.trainCount / 3);
-  const combatAtk = (stage.baseAtk || 8) + Math.floor(v.bond / 35) + Math.floor(v.trainCount / 6);
+  const canEvolve = Boolean(
+    nextStage &&
+    !v.isSleeping &&
+    !expeditionState?.active &&
+    level >= nextStage.reqLevel
+  );
+
+  const needsCare = v.starterChosen && !v.isSleeping && (hunger <= 35 || hygiene <= 35 || poopCount > 0 || happiness <= 35);
+  const hasAlert = Boolean(!v.starterChosen || needsCare || canEvolve || freeAttrPoints > 0 || expeditionState?.ready || signalReady || hasClaimableQuest);
 
   return {
     ...v,
@@ -594,6 +851,15 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     stage,
     stageIdx,
     nextStage,
+    level,
+    levelInfo,
+    freeAttrPoints,
+    totalAttrPointsEarned,
+    spentAttrPoints,
+    rpgAttrs,
+    gearBonuses,
+    inSyncBuff,
+    xpBonusPct,
     ageHours,
     evolutionProgress,
     expeditionState,
@@ -606,7 +872,13 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     mood,
     moodLabel,
     combatMaxHp,
-    combatAtk
+    combatAtk,
+    combatSpecialAtk,
+    combatDef,
+    combatCa,
+    combatDodgePct,
+    combatCritPct,
+    powerScore
   };
 };
 const OFFICIAL_DISCORD_URL = 'https://discord.gg/5Urv6Rgvwu';
@@ -5553,6 +5825,21 @@ export default function App() {
   const [communityDbStatus, setCommunityDbStatus] = useState(db ? 'connecting' : 'local');
   const [communityShowcaseModalOpen, setCommunityShowcaseModalOpen] = useState(false);
 
+  // Ranking Público PvP do Digivice V-Pet (armazenado em communityDigimons com recordKind: 'vpet_pvp_profile')
+  const [pvpFighters, setPvpFighters] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_VPET_PVP_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignora erro local
+    }
+    return [];
+  });
+  const lastPvpSyncRef = useRef({ at: 0, sig: '' });
+
   // Vitrine de Mesas Online 24h (armazenada na coleção pública communityDigimons com recordKind: 'online_table')
   const [onlineTables, setOnlineTables] = useState(() => {
     try {
@@ -6036,10 +6323,13 @@ export default function App() {
       (snapshot) => {
         const loadedPosts = [];
         const loadedTables = [];
+        const loadedPvpFighters = [];
         snapshot.forEach((d) => {
           const item = { ...d.data(), id: d.id };
           if (item.recordKind === 'online_table') {
             loadedTables.push(item);
+          } else if (item.recordKind === 'vpet_pvp_profile') {
+            loadedPvpFighters.push(item);
           } else {
             loadedPosts.push(item);
           }
@@ -6052,12 +6342,21 @@ export default function App() {
           if (sa !== sb) return sa - sb;
           return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
         });
+        loadedPvpFighters.sort((a, b) => {
+          const rDiff = (Number(b.pvpRating) || 1000) - (Number(a.pvpRating) || 1000);
+          if (rDiff !== 0) return rDiff;
+          const pDiff = (Number(b.powerScore) || 0) - (Number(a.powerScore) || 0);
+          if (pDiff !== 0) return pDiff;
+          return (Number(b.level) || 1) - (Number(a.level) || 1);
+        });
         setCommunityPosts(loadedPosts);
         setOnlineTables(loadedTables);
+        setPvpFighters(loadedPvpFighters);
         setCommunityDbStatus('live');
         try {
           localStorage.setItem(LOCAL_COMMUNITY_KEY, JSON.stringify(loadedPosts.slice(0, 40)));
           localStorage.setItem(LOCAL_ONLINE_TABLES_KEY, JSON.stringify(loadedTables.slice(0, 30)));
+          localStorage.setItem(LOCAL_VPET_PVP_KEY, JSON.stringify(loadedPvpFighters.slice(0, 60)));
         } catch {
           // ignora limite localStorage
         }
@@ -9602,6 +9901,66 @@ export default function App() {
   }, []);
 
   const vpetSnapshot = useMemo(() => simulateVpetElapsed(vpetData, vpetClock), [vpetData, vpetClock]);
+
+  const syncVpetPvpProfile = useCallback(async (snapOrRaw = null, { force = false, silent = true } = {}) => {
+    if (!user?.uid || !db) return false;
+    const now = Date.now();
+    const snap = snapOrRaw?.rpgAttrs ? snapOrRaw : simulateVpetElapsed(snapOrRaw || vpetData, now);
+    if (!snap.starterChosen) return false;
+    const payload = buildVpetPvpProfilePayload(snap, user, now);
+    if (!payload) return false;
+    const sig = `${payload.stageId}|${payload.nickname}|${payload.level}|${payload.powerScore}|${payload.pvpRating}|${payload.pvpWins}|${payload.pvpLosses}|${payload.equippedTokenFrame}`;
+    if (!force && lastPvpSyncRef.current.sig === sig && (now - lastPvpSyncRef.current.at) < 45000) {
+      return true;
+    }
+    lastPvpSyncRef.current = { at: now, sig };
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'communityDigimons', payload.id),
+        sanitizeForFirestore(payload),
+        { merge: true }
+      );
+      if (!silent) showToast('🏆 Seu Digimon foi atualizado no Ranking PvP!', 'success');
+      return true;
+    } catch (err) {
+      console.warn('Erro ao sincronizar perfil PvP:', err);
+      if (!silent) showToast('Não foi possível atualizar o Ranking PvP agora. Verifique sua conexão.', 'error');
+      return false;
+    }
+  }, [user, vpetData, showToast]);
+
+  // Publica/atualiza automaticamente o lutador PvP ao abrir o site logado com parceiro escolhido
+  useEffect(() => {
+    if (!user?.uid || !db || !vpetSnapshot.starterChosen) return;
+    syncVpetPvpProfile(vpetSnapshot, { force: false, silent: true });
+  }, [
+    user?.uid,
+    vpetSnapshot.starterChosen,
+    vpetSnapshot.stageId,
+    vpetSnapshot.level,
+    vpetSnapshot.powerScore,
+    vpetSnapshot.pvpRating,
+    vpetSnapshot.pvpWins,
+    vpetSnapshot.pvpLosses,
+    vpetSnapshot.equippedTokenFrame,
+    vpetSnapshot.nickname,
+    syncVpetPvpProfile
+  ]);
+
+  // Registra log de defesa no perfil do adversário (usa permissão comments/updatedAt já existente nas regras do Firestore)
+  const handleRecordPvpDefenseLog = useCallback(async (targetFighter, logEntry) => {
+    if (!user?.uid || !db || !targetFighter?.id || targetFighter.authorId === user.uid) return;
+    try {
+      const prevLogs = Array.isArray(targetFighter.comments) ? targetFighter.comments : [];
+      const nextLogs = [logEntry, ...prevLogs].slice(0, 8);
+      await updateDoc(
+        doc(db, 'artifacts', appId, 'communityDigimons', targetFighter.id),
+        sanitizeForFirestore({ comments: nextLogs, updatedAt: Date.now() })
+      );
+    } catch {
+      // Silencioso caso a regra ou documento tenha sido alterado
+    }
+  }, [user]);
 
   const handleSaveVpet = useCallback((nextOrUpdater) => {
     const now = Date.now();
@@ -14271,6 +14630,9 @@ export default function App() {
               vpetSnapshot={vpetSnapshot}
               initialSubTab={vpetInitialTab}
               user={user}
+              pvpFighters={pvpFighters}
+              onSyncPvpProfile={syncVpetPvpProfile}
+              onRecordPvpDefenseLog={handleRecordPvpDefenseLog}
               onUpdateVpet={handleSaveVpet}
               onRequireLogin={() => setAuthModalOpen(true)}
               showToast={showToast}
@@ -32057,7 +32419,7 @@ function VpetSceneBackground({ kind = 'home', className = '' }) {
 }
 
 // Auxiliar compartilhado: registra ganho diário com teto de 50 Digi-Moedas + streak + missões
-const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap = 0, bondGain = 0, extra = {} }) => {
+const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap = 0, bondGain = 0, xpGain = 0, extra = {} }) => {
   const todayKey = getVpetDayKey(now);
   const yesterdayKey = getVpetDayKey(now - 86400000);
   let streakDays = live.streakDays;
@@ -32073,6 +32435,14 @@ const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap =
   const cappedCoins = Math.min(roomLeft, totalWanted);
   const grantedCoins = cappedCoins + Math.max(0, bonusCoinsBypassCap);
 
+  // Calcula XP com bônus de Sintonia (+15%) + Chips Táticos
+  const prevLevel = getVpetLevelFromXp(live.xp).level;
+  const mult = 1 + ((live.xpBonusPct || 0) / 100);
+  const grantedXp = xpGain > 0 ? Math.max(1, Math.round(xpGain * mult)) : 0;
+  const nextXp = (live.xp || 0) + grantedXp;
+  const nextLevel = getVpetLevelFromXp(nextXp).level;
+  const leveledUp = nextLevel > prevLevel;
+
   return {
     patch: {
       ...live,
@@ -32081,6 +32451,7 @@ const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap =
       dailyBattleWins: sameDay ? live.dailyBattleWins : 0,
       claimedDailyQuests: sameDay ? live.claimedDailyQuests : [],
       ...extra,
+      xp: nextXp,
       bond: live.bond + bondGain,
       coins: live.coins + grantedCoins,
       dailyDate: todayKey,
@@ -32089,6 +32460,9 @@ const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap =
       lastCheckInDate: todayKey
     },
     grantedCoins,
+    grantedXp,
+    leveledUp,
+    newLevel: nextLevel,
     cappedCoins,
     checkInBonus,
     hitCap: totalWanted > 0 && cappedCoins === 0 && bonusCoinsBypassCap === 0
@@ -32238,7 +32612,7 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
                     ? '🎁 Expedição!'
                     : vpetSnapshot.signalReady
                       ? '📡 Sinal!'
-                      : `Evo ${vpetSnapshot.evolutionProgress.overallPct}%`}
+                      : `Nv. ${vpetSnapshot.level} • ${vpetSnapshot.levelInfo.pct}% XP`}
             </div>
           </div>
           {vpetSnapshot.hasAlert && (
@@ -32422,7 +32796,7 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
             ) : (
               <>
                 <div className="flex items-center justify-between text-[10px] font-extrabold gap-1">
-                  <span className="truncate">{vpetSnapshot.nickname}</span>
+                  <span className="truncate">Nv.{vpetSnapshot.level} {vpetSnapshot.nickname}</span>
                   <span className="text-amber-300 shrink-0">🪙 {vpetSnapshot.coins}</span>
                 </div>
                 <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
@@ -32430,13 +32804,19 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
                     className={`h-full bg-gradient-to-r transition-all duration-500 ${
                       vpetSnapshot.canEvolve ? 'from-amber-400 to-rose-500' : 'from-cyan-400 to-orange-400'
                     }`}
-                    style={{ width: `${evo.overallPct}%` }}
+                    style={{ width: `${vpetSnapshot.levelInfo.pct}%` }}
                   />
                 </div>
                 <div className="flex items-center justify-between text-[9px] text-slate-300 font-bold">
-                  <span>{vpetSnapshot.nextStage ? `Próx: ${vpetSnapshot.nextStage.name}` : '🏆 Mega Máximo'}</span>
+                  <span>
+                    {vpetSnapshot.freeAttrPoints > 0
+                      ? `⬆ +${vpetSnapshot.freeAttrPoints} Pt Atributo!`
+                      : vpetSnapshot.nextStage
+                        ? `Evo: Nv. ${vpetSnapshot.nextStage.reqLevel}`
+                        : '🏆 Mega Máximo'}
+                  </span>
                   <span className="text-cyan-300">
-                    {vpetSnapshot.nextStage ? `${evo.overallPct}% • ${evo.remainingText}` : '100%'}
+                    {vpetSnapshot.level >= 20 ? 'Nv. MAX' : `${vpetSnapshot.levelInfo.pct}% XP`}
                   </span>
                 </div>
               </>
@@ -32451,8 +32831,22 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
 // ============================================================================
 // SUBCOMPONENTE: DIGIVICE V-PET V2 (CUIDADOS + ARENA + EXPEDIÇÕES + MISSÕES + LOJA)
 // ============================================================================
-function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpdateVpet, onRequireLogin, showToast }) {
-  const [subTab, setSubTab] = useState(initialSubTab || 'care'); // 'care' | 'arena' | 'expeditions' | 'shop'
+function DigiviceVpetSection({
+  vpetSnapshot,
+  initialSubTab = 'care',
+  user,
+  pvpFighters = [],
+  onSyncPvpProfile,
+  onRecordPvpDefenseLog,
+  onUpdateVpet,
+  onRequireLogin,
+  showToast
+}) {
+  const [subTab, setSubTab] = useState(initialSubTab || 'care'); // 'care' | 'arena' | 'pvp' | 'expeditions' | 'shop'
+  const [pvpBattle, setPvpBattle] = useState(null);
+  const [pvpSearch, setPvpSearch] = useState('');
+  const [pvpFilter, setPvpFilter] = useState('all'); // 'all' | 'balanced'
+  const pvpAutoTimerRef = useRef(null);
   const [showStarterScreen, setShowStarterScreen] = useState(false);
   const [selectedStarterId, setSelectedStarterId] = useState(vpetSnapshot.speciesLine || 'agumon');
   const [starterNickInput, setStarterNickInput] = useState('');
@@ -32561,6 +32955,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     const res = applyVpetCareReward(live, now, {
       coinsReward: reward,
       bondGain: 3,
+      xpGain: reward > 0 ? 8 : 2,
       extra: {
         hunger: Math.min(100, live.hunger + 28),
         happiness: Math.min(100, live.happiness + 4),
@@ -32568,9 +32963,11 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
       }
     });
     onUpdateVpet(res.patch);
-    triggerFx({ type: 'feed', emoji: '🍖', text: '+28 Fome • +3 Vínculo' }, 1500);
-    if (res.grantedCoins > 0) {
-      showToast(`🍖 ${live.nickname} devorou a carne! +${res.grantedCoins} Digi-Moedas.`, 'success');
+    triggerFx({ type: 'feed', emoji: '🍖', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : `+28 Fome • +${res.grantedXp} XP` }, 1600);
+    if (res.leveledUp) {
+      showToast(`⬆️ LEVEL UP! ${live.nickname} chegou ao Nível ${res.newLevel} (+1 Ponto de Atributo)!`, 'success');
+    } else if (res.grantedCoins > 0) {
+      showToast(`🍖 ${live.nickname} devorou a carne! +${res.grantedXp} XP e +${res.grantedCoins} Digi-Moedas.`, 'success');
     } else if (res.hitCap) {
       showToast(`🍖 Alimentado! (Teto diário de ${VPET_DAILY_COIN_CAP} moedas já atingido hoje)`, 'info');
     }
@@ -32591,6 +32988,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     const res = applyVpetCareReward(live, now, {
       coinsReward: reward,
       bondGain: 3,
+      xpGain: reward > 0 ? 8 : 2,
       extra: {
         hygiene: 100,
         poopCount: 0,
@@ -32599,9 +32997,11 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
       }
     });
     onUpdateVpet(res.patch);
-    triggerFx({ type: 'clean', emoji: '✨', text: 'Tela limpa! +3 Vínculo' }, 1500);
-    if (res.grantedCoins > 0) {
-      showToast(`✨ Onda digital acionada! +${res.grantedCoins} Digi-Moedas.`, 'success');
+    triggerFx({ type: 'clean', emoji: '✨', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : `Tela limpa! +${res.grantedXp} XP` }, 1600);
+    if (res.leveledUp) {
+      showToast(`⬆️ LEVEL UP! ${live.nickname} chegou ao Nível ${res.newLevel} (+1 Ponto de Atributo)!`, 'success');
+    } else if (res.grantedCoins > 0) {
+      showToast(`✨ Onda digital acionada! +${res.grantedXp} XP e +${res.grantedCoins} Digi-Moedas.`, 'success');
     } else if (res.hitCap) {
       showToast(`✨ Tela limpa! (Teto diário de ${VPET_DAILY_COIN_CAP} moedas já atingido hoje)`, 'info');
     }
@@ -32619,13 +33019,14 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     const res = applyVpetCareReward(live, now, {
       coinsReward: onCooldown ? 0 : 5,
       bondGain: onCooldown ? 0 : 4,
+      xpGain: onCooldown ? 0 : 10,
       extra: {
         happiness: Math.min(100, live.happiness + (onCooldown ? 5 : 20)),
         lastPetAt: onCooldown ? live.lastPetAt : now
       }
     });
     onUpdateVpet(res.patch);
-    triggerFx({ type: 'pet', emoji: '❤️', text: onCooldown ? 'Carinho!' : '+20 Felicidade • +4 Vínculo' }, 1400);
+    triggerFx({ type: 'pet', emoji: '❤️', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : (onCooldown ? 'Carinho!' : `+20 Felicidade • +${res.grantedXp} XP`) }, 1500);
     if (!onCooldown && res.grantedCoins > 0) {
       showToast(`❤️ ${live.nickname} adorou o carinho! +${res.grantedCoins} Digi-Moedas.`, 'success');
     } else if (onCooldown) {
@@ -32671,11 +33072,13 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     const isGood = !isPerfect && pos >= 28 && pos <= 72;
     const coinsReward = isPerfect ? 14 : isGood ? 9 : 3;
     const bondGain = isPerfect ? 10 : isGood ? 6 : 2;
+    const xpGain = isPerfect ? 32 : isGood ? 18 : 8;
     const trainDelta = isPerfect || isGood ? 1 : 0;
 
     const res = applyVpetCareReward(live, now, {
       coinsReward,
       bondGain,
+      xpGain,
       extra: {
         energy: Math.max(0, live.energy - 18),
         hunger: Math.max(0, live.hunger - 10),
@@ -32686,23 +33089,26 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     });
     onUpdateVpet(res.patch);
 
-    if (isPerfect) {
+    if (res.leveledUp) {
+      triggerFx({ type: 'train_hit', emoji: '⬆️', text: `LEVEL UP! NÍVEL ${res.newLevel}!` }, 1900);
+      showToast(`⬆️ LEVEL UP! ${live.nickname} subiu para o Nível ${res.newLevel} (+1 Ponto de Atributo, +${res.grantedXp} XP e +${res.grantedCoins} 🪙)!`, 'success');
+    } else if (isPerfect) {
       triggerFx({
         type: 'train_hit',
         emoji: live.stage.projectile || '🔥',
-        text: `CRÍTICO! ${live.stage.attackName}! +10 Vínculo`
+        text: `CRÍTICO! +${res.grantedXp} XP`
       }, 1700);
-      showToast(`🔥 Acerto PERFEITO no treino! +1 Treino, +10 Vínculo e +${res.grantedCoins} Digi-Moedas!`, 'success');
+      showToast(`🔥 Treino PERFEITO! +${res.grantedXp} XP, +10 Vínculo e +${res.grantedCoins} Digi-Moedas!`, 'success');
     } else if (isGood) {
       triggerFx({
         type: 'train_hit',
         emoji: live.stage.projectile || '🔥',
-        text: 'Bom golpe! +6 Vínculo'
+        text: `Bom golpe! +${res.grantedXp} XP`
       }, 1500);
-      showToast(`⚡ Bom treino! +1 Treino, +6 Vínculo e +${res.grantedCoins} Digi-Moedas.`, 'success');
+      showToast(`⚡ Bom treino! +${res.grantedXp} XP, +6 Vínculo e +${res.grantedCoins} Digi-Moedas.`, 'success');
     } else {
-      triggerFx({ type: 'train_miss', emoji: '💨', text: 'Quase! +2 Vínculo' }, 1300);
-      showToast(`💨 Quase acertou o alvo! Ganhou +2 Vínculo e +${res.grantedCoins} Digi-Moedas mesmo assim.`, 'info');
+      triggerFx({ type: 'train_miss', emoji: '💨', text: `Quase! +${res.grantedXp} XP` }, 1300);
+      showToast(`💨 Quase acertou! Ganhou +${res.grantedXp} XP e +${res.grantedCoins} Digi-Moedas mesmo assim.`, 'info');
     }
   }, [isTrainingActive, vpetSnapshot, onUpdateVpet, triggerFx, showToast]);
 
@@ -32748,11 +33154,17 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
       const res = applyVpetCareReward(live, now, {
         bonusCoinsBypassCap: bonusCoins,
         bondGain: 8,
+        xpGain: 45,
         extra: { lastSignalClaimAt: now }
       });
       onUpdateVpet(res.patch);
-      triggerFx({ type: 'pet', emoji: '📡', text: `Pacote de Dados! +${bonusCoins} 🪙` }, 1800);
-      showToast(`📡 Sinal interceptado! Você encontrou um Pacote de Dados Perdido: +${bonusCoins} Digi-Moedas e +8 Vínculo!`, 'success');
+      triggerFx({ type: 'pet', emoji: '📡', text: res.leveledUp ? `⬆️ NV. ${res.newLevel}!` : `+${res.grantedXp} XP • +${bonusCoins} 🪙` }, 1800);
+      showToast(
+        res.leveledUp
+          ? `⬆️ LEVEL UP! Sinal interceptado: Nível ${res.newLevel} (+${res.grantedXp} XP e +${bonusCoins} 🪙)!`
+          : `📡 Sinal interceptado! Pacote de Dados Perdido: +${res.grantedXp} XP, +${bonusCoins} Digi-Moedas e +8 Vínculo!`,
+        'success'
+      );
     } else {
       // Invasor Selvagem com recompensa bônus!
       onUpdateVpet((cur) => ({ ...cur, lastSignalClaimAt: now }));
@@ -32764,7 +33176,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     }
   };
 
-  // --- ARENA DE BATALHA DIGITAL (100% AUTOMÁTICA ESTILO TAMAGOTCHI) ---
+  // --- ARENA DE BATALHA DIGITAL (MOTOR RPG S AUTOMÁTICO: FOR/ESP/AGI/RES + TIPO & ELEMENTO + XP) ---
   const startArenaBattle = (enemy, isSignalBonus = false) => {
     if (vpetSnapshot.isSleeping) {
       showToast('Acorde seu Digimon antes de entrar na Arena!', 'info');
@@ -32776,9 +33188,22 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     }
     const cost = isSignalBonus ? 10 : (enemy.energyCost || 15);
     if (vpetSnapshot.energy < cost) {
-      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${cost})! Coloque-o para dormir um pouco.`, 'info');
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${cost})! Coloque-o para dormir ou use uma Bateria Digital na Loja.`, 'info');
       return;
     }
+    const advPlayer = calculateAdvantage(
+      vpetSnapshot.stage.type,
+      vpetSnapshot.stage.element,
+      enemy.type,
+      enemy.element
+    );
+    const advEnemy = calculateAdvantage(
+      enemy.type,
+      enemy.element,
+      vpetSnapshot.stage.type,
+      vpetSnapshot.stage.element
+    );
+
     onUpdateVpet((live) => ({
       ...live,
       energy: Math.max(0, live.energy - cost),
@@ -32786,6 +33211,8 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     }));
     setBattleState({
       enemy,
+      advPlayer,
+      advEnemy,
       playerHp: vpetSnapshot.combatMaxHp,
       playerMaxHp: vpetSnapshot.combatMaxHp,
       enemyHp: enemy.hp,
@@ -32803,7 +33230,9 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
       projectile: false,
       floatDmg: null,
       isSignalBonus,
-      log: `⚔️ ${vpetSnapshot.nickname} entrou na Arena contra ${enemy.name}!`
+      log: `⚔️ ${vpetSnapshot.nickname} (Nv.${vpetSnapshot.level}) desafiou ${enemy.name} (${enemy.type}/${enemy.element})!${
+        advPlayer.total > 0 ? ` ✨ Vantagem RPG S (+${advPlayer.total * 15}% dano)!` : advPlayer.total < 0 ? ` ⚠️ Desvantagem (${advPlayer.total * 15}% dano)` : ''
+      }`
     });
   };
 
@@ -32811,22 +33240,30 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     setBattleState((prev) => {
       if (!prev || prev.phase !== 'fight' || prev.turnBusy) return prev;
       const isSpecial = moveType === 'special' && prev.charge >= 2;
-      const baseAtk = vpetSnapshot.combatAtk;
-      const playerCrit = !isSpecial && Math.random() < 0.16;
-      const randVar = 0.85 + Math.random() * 0.3;
+      const advMultPlayer = 1 + (prev.advPlayer?.total || 0) * 0.15;
+      const playerCrit = Math.random() < ((vpetSnapshot.combatCritPct || 10) / 100);
+      const randVar = 0.88 + Math.random() * 0.24;
+      const enemyDef = Number(prev.enemy.def) || 0;
 
-      let dmgToEnemy = 0;
+      let rawDmg = 0;
       let nextCharge = prev.charge;
       let msg = '';
 
       if (isSpecial) {
-        dmgToEnemy = Math.max(5, Math.round(baseAtk * 1.95 * randVar));
+        // Especial escala com ESPÍRITO (ESP)
+        rawDmg = Math.round((vpetSnapshot.combatSpecialAtk || 18) * randVar * advMultPlayer * (playerCrit ? 1.45 : 1));
         nextCharge = 0;
-        msg = `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}! (-${dmgToEnemy} HP)`;
       } else {
-        dmgToEnemy = Math.max(3, Math.round(baseAtk * randVar * (playerCrit ? 1.45 : 1)));
+        // Golpe básico escala com FORÇA (FOR)
+        rawDmg = Math.round((vpetSnapshot.combatAtk || 10) * randVar * advMultPlayer * (playerCrit ? 1.5 : 1));
         nextCharge = Math.min(2, prev.charge + 1);
-        msg = `⚔️ ${vpetSnapshot.nickname} avançou contra ${prev.enemy.name}${playerCrit ? ' (CRÍTICO!)' : ''}! (-${dmgToEnemy} HP)`;
+      }
+
+      const dmgToEnemy = Math.max(3, rawDmg - Math.floor(enemyDef * (isSpecial ? 0.5 : 1)));
+      if (isSpecial) {
+        msg = `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}${playerCrit ? ' (CRÍTICO!)' : ''}! (-${dmgToEnemy} HP)`;
+      } else {
+        msg = `⚔️ ${vpetSnapshot.nickname} golpeou ${prev.enemy.name}${playerCrit ? ' (CRÍTICO!)' : ''}! (-${dmgToEnemy} HP)`;
       }
 
       const nextEnemyHp = Math.max(0, prev.enemyHp - dmgToEnemy);
@@ -32838,10 +33275,12 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
         const live = simulateVpetElapsed(vpetSnapshot, now);
         const bonusSignalCoins = prev.isSignalBonus ? 10 : 0;
         const bondGain = prev.enemy.bond * (prev.isSignalBonus ? 2 : 1);
+        const xpRewardBase = Math.round((prev.enemy.xp || 40) * (prev.isSignalBonus ? 1.5 : 1));
         const res = applyVpetCareReward(live, now, {
           coinsReward: prev.enemy.coins,
           bonusCoinsBypassCap: bonusSignalCoins,
           bondGain,
+          xpGain: xpRewardBase,
           extra: {
             battleWins: live.battleWins + 1,
             dailyBattleWins: live.dailyBattleWins + 1,
@@ -32850,7 +33289,12 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
         });
         setTimeout(() => {
           onUpdateVpet(res.patch);
-          showToast(`🏆 Vitória sobre ${prev.enemy.name}! +1 Vitória, +${bondGain} Vínculo e +${res.grantedCoins} Digi-Moedas!`, 'success');
+          showToast(
+            res.leveledUp
+              ? `⬆️ LEVEL UP! Vitória sobre ${prev.enemy.name}! ${live.nickname} alcançou o Nível ${res.newLevel} (+1 Pt Atributo, +${res.grantedXp} XP e +${res.grantedCoins} 🪙)!`
+              : `🏆 Vitória sobre ${prev.enemy.name}! +${res.grantedXp} XP, +${bondGain} Vínculo e +${res.grantedCoins} Digi-Moedas!`,
+            'success'
+          );
         }, 420);
 
         return {
@@ -32867,29 +33311,49 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
           playerHit: false,
           projectile: isSpecial,
           floatDmg: { side: 'enemy', text: isSpecial ? `🔥 -${dmgToEnemy}` : `-${dmgToEnemy}`, key: Date.now() },
-          log: `🏆 VITÓRIA! ${prev.enemy.name} foi derrotado! (+${prev.enemy.coins + bonusSignalCoins} 🪙 • +${bondGain} Vínculo)`
+          log: `🏆 VITÓRIA! ${prev.enemy.name} derrotado! (+${res.grantedXp} XP • +${res.grantedCoins} 🪙 • +${bondGain} Vínculo)${res.leveledUp ? ` ⬆️ NV. ${res.newLevel}!` : ''}`
         };
       }
 
-      // Contra-ataque automático do inimigo
+      // Contra-ataque automático do inimigo (com Esquiva por AGI e Redução de Dano por RES!)
       setTimeout(() => {
         setBattleState((cur) => {
           if (!cur || cur.phase !== 'fight') return cur;
-          const enemyCrit = Math.random() < 0.14;
-          const finalEnemyDmg = Math.max(2, Math.round(cur.enemy.atk * (0.85 + Math.random() * 0.3) * (enemyCrit ? 1.4 : 1)));
+          const playerDodged = Math.random() < ((vpetSnapshot.combatDodgePct || 6) / 100);
+          if (playerDodged) {
+            return {
+              ...cur,
+              turnBusy: false,
+              playerAnim: 'happy',
+              playerLunge: false,
+              enemyLunge: true,
+              playerHit: false,
+              enemyHit: false,
+              projectile: false,
+              floatDmg: { side: 'player', text: '💨 ESQUIVOU!', key: Date.now() },
+              log: `💨 ${vpetSnapshot.nickname} esquivou com agilidade (CA ${vpetSnapshot.combatCa}) do ${cur.enemy.attackName}!`
+            };
+          }
+
+          const advMultEnemy = 1 + (cur.advEnemy?.total || 0) * 0.15;
+          const enemyCrit = Math.random() < 0.12;
+          const rawEnemyDmg = Math.round(cur.enemy.atk * (0.86 + Math.random() * 0.28) * advMultEnemy * (enemyCrit ? 1.35 : 1));
+          const finalEnemyDmg = Math.max(2, rawEnemyDmg - (vpetSnapshot.combatDef || 0));
           const nextPlayerHp = Math.max(0, cur.playerHp - finalEnemyDmg);
 
           if (nextPlayerHp <= 0) {
             const now = Date.now();
             const live = simulateVpetElapsed(vpetSnapshot, now);
+            const consolationXp = Math.max(8, Math.round((cur.enemy.xp || 35) * 0.22));
             const res = applyVpetCareReward(live, now, {
               coinsReward: 2,
               bondGain: 3,
+              xpGain: consolationXp,
               extra: {}
             });
             setTimeout(() => {
               onUpdateVpet(res.patch);
-              showToast(`💥 ${cur.enemy.name} venceu essa! Mas ${live.nickname} ganhou +3 Vínculo pela experiência.`, 'info');
+              showToast(`💥 ${cur.enemy.name} venceu essa! Mas ${live.nickname} aprendeu +${res.grantedXp} XP pela batalha.`, 'info');
             }, 350);
             return {
               ...cur,
@@ -32904,7 +33368,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
               enemyHit: false,
               projectile: false,
               floatDmg: { side: 'player', text: `-${finalEnemyDmg}`, key: Date.now() },
-              log: `💥 ${cur.enemy.name} usou ${cur.enemy.attackName} (-${finalEnemyDmg} HP). Treine mais e tente de novo!`
+              log: `💥 ${cur.enemy.name} usou ${cur.enemy.attackName} (-${finalEnemyDmg} HP). +${res.grantedXp} XP de experiência — equipe Chips ou suba de nível!`
             };
           }
 
@@ -32955,6 +33419,357 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     };
   }, [battleState, executeBattleTurn]);
 
+  // --- COLISEU PVP (DOMADOR VS DOMADOR • 100% AUTOMÁTICO COM MOTOR DIGIMON RPG S) ---
+  const startPvpBattle = (rivalFighter, { isSparring = false } = {}) => {
+    if (vpetSnapshot.isSleeping) {
+      showToast('Acorde seu Digimon antes de entrar no Coliseu PvP!', 'info');
+      return;
+    }
+    if (vpetSnapshot.expeditionState?.active) {
+      showToast('Seu Digimon está em expedição! Resgate-o primeiro.', 'info');
+      return;
+    }
+    if (!isSparring && !user) {
+      showToast('Faça login na sua conta para desafiar outros Domadores no Ranking PvP!', 'info');
+      onRequireLogin?.();
+      return;
+    }
+
+    const now = Date.now();
+    const lastFoughtAt = Number(vpetSnapshot.pvpLastFoughtMap?.[rivalFighter.authorId]) || 0;
+    const onRematchCooldown = !isSparring && (now - lastFoughtAt) < VPET_PVP_REMATCH_COOLDOWN_MS;
+    const isRanked = !isSparring && !onRematchCooldown;
+    const energyCost = isSparring ? 0 : 15;
+
+    if (energyCost > 0 && vpetSnapshot.energy < energyCost) {
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${energyCost})! Coloque-o para descansar ou use uma Bateria Digital.`, 'info');
+      return;
+    }
+
+    const rivalStageObj = {
+      id: rivalFighter.stageId || 'agumon',
+      name: rivalFighter.stageName || rivalFighter.nickname || 'Digimon',
+      apiName: rivalFighter.apiName || rivalFighter.stageName || 'Agumon',
+      stageLabel: rivalFighter.stageLabel || 'Novato',
+      type: rivalFighter.type || 'Vacina',
+      element: rivalFighter.element || 'Fogo',
+      attackName: rivalFighter.attackName || 'Ataque Especial',
+      projectile: rivalFighter.projectile || '🔥'
+    };
+
+    const advPlayer = calculateAdvantage(
+      vpetSnapshot.stage.type,
+      vpetSnapshot.stage.element,
+      rivalStageObj.type,
+      rivalStageObj.element
+    );
+    const advEnemy = calculateAdvantage(
+      rivalStageObj.type,
+      rivalStageObj.element,
+      vpetSnapshot.stage.type,
+      vpetSnapshot.stage.element
+    );
+
+    const myAgi = vpetSnapshot.rpgAttrs?.agilidade || 2;
+    const rivalAgi = rivalFighter.rpgAttrs?.agilidade || 2;
+    const firstTurn = myAgi > rivalAgi ? 'player' : (rivalAgi > myAgi ? 'enemy' : (Math.random() < 0.5 ? 'player' : 'enemy'));
+
+    if (energyCost > 0) {
+      onUpdateVpet((live) => ({
+        ...live,
+        energy: Math.max(0, live.energy - energyCost),
+        hunger: Math.max(0, live.hunger - 5)
+      }));
+    }
+
+    setPvpBattle({
+      rival: rivalFighter,
+      rivalStage: rivalStageObj,
+      isSparring,
+      isRanked,
+      advPlayer,
+      advEnemy,
+      playerHp: vpetSnapshot.combatMaxHp,
+      playerMaxHp: vpetSnapshot.combatMaxHp,
+      enemyHp: Math.max(20, Number(rivalFighter.combatMaxHp) || 40),
+      enemyMaxHp: Math.max(20, Number(rivalFighter.combatMaxHp) || 40),
+      playerCharge: 1,
+      enemyCharge: 1,
+      turnOwner: firstTurn,
+      fastMode: false,
+      phase: 'fight',
+      playerAnim: 'idle',
+      enemyAnim: 'idle',
+      playerLunge: false,
+      enemyLunge: false,
+      playerHit: false,
+      enemyHit: false,
+      playerProjectile: false,
+      enemyProjectile: false,
+      floatDmg: null,
+      trophyDelta: 0,
+      xpEarned: 0,
+      coinsEarned: 0,
+      log: `⚔️ ${isSparring ? '[SPARRING] ' : isRanked ? '[RANQUEADO] ' : '[AMISTOSO] '}${vpetSnapshot.nickname} vs ${rivalFighter.nickname} (${rivalFighter.tamerName})! ${
+        firstTurn === 'player' ? `${vpetSnapshot.nickname} venceu a iniciativa (AGI)!` : `${rivalFighter.nickname} venceu a iniciativa (AGI)!`
+      }`
+    });
+  };
+
+  const executePvpStep = useCallback(() => {
+    setPvpBattle((prev) => {
+      if (!prev || prev.phase !== 'fight') return prev;
+      const now = Date.now();
+      const randVar = 0.88 + Math.random() * 0.24;
+
+      if (prev.turnOwner === 'player') {
+        const isSpecial = prev.playerCharge >= 2;
+        const rivalDodge = Math.min(28, Number(prev.rival.combatDodgePct) || 6);
+        if (Math.random() < rivalDodge / 100) {
+          return {
+            ...prev,
+            turnOwner: 'enemy',
+            playerCharge: isSpecial ? 0 : Math.min(2, prev.playerCharge + 1),
+            playerAnim: 'attack',
+            enemyAnim: 'happy',
+            playerLunge: !isSpecial,
+            enemyLunge: false,
+            playerHit: false,
+            enemyHit: false,
+            playerProjectile: isSpecial,
+            enemyProjectile: false,
+            floatDmg: { side: 'enemy', text: '💨 ESQUIVOU!', key: now },
+            log: `💨 ${prev.rival.nickname} esquivou com agilidade (CA ${prev.rival.combatCa || 12})!`
+          };
+        }
+
+        const advMult = 1 + (prev.advPlayer?.total || 0) * 0.15;
+        const isCrit = Math.random() < ((vpetSnapshot.combatCritPct || 10) / 100);
+        const baseDmg = isSpecial ? (vpetSnapshot.combatSpecialAtk || 18) : (vpetSnapshot.combatAtk || 10);
+        const rawDmg = Math.round(baseDmg * randVar * advMult * (isCrit ? 1.45 : 1));
+        const rivalDef = Number(prev.rival.combatDef) || 0;
+        const finalDmg = Math.max(3, rawDmg - Math.floor(rivalDef * (isSpecial ? 0.5 : 1)));
+        const nextEnemyHp = Math.max(0, prev.enemyHp - finalDmg);
+        const nextPlayerCharge = isSpecial ? 0 : Math.min(2, prev.playerCharge + 1);
+
+        if (nextEnemyHp <= 0) {
+          const live = simulateVpetElapsed(vpetSnapshot, now);
+          const trophyDelta = prev.isRanked ? computePvpEloDelta(live.pvpRating, prev.rival.pvpRating, true) : 0;
+          const xpBase = prev.isSparring ? 0 : (prev.isRanked ? (40 + (Number(prev.rival.level) || 1) * 12) : 15);
+          const coinsBase = prev.isSparring ? 0 : (prev.isRanked ? 12 : 0);
+          const bondGain = prev.isSparring ? 0 : (prev.isRanked ? 12 : 4);
+
+          let grantedXp = 0;
+          let grantedCoins = 0;
+          let leveledUp = false;
+          let newLevel = live.level;
+
+          if (!prev.isSparring) {
+            const nextLastMap = { ...(live.pvpLastFoughtMap || {}) };
+            if (prev.rival.authorId) nextLastMap[prev.rival.authorId] = now;
+            const res = applyVpetCareReward(live, now, {
+              coinsReward: coinsBase,
+              bondGain,
+              xpGain: xpBase,
+              extra: {
+                pvpRating: Math.max(800, (live.pvpRating || 1000) + trophyDelta),
+                pvpWins: (live.pvpWins || 0) + (prev.isRanked ? 1 : 0),
+                pvpStreak: prev.isRanked ? (live.pvpStreak || 0) + 1 : (live.pvpStreak || 0),
+                pvpLastFoughtMap: nextLastMap,
+                dailyBattleWins: live.dailyBattleWins + 1,
+                happiness: Math.min(100, live.happiness + 10)
+              }
+            });
+            grantedXp = res.grantedXp;
+            grantedCoins = res.grantedCoins;
+            leveledUp = res.leveledUp;
+            newLevel = res.newLevel;
+
+            setTimeout(() => {
+              onUpdateVpet(res.patch);
+              onRecordPvpDefenseLog?.(prev.rival, {
+                id: `pvp-${now}`,
+                challengerName: String(user?.displayName || user?.email?.split('@')[0] || 'Domador').slice(0, 24),
+                challengerDigimon: `${live.nickname} (Nv.${live.level})`,
+                defenderWon: false,
+                ranked: prev.isRanked,
+                at: now
+              });
+              showToast(
+                leveledUp
+                  ? `⬆️ LEVEL UP! Vitória PvP contra ${prev.rival.tamerName}! Nível ${newLevel} (+${trophyDelta} 🏆 • +${grantedXp} XP • +${grantedCoins} 🪙)!`
+                  : `🏆 Vitória PvP contra ${prev.rival.tamerName}! ${prev.isRanked ? `+${trophyDelta} 🏆 • ` : ''}+${grantedXp} XP e +${grantedCoins} 🪙!`,
+                'success'
+              );
+            }, 380);
+          }
+
+          return {
+            ...prev,
+            enemyHp: 0,
+            playerCharge: nextPlayerCharge,
+            phase: 'win',
+            playerAnim: 'happy',
+            enemyAnim: 'sad',
+            playerLunge: !isSpecial,
+            enemyLunge: false,
+            enemyHit: true,
+            playerHit: false,
+            playerProjectile: isSpecial,
+            enemyProjectile: false,
+            trophyDelta,
+            xpEarned: grantedXp,
+            coinsEarned: grantedCoins,
+            floatDmg: { side: 'enemy', text: isSpecial ? `🔥 -${finalDmg}` : `-${finalDmg}`, key: now },
+            log: prev.isSparring
+              ? `🏆 SPARRING CONCLUÍDO! ${vpetSnapshot.nickname} venceu o treino de build!`
+              : `🏆 VITÓRIA PVP! ${prev.rival.nickname} (${prev.rival.tamerName}) foi derrotado!${prev.isRanked ? ` (+${trophyDelta} 🏆 • +${grantedXp} XP • +${grantedCoins} 🪙)` : ` (+${grantedXp} XP • Revanche Amistosa)`}`
+          };
+        }
+
+        return {
+          ...prev,
+          enemyHp: nextEnemyHp,
+          playerCharge: nextPlayerCharge,
+          turnOwner: 'enemy',
+          playerAnim: 'attack',
+          enemyAnim: 'sad',
+          playerLunge: !isSpecial,
+          enemyLunge: false,
+          enemyHit: true,
+          playerHit: false,
+          playerProjectile: isSpecial,
+          enemyProjectile: false,
+          floatDmg: { side: 'enemy', text: isSpecial ? `🔥 -${finalDmg}` : (isCrit ? `💥 -${finalDmg}` : `-${finalDmg}`), key: now },
+          log: isSpecial
+            ? `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}${isCrit ? ' (CRÍTICO!)' : ''}! (-${finalDmg} HP)`
+            : `⚔️ ${vpetSnapshot.nickname} golpeou ${prev.rival.nickname}${isCrit ? ' (CRÍTICO!)' : ''}! (-${finalDmg} HP)`
+        };
+      }
+
+      // Turno do Domador Rival (Direita -> Esquerda!)
+      const enemySpecial = prev.enemyCharge >= 2;
+      const myDodge = Math.min(28, Number(vpetSnapshot.combatDodgePct) || 6);
+      if (Math.random() < myDodge / 100) {
+        return {
+          ...prev,
+          turnOwner: 'player',
+          enemyCharge: enemySpecial ? 0 : Math.min(2, prev.enemyCharge + 1),
+          playerAnim: 'happy',
+          enemyAnim: 'attack',
+          playerLunge: false,
+          enemyLunge: !enemySpecial,
+          playerHit: false,
+          enemyHit: false,
+          playerProjectile: false,
+          enemyProjectile: enemySpecial,
+          floatDmg: { side: 'player', text: '💨 ESQUIVOU!', key: now },
+          log: `💨 ${vpetSnapshot.nickname} esquivou com agilidade (CA ${vpetSnapshot.combatCa}) do ataque de ${prev.rival.nickname}!`
+        };
+      }
+
+      const advMultEnemy = 1 + (prev.advEnemy?.total || 0) * 0.15;
+      const enemyCrit = Math.random() < ((Number(prev.rival.combatCritPct) || 10) / 100);
+      const enemyBaseDmg = enemySpecial
+        ? (Number(prev.rival.combatSpecialAtk) || 18)
+        : (Number(prev.rival.combatAtk) || 10);
+      const rawEnemyDmg = Math.round(enemyBaseDmg * randVar * advMultEnemy * (enemyCrit ? 1.45 : 1));
+      const finalEnemyDmg = Math.max(3, rawEnemyDmg - Math.floor((vpetSnapshot.combatDef || 0) * (enemySpecial ? 0.5 : 1)));
+      const nextPlayerHp = Math.max(0, prev.playerHp - finalEnemyDmg);
+      const nextEnemyCharge = enemySpecial ? 0 : Math.min(2, prev.enemyCharge + 1);
+
+      if (nextPlayerHp <= 0) {
+        const live = simulateVpetElapsed(vpetSnapshot, now);
+        const trophyDelta = prev.isRanked ? computePvpEloDelta(live.pvpRating, prev.rival.pvpRating, false) : 0;
+        const xpConsolation = prev.isSparring ? 0 : (prev.isRanked ? (15 + (Number(prev.rival.level) || 1) * 4) : 8);
+        let grantedXp = 0;
+
+        if (!prev.isSparring) {
+          const nextLastMap = { ...(live.pvpLastFoughtMap || {}) };
+          if (prev.rival.authorId) nextLastMap[prev.rival.authorId] = now;
+          const res = applyVpetCareReward(live, now, {
+            coinsReward: 2,
+            bondGain: 3,
+            xpGain: xpConsolation,
+            extra: {
+              pvpRating: Math.max(800, (live.pvpRating || 1000) + trophyDelta),
+              pvpLosses: (live.pvpLosses || 0) + (prev.isRanked ? 1 : 0),
+              pvpStreak: prev.isRanked ? 0 : (live.pvpStreak || 0),
+              pvpLastFoughtMap: nextLastMap
+            }
+          });
+          grantedXp = res.grantedXp;
+          setTimeout(() => {
+            onUpdateVpet(res.patch);
+            onRecordPvpDefenseLog?.(prev.rival, {
+              id: `pvp-${now}`,
+              challengerName: String(user?.displayName || user?.email?.split('@')[0] || 'Domador').slice(0, 24),
+              challengerDigimon: `${live.nickname} (Nv.${live.level})`,
+              defenderWon: true,
+              ranked: prev.isRanked,
+              at: now
+            });
+            showToast(`💥 ${prev.rival.nickname} (${prev.rival.tamerName}) venceu! ${prev.isRanked ? `${trophyDelta} 🏆 • ` : ''}+${grantedXp} XP de aprendizado.`, 'info');
+          }, 380);
+        }
+
+        return {
+          ...prev,
+          playerHp: 0,
+          enemyCharge: nextEnemyCharge,
+          phase: 'lose',
+          playerAnim: 'sad',
+          enemyAnim: 'happy',
+          playerLunge: false,
+          enemyLunge: !enemySpecial,
+          playerHit: true,
+          enemyHit: false,
+          playerProjectile: false,
+          enemyProjectile: enemySpecial,
+          trophyDelta,
+          xpEarned: grantedXp,
+          coinsEarned: 0,
+          floatDmg: { side: 'player', text: enemySpecial ? `🔥 -${finalEnemyDmg}` : `-${finalEnemyDmg}`, key: now },
+          log: prev.isSparring
+            ? `💥 SPARRING: seu reflexo levou a melhor desta vez! Ajuste seus Plug-ins e teste de novo.`
+            : `💥 ${prev.rival.nickname} (${prev.rival.tamerName}) venceu! ${prev.isRanked ? `(${trophyDelta} 🏆 • +${grantedXp} XP)` : `(+${grantedXp} XP)`}`
+        };
+      }
+
+      return {
+        ...prev,
+        playerHp: nextPlayerHp,
+        enemyCharge: nextEnemyCharge,
+        turnOwner: 'player',
+        playerAnim: 'sad',
+        enemyAnim: 'attack',
+        playerLunge: false,
+        enemyLunge: !enemySpecial,
+        playerHit: true,
+        enemyHit: false,
+        playerProjectile: false,
+        enemyProjectile: enemySpecial,
+        floatDmg: { side: 'player', text: enemySpecial ? `🔥 -${finalEnemyDmg}` : (enemyCrit ? `💥 -${finalEnemyDmg}` : `-${finalEnemyDmg}`), key: now },
+        log: enemySpecial
+          ? `${prev.rivalStage.projectile || '🔥'} ${prev.rival.nickname} disparou ${prev.rivalStage.attackName}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)`
+          : `⚔️ ${prev.rival.nickname} atacou ${vpetSnapshot.nickname}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)`
+      };
+    });
+  }, [vpetSnapshot, user, onUpdateVpet, onRecordPvpDefenseLog, showToast]);
+
+  // Loop 100% Automático do Coliseu PvP (alterna ataques entre os dois Domadores)
+  useEffect(() => {
+    if (pvpAutoTimerRef.current) clearTimeout(pvpAutoTimerRef.current);
+    if (!pvpBattle || pvpBattle.phase !== 'fight') return;
+    const delayMs = pvpBattle.fastMode ? 480 : 880;
+    pvpAutoTimerRef.current = setTimeout(() => {
+      executePvpStep();
+    }, delayMs);
+    return () => {
+      if (pvpAutoTimerRef.current) clearTimeout(pvpAutoTimerRef.current);
+    };
+  }, [pvpBattle, executePvpStep]);
+
   // --- EXPEDIÇÕES NO DIGIMUNDO ---
   const handleStartExpedition = (exp) => {
     if (vpetSnapshot.isSleeping) {
@@ -32987,14 +33802,20 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     const res = applyVpetCareReward(live, now, {
       coinsReward: expSt.meta.coins,
       bondGain: expSt.meta.bond,
+      xpGain: expSt.meta.xp || 75,
       extra: {
         activeExpedition: null,
         happiness: Math.min(100, live.happiness + 12)
       }
     });
     onUpdateVpet(res.patch);
-    triggerFx({ type: 'pet', emoji: '🎁', text: `+${res.grantedCoins} 🪙 • +${expSt.meta.bond} Vínculo` }, 1800);
-    showToast(`🎁 Expedição em ${expSt.meta.name} concluída! +${res.grantedCoins} Digi-Moedas e +${expSt.meta.bond} Vínculo!`, 'success');
+    triggerFx({ type: 'pet', emoji: '🎁', text: res.leveledUp ? `⬆️ NV. ${res.newLevel}!` : `+${res.grantedXp} XP • +${res.grantedCoins} 🪙` }, 1800);
+    showToast(
+      res.leveledUp
+        ? `⬆️ LEVEL UP! Expedição concluída: Nível ${res.newLevel} (+${res.grantedXp} XP e +${res.grantedCoins} 🪙)!`
+        : `🎁 Expedição em ${expSt.meta.name} concluída! +${res.grantedXp} XP, +${res.grantedCoins} Digi-Moedas e +${expSt.meta.bond} Vínculo!`,
+      'success'
+    );
   };
 
   // --- MISSÕES DIÁRIAS ---
@@ -33008,12 +33829,18 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     const res = applyVpetCareReward(live, now, {
       bonusCoinsBypassCap: quest.coins,
       bondGain: quest.bond,
+      xpGain: quest.xp || 45,
       extra: {
         claimedDailyQuests: [...live.claimedDailyQuests, quest.id]
       }
     });
     onUpdateVpet(res.patch);
-    showToast(`✅ Missão "${quest.title}" resgatada! +${quest.coins} Digi-Moedas e +${quest.bond} Vínculo!`, 'success');
+    showToast(
+      res.leveledUp
+        ? `⬆️ LEVEL UP! Missão "${quest.title}" levou ${live.nickname} ao Nível ${res.newLevel} (+${res.grantedXp} XP e +${quest.coins} 🪙)!`
+        : `✅ Missão "${quest.title}" resgatada! +${res.grantedXp} XP, +${quest.coins} Digi-Moedas e +${quest.bond} Vínculo!`,
+      'success'
+    );
   };
 
   const handleClaimDailyBonusChest = () => {
@@ -33024,12 +33851,18 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     const res = applyVpetCareReward(live, now, {
       bonusCoinsBypassCap: 15,
       bondGain: 15,
+      xpGain: 120,
       extra: {
         claimedDailyQuests: [...live.claimedDailyQuests, 'bonus_all']
       }
     });
     onUpdateVpet(res.patch);
-    showToast('🎁 Baú Diário Completo aberto! +15 Digi-Moedas Bônus e +15 Vínculo!', 'success');
+    showToast(
+      res.leveledUp
+        ? `⬆️ LEVEL UP! Baú Diário aberto: Nível ${res.newLevel} (+${res.grantedXp} XP e +15 🪙)!`
+        : `🎁 Baú Diário Completo aberto! +${res.grantedXp} XP, +15 Digi-Moedas Bônus e +15 Vínculo!`,
+      'success'
+    );
   };
 
   const handleDigivolve = () => {
@@ -33098,6 +33931,101 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     showToast(`✨ Moldura "${frame.name}" desbloqueada! Ela já aparece nos seus tokens do VTT.`, 'success');
   };
 
+  const handleAllocateAttr = (attrKey) => {
+    if (vpetSnapshot.freeAttrPoints <= 0) {
+      showToast('Suba de nível na Arena, Treino ou Expedições para ganhar mais Pontos de Atributo!', 'info');
+      return;
+    }
+    const labels = { forca: 'FOR (Força)', espirito: 'ESP (Espírito)', agilidade: 'AGI (Agilidade)', resistencia: 'RES (Resistência)' };
+    onUpdateVpet((live) => ({
+      ...live,
+      allocatedAttrs: {
+        ...live.allocatedAttrs,
+        [attrKey]: (live.allocatedAttrs?.[attrKey] || 0) + 1
+      }
+    }));
+    showToast(`⬆️ +1 ponto investido em ${labels[attrKey] || attrKey}!`, 'success');
+  };
+
+  const handleResetAttrs = () => {
+    if (vpetSnapshot.spentAttrPoints <= 0) {
+      showToast('Nenhum ponto de atributo gasto ainda.', 'info');
+      return;
+    }
+    onUpdateVpet((live) => ({
+      ...live,
+      allocatedAttrs: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 }
+    }));
+    showToast(`🔄 Pontos de atributo resetados! Você tem ${vpetSnapshot.totalAttrPointsEarned} ponto(s) livre(s) para redistribuir.`, 'success');
+  };
+
+  const handleBuyOrEquipGear = (item) => {
+    const owned = vpetSnapshot.unlockedGear.includes(item.id);
+    const equipped = vpetSnapshot.equippedGear?.[item.slot] === item.id;
+    if (equipped) {
+      onUpdateVpet((live) => ({
+        ...live,
+        equippedGear: { ...live.equippedGear, [item.slot]: '' }
+      }));
+      showToast(`"${item.name}" desequipado.`, 'info');
+      return;
+    }
+    if (owned) {
+      onUpdateVpet((live) => ({
+        ...live,
+        equippedGear: { ...live.equippedGear, [item.slot]: item.id }
+      }));
+      showToast(`⚙️ "${item.name}" equipado!`, 'success');
+      return;
+    }
+    if (vpetSnapshot.coins < item.price) {
+      showToast(`Faltam ${item.price - vpetSnapshot.coins} Digi-Moedas para comprar "${item.name}".`, 'info');
+      return;
+    }
+    onUpdateVpet((live) => ({
+      ...live,
+      coins: live.coins - item.price,
+      unlockedGear: Array.from(new Set([...(live.unlockedGear || []), item.id])),
+      equippedGear: { ...live.equippedGear, [item.slot]: item.id }
+    }));
+    showToast(`🎉 "${item.name}" comprado e equipado no seu Digimon!`, 'success');
+  };
+
+  const handleBuyConsumable = (item) => {
+    if (vpetSnapshot.coins < item.price) {
+      showToast(`Faltam ${item.price - vpetSnapshot.coins} Digi-Moedas para comprar "${item.name}".`, 'info');
+      return;
+    }
+    const now = Date.now();
+    const live = simulateVpetElapsed(vpetSnapshot, now);
+    if (item.id === 'cons_battery') {
+      onUpdateVpet({
+        ...live,
+        coins: live.coins - item.price,
+        energy: Math.min(100, live.energy + 50),
+        isSleeping: false
+      });
+      showToast(`🔋 Bateria Digital usada! +50% Energia restaurada!`, 'success');
+    } else if (item.id === 'cons_super_meat') {
+      const res = applyVpetCareReward({ ...live, coins: live.coins - item.price }, now, {
+        xpGain: 25,
+        bondGain: 5,
+        extra: {
+          hunger: 100,
+          happiness: Math.min(100, live.happiness + 25),
+          isSleeping: false
+        }
+      });
+      onUpdateVpet(res.patch);
+      showToast(
+        res.leveledUp
+          ? `⬆️ LEVEL UP! Carne Suprema levou ${live.nickname} ao Nível ${res.newLevel} (+${res.grantedXp} XP)!`
+          : `🥩 Carne Suprema devorada! Fome 100%, +25% Felicidade e +${res.grantedXp} XP!`,
+        'success'
+      );
+    }
+  };
+
   const activeShell = VPET_SHELLS.find((s) => s.id === vpetSnapshot.equippedShell) || VPET_SHELLS[0];
   const currentAnimState = isEvolvingAnim
     ? 'happy'
@@ -33113,8 +34041,6 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
               ? 'sad'
               : 'idle';
 
-  const ageDays = Math.floor(vpetSnapshot.ageHours / 24);
-  const ageRemHours = Math.floor(vpetSnapshot.ageHours % 24);
   const evo = vpetSnapshot.evolutionProgress;
 
   const statBars = [
@@ -33156,6 +34082,8 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
         energy: 100,
         poopCount: 0,
         isSleeping: false,
+        xp: 0,
+        allocatedAttrs: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 },
         bond: 0,
         trainCount: 0,
         battleWins: 0,
@@ -33194,7 +34122,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
             </p>
             {isSwitching && (
               <p className="text-[11px] text-amber-200 bg-amber-950/40 border border-amber-500/40 rounded-xl px-3 py-2 inline-block">
-                Suas <strong>{vpetSnapshot.coins} Digi-Moedas</strong>, <strong>Carcaças</strong> e <strong>Molduras do VTT</strong> são preservadas — apenas o progresso de evolução reinicia para o novo parceiro.
+                Suas <strong>{vpetSnapshot.coins} Digi-Moedas</strong>, <strong>Plug-ins/Chips</strong>, <strong>Carcaças</strong> e <strong>Molduras do VTT</strong> são preservadas — apenas o nível e evolução reiniciam para o novo parceiro.
               </p>
             )}
           </div>
@@ -33247,9 +34175,15 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                     <div>
                       <div className="flex items-center justify-between">
                         <h3 className="text-lg font-black text-white">{line.name}</h3>
-                        <span className="text-[11px] font-bold text-slate-300">{line.element}</span>
+                        <span className="text-[11px] font-bold text-cyan-200">{line.type} • {line.element}</span>
                       </div>
                       <p className="text-xs text-slate-300 leading-relaxed mt-1">{line.desc}</p>
+                      <div className="grid grid-cols-4 gap-1 mt-2 text-center text-[10px] font-black">
+                        <span className="py-0.5 rounded bg-slate-950/90 border border-orange-500/30 text-orange-300">FOR {line.baseAttrs.forca}</span>
+                        <span className="py-0.5 rounded bg-slate-950/90 border border-sky-500/30 text-sky-300">ESP {line.baseAttrs.espirito}</span>
+                        <span className="py-0.5 rounded bg-slate-950/90 border border-emerald-500/30 text-emerald-300">AGI {line.baseAttrs.agilidade}</span>
+                        <span className="py-0.5 rounded bg-slate-950/90 border border-amber-500/30 text-amber-300">RES {line.baseAttrs.resistencia}</span>
+                      </div>
                     </div>
                   </div>
 
@@ -33337,6 +34271,11 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
           85% { left: 74%; opacity: 1; transform: scale(1.2); }
           100% { left: 80%; opacity: 0; transform: scale(1.5); }
         }
+        @keyframes vpetShotLeft {
+          0% { left: 74%; opacity: 1; transform: scaleX(-1) scale(0.85); }
+          85% { left: 26%; opacity: 1; transform: scaleX(-1) scale(1.2); }
+          100% { left: 20%; opacity: 0; transform: scaleX(-1) scale(1.5); }
+        }
         @keyframes vpetEvoFlash {
           0%, 100% { filter: brightness(1) drop-shadow(0 0 0px #fff); transform: scale(1); }
           25%, 75% { filter: brightness(4) saturate(0) drop-shadow(0 0 18px #38bdf8); transform: scale(1.16); }
@@ -33354,10 +34293,10 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-cyan-500/20 border border-cyan-400/45 text-cyan-200">
-              Digivice V-Pet • V2
+              Digivice V-Pet • Mini-RPG
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 border border-orange-400/40 text-orange-200">
-              Campanha Estendida (5 / 14 / 30 dias)
+              Regras Digimon RPG S (Nv. 5 / 10 / 15)
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-950 border border-slate-700 text-slate-300">
               1 por conta • {user ? 'Salvo na Nuvem' : 'Modo Local'}
@@ -33400,6 +34339,15 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
             </button>
             <button
               type="button"
+              onClick={() => setSubTab('pvp')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
+                subTab === 'pvp' ? 'bg-purple-500/25 text-purple-100 border border-purple-400/50' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5" /> PvP
+            </button>
+            <button
+              type="button"
               onClick={() => setSubTab('expeditions')}
               className={`relative px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
                 subTab === 'expeditions' ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/50' : 'text-slate-400 hover:text-white'
@@ -33436,23 +34384,31 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
         </div>
       </div>
 
-      {/* BARRA DE PROGRESSÃO DE EVOLUÇÃO EM DESTAQUE (VISÍVEL LOGO AO ABRIR O V-PET) */}
+      {/* PAINEL DE NÍVEL, XP & EVOLUÇÃO RPG (MARCOS OFICIAIS DIGIMON RPG S: NV. 5 / 10 / 15) */}
       <div className="bg-slate-900/90 border border-orange-500/30 rounded-2xl p-4 space-y-3 shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Dna className="w-4 h-4 text-orange-400" />
-            <span className="text-xs sm:text-sm font-black text-white">
-              {vpetSnapshot.nextStage
-                ? `Progresso de Digievolução → ${vpetSnapshot.nextStage.name} (${vpetSnapshot.nextStage.stageLabel})`
-                : `🏆 Estágio Máximo Alcançado: ${vpetSnapshot.stage.name}!`}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-xs font-black">
+              NV. {vpetSnapshot.level}
             </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {vpetSnapshot.nextStage && (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-slate-950 border border-cyan-500/40 text-cyan-200">
-                {evo.overallPct}% • {evo.remainingText}
+            <span className="text-xs sm:text-sm font-black text-white">
+              {vpetSnapshot.nickname} • {vpetSnapshot.stage.stageLabel}
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-950 border border-slate-700 text-cyan-200">
+              {vpetSnapshot.stage.type} • {vpetSnapshot.stage.element}
+            </span>
+            {vpetSnapshot.inSyncBuff && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">
+                ✨ Em Sintonia (+{vpetSnapshot.xpBonusPct}% XP • +1 Atrib.)
               </span>
             )}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-slate-950 border border-cyan-500/40 text-cyan-200">
+              {vpetSnapshot.level >= 20
+                ? `${vpetSnapshot.xp} XP • Nível Máximo!`
+                : `${vpetSnapshot.xp} / ${vpetSnapshot.levelInfo.nextReq} XP (${vpetSnapshot.levelInfo.pct}%)`}
+            </span>
             {vpetSnapshot.signalReady && (
               <button
                 type="button"
@@ -33465,68 +34421,29 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
           </div>
         </div>
 
-        {/* Barra principal unificada */}
-        <div className="h-3 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
-          <div
-            className={`h-full bg-gradient-to-r transition-all duration-500 ${
-              vpetSnapshot.canEvolve
-                ? 'from-amber-400 via-orange-500 to-rose-500'
-                : 'from-cyan-500 via-sky-400 to-orange-400'
-            }`}
-            style={{ width: `${evo.overallPct}%` }}
-          />
-        </div>
-
-        {vpetSnapshot.nextStage && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-0.5">
-            {[
-              {
-                label: 'Tempo de Vida',
-                pct: evo.timePct,
-                text: `${ageDays}d ${ageRemHours}h / ${vpetSnapshot.nextStage.reqDays}d`,
-                done: vpetSnapshot.ageHours >= vpetSnapshot.nextStage.reqHours
-              },
-              {
-                label: 'Vínculo',
-                pct: evo.bondPct,
-                text: `${vpetSnapshot.bond} / ${vpetSnapshot.nextStage.reqBond}`,
-                done: vpetSnapshot.bond >= vpetSnapshot.nextStage.reqBond
-              },
-              {
-                label: 'Treinos',
-                pct: evo.trainPct,
-                text: `${vpetSnapshot.trainCount} / ${vpetSnapshot.nextStage.reqTrains}`,
-                done: vpetSnapshot.trainCount >= vpetSnapshot.nextStage.reqTrains
-              },
-              {
-                label: 'Vitórias na Arena',
-                pct: evo.winsPct,
-                text: `${vpetSnapshot.battleWins} / ${vpetSnapshot.nextStage.reqWins}`,
-                done: vpetSnapshot.battleWins >= vpetSnapshot.nextStage.reqWins
-              }
-            ].map((req) => (
-              <div
-                key={req.label}
-                className={`p-2 rounded-xl border text-[11px] space-y-1 ${
-                  req.done ? 'bg-emerald-950/35 border-emerald-500/45' : 'bg-slate-950/80 border-slate-800'
-                }`}
-              >
-                <div className="flex items-center justify-between font-bold">
-                  <span className="text-slate-300">{req.label}</span>
-                  <span className={req.done ? 'text-emerald-300 font-black' : 'text-cyan-200'}>
-                    {req.done ? '✓ ' : ''}{req.text}
-                  </span>
-                </div>
-                <div className="h-1.5 rounded-full bg-slate-900 overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-500 ${req.done ? 'bg-emerald-400' : 'bg-cyan-400'}`}
-                    style={{ width: `${req.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+        {/* Barra de XP do Nível Atual */}
+        <div className="space-y-1">
+          <div className="h-3 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+            <div
+              className={`h-full bg-gradient-to-r transition-all duration-500 ${
+                vpetSnapshot.canEvolve
+                  ? 'from-amber-400 via-orange-500 to-rose-500'
+                  : 'from-cyan-500 via-sky-400 to-orange-400'
+              }`}
+              style={{ width: `${vpetSnapshot.levelInfo.pct}%` }}
+            />
           </div>
-        )}
+          <div className="flex flex-wrap items-center justify-between text-[10px] font-bold text-slate-400 gap-2">
+            <span>
+              {vpetSnapshot.nextStage
+                ? `Próxima Digievolução: ${vpetSnapshot.nextStage.name} (${vpetSnapshot.nextStage.stageLabel}) no Nível ${vpetSnapshot.nextStage.reqLevel} — ${evo.remainingText}`
+                : `🏆 Estágio Máximo Alcançado: ${vpetSnapshot.stage.name}!`}
+            </span>
+            <span className="text-amber-300">
+              Poder Total: {vpetSnapshot.powerScore} • Vitórias: {vpetSnapshot.battleWins}
+            </span>
+          </div>
+        </div>
       </div>
 
       {!user && (
@@ -33630,7 +34547,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                       {vpetSnapshot.moodLabel}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-slate-950/75 border border-white/10 text-slate-300">
-                      HP {vpetSnapshot.combatMaxHp} • ATK {vpetSnapshot.combatAtk}
+                      NV.{vpetSnapshot.level} • PV {vpetSnapshot.combatMaxHp} • ATK {vpetSnapshot.combatAtk}
                     </span>
                   </div>
 
@@ -33857,8 +34774,100 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
             </div>
           </div>
 
-          {/* COLUNA DIREITA: STATUS + MISSÕES DIÁRIAS + LINHA EVOLUTIVA */}
+          {/* COLUNA DIREITA: FICHA RPG + STATUS + MISSÕES DIÁRIAS + LINHA EVOLUTIVA */}
           <div className="lg:col-span-5 space-y-4">
+            {/* Ficha RPG do Parceiro (Atributos Oficiais Digimon RPG S + Distribuição de Pontos + Slots de Chips) */}
+            <div className="bg-slate-900/90 border border-cyan-500/35 rounded-2xl p-4 space-y-3 shadow-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-black uppercase text-cyan-300 flex items-center gap-1.5">
+                  <Swords className="w-4 h-4 text-orange-400" /> Atributos RPG S (Nv. {vpetSnapshot.level})
+                </h3>
+                <div className="flex items-center gap-1.5">
+                  {vpetSnapshot.freeAttrPoints > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950 animate-pulse">
+                      +{vpetSnapshot.freeAttrPoints} Pt Livre!
+                    </span>
+                  )}
+                  {vpetSnapshot.spentAttrPoints > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetAttrs}
+                      className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300"
+                      title="Resetar pontos distribuídos gratuitamente"
+                    >
+                      Resetar
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { key: 'forca', label: 'FOR (Força)', val: vpetSnapshot.rpgAttrs.forca, sub: `ATK Físico ${vpetSnapshot.combatAtk}`, tone: 'text-orange-300 border-orange-500/30' },
+                  { key: 'espirito', label: 'ESP (Espírito)', val: vpetSnapshot.rpgAttrs.espirito, sub: `Especial ${vpetSnapshot.combatSpecialAtk}`, tone: 'text-sky-300 border-sky-500/30' },
+                  { key: 'agilidade', label: 'AGI (Agilidade)', val: vpetSnapshot.rpgAttrs.agilidade, sub: `CA ${vpetSnapshot.combatCa} • Crit ${vpetSnapshot.combatCritPct}%`, tone: 'text-emerald-300 border-emerald-500/30' },
+                  { key: 'resistencia', label: 'RES (Resistência)', val: vpetSnapshot.rpgAttrs.resistencia, sub: `PV ${vpetSnapshot.combatMaxHp} • DEF -${vpetSnapshot.combatDef}`, tone: 'text-amber-300 border-amber-500/30' }
+                ].map((a) => (
+                  <div key={a.key} className={`p-2 rounded-xl bg-slate-950/90 border ${a.tone} flex items-center justify-between gap-1.5`}>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-black uppercase truncate">{a.label}</div>
+                      <div className="text-[9px] text-slate-400 truncate">{a.sub}</div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-base font-black text-white">{a.val}</span>
+                      {vpetSnapshot.freeAttrPoints > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleAllocateAttr(a.key)}
+                          className="w-6 h-6 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black flex items-center justify-center shadow"
+                          title={`Investir +1 ponto em ${a.label}`}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* 3 Slots de Plug-ins Equipados */}
+              <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-bold">
+                  <span className="text-slate-400 uppercase">Plug-ins Equipados (3 Slots)</span>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('shop')}
+                    className="text-amber-300 hover:text-amber-200 font-black"
+                  >
+                    + Abrir Loja RPG →
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {VPET_GEAR_SLOTS.map((sl) => {
+                    const eqId = vpetSnapshot.equippedGear?.[sl.id];
+                    const eqItem = VPET_GEAR_ITEMS.find((g) => g.id === eqId);
+                    return (
+                      <button
+                        key={sl.id}
+                        type="button"
+                        onClick={() => setSubTab('shop')}
+                        className={`p-1.5 rounded-xl border text-center transition ${
+                          eqItem
+                            ? 'bg-cyan-950/40 border-cyan-500/45 text-cyan-100'
+                            : 'bg-slate-950/60 border-slate-800 text-slate-500 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="text-sm leading-none">{eqItem ? eqItem.emoji : sl.icon}</div>
+                        <div className="text-[9px] font-black truncate mt-1">
+                          {eqItem ? eqItem.name.replace('Plug-in ', '').replace('Chip ', '') : `${sl.short} (Vazio)`}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             {/* Status Vitais */}
             <div className="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -33934,7 +34943,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                               : 'bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed'
                         }`}
                       >
-                        {claimed ? '✓ Feita' : ready ? `Resgatar +${q.coins}🪙` : `+${q.coins}🪙`}
+                        {claimed ? '✓ Feita' : ready ? `Resgatar +${q.xp}XP` : `+${q.xp}XP • +${q.coins}🪙`}
                       </button>
                     </div>
                   );
@@ -33957,8 +34966,8 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                 {dailyChestClaimed
                   ? '✓ Baú Bônus Diário Resgatado Hoje!'
                   : allDailyQuestsClaimed
-                    ? '🎁 Abrir Baú Diário Completo (+15 🪙 Extras +15 Vínculo)'
-                    : '🔒 Complete as 3 Missões para abrir o Baú Bônus (+15 🪙 Extras)'}
+                    ? '🎁 Abrir Baú Diário Completo (+120 XP • +15 🪙 Extras)'
+                    : '🔒 Complete as 3 Missões para abrir o Baú Bônus (+120 XP • +15 🪙)'}
               </button>
             </div>
 
@@ -33988,7 +34997,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                         </div>
                       </div>
                       <div className="text-[10px] font-black truncate">{unlocked ? st.name : '???'}</div>
-                      <div className="text-[9px] text-slate-400">{st.reqDays === 0 ? 'Dia 0' : `${st.reqDays}d`}</div>
+                      <div className="text-[9px] text-slate-400">Nv. {st.reqLevel || 1}</div>
                     </div>
                   );
                 })}
@@ -34197,13 +35206,14 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                   </p>
                 </div>
                 <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-200">
-                  Seu poder: {vpetSnapshot.combatMaxHp} HP • {vpetSnapshot.combatAtk} ATK • ⚡ {vpetSnapshot.energy}% Energia
+                  Nv.{vpetSnapshot.level} ({vpetSnapshot.stage.type}/{vpetSnapshot.stage.element}) • {vpetSnapshot.combatMaxHp} PV • {vpetSnapshot.combatAtk} ATK • ⚡ {vpetSnapshot.energy}%
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {VPET_ARENA_OPPONENTS.map((opp) => {
-                  const tough = opp.tier > vpetSnapshot.stageIdx;
+                  const tough = opp.level > vpetSnapshot.level + 2;
+                  const adv = calculateAdvantage(vpetSnapshot.stage.type, vpetSnapshot.stage.element, opp.type, opp.element);
                   return (
                     <div
                       key={opp.id}
@@ -34216,17 +35226,27 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                           <VpetEnemySprite enemy={opp} className="w-14 h-14 object-contain" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-black text-white truncate">{opp.name}</div>
-                          <div className={`text-[10px] font-bold ${tough ? 'text-rose-400' : 'text-cyan-300'}`}>
-                            {opp.stageLabel} {tough ? '• Forte!' : ''}
+                          <div className="text-xs font-black text-white truncate flex items-center gap-1.5">
+                            <span>{opp.name}</span>
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-slate-800 text-amber-300">Nv.{opp.level}</span>
                           </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">
-                            {opp.hp} HP • {opp.atk} ATK
+                          <div className={`text-[10px] font-bold ${tough ? 'text-rose-400' : 'text-cyan-300'}`}>
+                            {opp.stageLabel} • {opp.type}/{opp.element}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span>{opp.hp} PV • {opp.atk} ATK</span>
+                            {adv.total > 0 && (
+                              <span className="text-[9px] font-black text-emerald-300">▲ Vantagem +{adv.total * 15}%</span>
+                            )}
+                            {adv.total < 0 && (
+                              <span className="text-[9px] font-black text-rose-400">▼ Desvant. {adv.total * 15}%</span>
+                            )}
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center justify-between text-[10px] font-bold bg-slate-900/90 rounded-lg px-2 py-1 text-amber-200">
-                        <span>+{opp.coins} 🪙 • +{opp.bond} Vínc.</span>
+                        <span className="text-cyan-300">+{opp.xp} XP</span>
+                        <span>+{opp.coins} 🪙</span>
                         <span className="text-emerald-300">-{opp.energyCost} ⚡</span>
                       </div>
                       <button
@@ -34244,6 +35264,497 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
           )}
         </div>
       )}
+
+      {/* =================================================================== */}
+      {/* SUB-ABA 2B: COLISEU PVP (DOMADOR VS DOMADOR + RANKING GLOBAL)       */}
+      {/* =================================================================== */}
+      {subTab === 'pvp' && (() => {
+        const myLeague = getVpetPvpLeague(vpetSnapshot.pvpRating);
+        const myProfileRecord = user?.uid
+          ? pvpFighters.find((f) => f.authorId === user.uid || f.id === `vpet_pvp_${user.uid}`)
+          : null;
+        const myRankIndex = user?.uid
+          ? pvpFighters.findIndex((f) => f.authorId === user.uid || f.id === `vpet_pvp_${user.uid}`)
+          : -1;
+        const myDefenseLogs = Array.isArray(myProfileRecord?.comments) ? myProfileRecord.comments : [];
+
+        const q = normalizeText(pvpSearch);
+        const filteredFighters = pvpFighters.filter((f) => {
+          if (q) {
+            const hay = normalizeText(`${f.tamerName} ${f.nickname} ${f.stageName} ${f.type} ${f.element}`);
+            if (!hay.includes(q)) return false;
+          }
+          if (pvpFilter === 'balanced') {
+            const diff = Math.abs((Number(f.level) || 1) - (vpetSnapshot.level || 1));
+            if (diff > 3) return false;
+          }
+          return true;
+        });
+
+        const selfMirrorFighter = buildVpetPvpProfilePayload(
+          vpetSnapshot,
+          user || { uid: 'local_mirror', displayName: 'Seu Reflexo' },
+          Date.now()
+        );
+        if (selfMirrorFighter) {
+          selfMirrorFighter.tamerName = 'Reflexo (Treino)';
+          selfMirrorFighter.nickname = `${vpetSnapshot.nickname} (Espelho)`;
+        }
+
+        return (
+          <div className="space-y-4">
+            {pvpBattle ? (
+              <div className={`rounded-3xl border-2 bg-gradient-to-br p-4 sm:p-6 shadow-2xl space-y-4 ${activeShell.bodyClass}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2 flex-wrap">
+                    <Crown className="w-4 h-4 text-purple-300" />
+                    <span>Coliseu PvP: {vpetSnapshot.nickname} vs {pvpBattle.rival.nickname}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      pvpBattle.isSparring
+                        ? 'bg-slate-700 text-slate-200'
+                        : pvpBattle.isRanked
+                          ? 'bg-purple-500/30 border border-purple-400 text-purple-100'
+                          : 'bg-cyan-500/25 border border-cyan-400 text-cyan-100'
+                    }`}>
+                      {pvpBattle.isSparring ? 'SPARRING' : pvpBattle.isRanked ? 'RANQUEADO 🏆' : 'AMISTOSO'}
+                    </span>
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    {pvpBattle.phase === 'fight' && (
+                      <button
+                        type="button"
+                        onClick={() => setPvpBattle((p) => (p ? { ...p, fastMode: !p.fastMode } : p))}
+                        className={`px-3 py-1 rounded-xl text-xs font-black border transition ${
+                          pvpBattle.fastMode
+                            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                            : 'bg-slate-950/80 border-slate-700 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {pvpBattle.fastMode ? '⚡ Velocidade: 2x' : '⚡ Velocidade: 1x'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPvpBattle(null)}
+                      className="px-3 py-1 rounded-xl text-xs font-bold bg-slate-950/80 hover:bg-slate-900 border border-slate-700 text-slate-300"
+                    >
+                      {pvpBattle.phase === 'fight' ? 'Sair da Luta' : 'Voltar ao Ranking'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* TELA LCD DE DUELO PVP (DOIS SPRITES ANIMADOS + PROJÉTEIS DOS DOIS LADOS!) */}
+                <div className={`rounded-3xl border-2 p-2.5 ${activeShell.bezelClass}`}>
+                  <div
+                    className="relative h-60 sm:h-64 rounded-2xl overflow-hidden border border-purple-500/45 bg-gradient-to-b from-[#171c2b] via-[#211a38] to-[#0f1722] select-none"
+                    style={{
+                      backgroundImage: 'linear-gradient(rgba(168,85,247,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(168,85,247,0.08) 1px, transparent 1px)',
+                      backgroundSize: '16px 16px'
+                    }}
+                  >
+                    <VpetSceneBackground kind="arena" />
+
+                    {/* HUD de HP + Especial dos dois Domadores */}
+                    <div className="absolute top-3 inset-x-3 grid grid-cols-2 gap-4 z-20">
+                      <div className="bg-slate-950/85 border border-cyan-500/45 rounded-xl p-2 space-y-1 backdrop-blur-[1px]">
+                        <div className="flex justify-between text-[10px] font-black text-cyan-200 gap-1">
+                          <span className="truncate">{vpetSnapshot.nickname} (Nv.{vpetSnapshot.level})</span>
+                          <span className="shrink-0">{pvpBattle.playerHp}/{pvpBattle.playerMaxHp} PV</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
+                            style={{ width: `${Math.round((pvpBattle.playerHp / pvpBattle.playerMaxHp) * 100)}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[9px] font-bold">
+                          <span className="text-amber-300">
+                            Especial: {'⚡'.repeat(pvpBattle.playerCharge)}{'○'.repeat(Math.max(0, 2 - pvpBattle.playerCharge))}
+                          </span>
+                          <span className="text-slate-400">{vpetSnapshot.stage.type}/{vpetSnapshot.stage.element}</span>
+                        </div>
+                      </div>
+
+                      <div className="bg-slate-950/85 border border-purple-500/45 rounded-xl p-2 space-y-1 backdrop-blur-[1px]">
+                        <div className="flex justify-between text-[10px] font-black text-purple-200 gap-1">
+                          <span className="truncate">{pvpBattle.rival.nickname} (Nv.{pvpBattle.rival.level || 1})</span>
+                          <span className="shrink-0">{pvpBattle.enemyHp}/{pvpBattle.enemyMaxHp} PV</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-purple-500 to-rose-400 transition-all duration-300"
+                            style={{ width: `${Math.round((pvpBattle.enemyHp / pvpBattle.enemyMaxHp) * 100)}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[9px] font-bold">
+                          <span className="text-amber-300">
+                            Especial: {'⚡'.repeat(pvpBattle.enemyCharge)}{'○'.repeat(Math.max(0, 2 - pvpBattle.enemyCharge))}
+                          </span>
+                          <span className="text-slate-400 truncate">{pvpBattle.rival.tamerName}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="absolute bottom-0 inset-x-0 h-10 bg-gradient-to-t from-black/55 to-transparent" />
+
+                    {/* Dano / Esquiva Flutuante */}
+                    {pvpBattle.floatDmg && (
+                      <div
+                        key={pvpBattle.floatDmg.key}
+                        className={`absolute bottom-28 z-30 pointer-events-none px-2.5 py-0.5 rounded-full font-black text-sm shadow-lg border ${
+                          pvpBattle.floatDmg.side === 'enemy'
+                            ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                            : 'bg-rose-950/90 border-rose-400 text-rose-200'
+                        }`}
+                        style={{
+                          left: pvpBattle.floatDmg.side === 'enemy' ? '76%' : '24%',
+                          animation: 'vpetFloatUp 0.85s ease-out forwards'
+                        }}
+                      >
+                        {pvpBattle.floatDmg.text}
+                      </div>
+                    )}
+
+                    {/* Projétil do Jogador (Esquerda -> Direita) */}
+                    {pvpBattle.playerProjectile && (
+                      <div
+                        key={`pshot-${pvpBattle.floatDmg?.key || 0}`}
+                        className="absolute bottom-14 z-30 pointer-events-none"
+                        style={{ animation: 'vpetShot 0.6s ease-out forwards' }}
+                      >
+                        <VpetAuxGif
+                          src={`/vpet/${vpetSnapshot.stage.id}_fireball.gif`}
+                          fallbackEmoji={vpetSnapshot.stage.projectile || '🔥'}
+                          className="w-12 h-12 object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.9)]"
+                        />
+                      </div>
+                    )}
+
+                    {/* Projétil do Rival (Direita -> Esquerda) */}
+                    {pvpBattle.enemyProjectile && (
+                      <div
+                        key={`eshot-${pvpBattle.floatDmg?.key || 0}`}
+                        className="absolute bottom-14 z-30 pointer-events-none"
+                        style={{ animation: 'vpetShotLeft 0.6s ease-out forwards' }}
+                      >
+                        <VpetAuxGif
+                          src={`/vpet/${pvpBattle.rivalStage.id}_fireball.gif`}
+                          fallbackEmoji={pvpBattle.rivalStage.projectile || '🔥'}
+                          className="w-12 h-12 object-contain drop-shadow-[0_0_12px_rgba(168,85,247,0.95)]"
+                        />
+                      </div>
+                    )}
+
+                    {/* Digimon do Jogador (Esquerda) */}
+                    <div
+                      className={`absolute bottom-4 -translate-x-1/2 z-10 transition-all duration-200 ${pvpBattle.playerHit ? 'scale-95 brightness-150' : ''} ${pvpBattle.playerHp <= 0 ? 'opacity-30 grayscale' : ''}`}
+                      style={{ left: pvpBattle.playerLunge ? '36%' : '22%' }}
+                    >
+                      <VpetSpriteImage
+                        stage={vpetSnapshot.stage}
+                        animState={pvpBattle.playerAnim}
+                        facing="right"
+                        className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.8)]"
+                      />
+                    </div>
+
+                    {/* Digimon do Domador Rival (Direita — também animado!) */}
+                    <div
+                      className={`absolute bottom-4 -translate-x-1/2 z-10 transition-all duration-200 ${pvpBattle.enemyHit ? 'scale-90 brightness-200' : ''} ${pvpBattle.enemyHp <= 0 ? 'opacity-30 grayscale' : ''}`}
+                      style={{ left: pvpBattle.enemyLunge ? '64%' : '78%' }}
+                    >
+                      <VpetSpriteImage
+                        stage={pvpBattle.rivalStage}
+                        animState={pvpBattle.enemyAnim}
+                        facing="left"
+                        className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.8)]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Log do Duelo */}
+                <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 text-xs font-bold text-slate-200 text-center">
+                  {pvpBattle.log}
+                </div>
+
+                {pvpBattle.phase === 'fight' ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-slate-950/75 border border-purple-500/35 text-xs text-slate-300">
+                    <span className="flex items-center gap-2 font-bold text-purple-200">
+                      <span className="w-2.5 h-2.5 rounded-full bg-purple-400 animate-ping" />
+                      Duelo PvP automático em andamento — atributos FOR, ESP, AGI, RES e Vantagem Elemental ativos nos dois lados!
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPvpBattle((p) => (p ? { ...p, fastMode: !p.fastMode } : p))}
+                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-black text-[11px]"
+                    >
+                      {pvpBattle.fastMode ? 'Velocidade Normal (1x)' : 'Acelerar Duelo (2x) ⚡'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => startPvpBattle(pvpBattle.rival, { isSparring: pvpBattle.isSparring })}
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-rose-500 text-white font-black text-xs sm:text-sm shadow-lg"
+                    >
+                      ⚔️ Revanche
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPvpBattle(null)}
+                      className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs sm:text-sm border border-slate-700"
+                    >
+                      Voltar ao Ranking PvP
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* CARTÃO DO JOGADOR NO RANKING PVP */}
+                <section className="bg-slate-900/90 border border-purple-500/35 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-14 h-14 rounded-2xl border-2 flex items-center justify-center shrink-0 overflow-hidden ${getVpetTokenFrameStyle(vpetSnapshot.equippedTokenFrame).previewClass}`}>
+                        <VpetSpriteImage stage={vpetSnapshot.stage} className="w-12 h-12 object-contain" />
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm sm:text-base font-black text-white">
+                            Coliseu PvP • {vpetSnapshot.nickname}
+                          </h3>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${myLeague.badgeClass}`}>
+                            {myLeague.icon} Liga {myLeague.name}
+                          </span>
+                          {myRankIndex >= 0 && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400/20 border border-amber-400/60 text-amber-200">
+                              Rank #{myRankIndex + 1}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-300 mt-1 flex flex-wrap items-center gap-3 font-bold">
+                          <span className="text-amber-300">🏆 {vpetSnapshot.pvpRating} Troféus</span>
+                          <span className="text-emerald-300">{vpetSnapshot.pvpWins}V / {vpetSnapshot.pvpLosses}D</span>
+                          {vpetSnapshot.pvpStreak >= 2 && (
+                            <span className="text-orange-300">🔥 {vpetSnapshot.pvpStreak} seguidas</span>
+                          )}
+                          <span className="text-cyan-300">Poder {vpetSnapshot.powerScore} • ⚡ {vpetSnapshot.energy}%</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selfMirrorFighter && (
+                        <button
+                          type="button"
+                          onClick={() => startPvpBattle(selfMirrorFighter, { isSparring: true })}
+                          className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 font-black text-xs transition"
+                          title="Teste sua build num duelo PvP contra uma cópia do seu próprio Digimon (0 Energia)"
+                        >
+                          🪞 Treino Espelho (0 ⚡)
+                        </button>
+                      )}
+                      {user ? (
+                        <button
+                          type="button"
+                          onClick={() => onSyncPvpProfile?.(vpetSnapshot, { force: true, silent: false })}
+                          className="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs flex items-center gap-1.5 shadow transition"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" /> Atualizar no Ranking
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onRequireLogin}
+                          className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow"
+                        >
+                          Entrar p/ Jogar PvP
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Últimos desafios recebidos enquanto offline */}
+                  {myDefenseLogs.length > 0 && (
+                    <div className="pt-2.5 border-t border-slate-800 space-y-1.5">
+                      <div className="text-[10px] font-black uppercase text-slate-400">
+                        🛡️ Últimos Desafios Recebidos (Defesa)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {myDefenseLogs.slice(0, 4).map((lg, i) => (
+                          <span
+                            key={lg.id || i}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                              lg.defenderWon
+                                ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+                                : 'bg-rose-950/35 border-rose-500/40 text-rose-200'
+                            }`}
+                          >
+                            {lg.defenderWon ? '🛡️ Defendeu' : '⚔️ Derrotado'} vs {lg.challengerName} ({lg.challengerDigimon})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* RANKING GLOBAL DE DOMADORES */}
+                <section className="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                        <Users className="w-4 h-4 text-purple-400" /> Ranking de Domadores ({pvpFighters.length})
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Desafie o Digimon de qualquer Domador a qualquer hora! Vitórias ranqueadas rendem <strong>Troféus 🏆</strong>, <strong>XP</strong> e <strong>Digi-Moedas</strong> (-15 ⚡).
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={pvpSearch}
+                        onChange={(e) => setPvpSearch(e.target.value)}
+                        placeholder="Buscar Domador ou Digimon..."
+                        className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-purple-400 outline-none text-xs text-white w-48"
+                      />
+                      <div className="flex bg-slate-950 p-0.5 rounded-xl border border-slate-800 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setPvpFilter('all')}
+                          className={`px-2.5 py-1 rounded-lg ${pvpFilter === 'all' ? 'bg-purple-500/30 text-purple-100' : 'text-slate-400 hover:text-white'}`}
+                        >
+                          Todos
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPvpFilter('balanced')}
+                          className={`px-2.5 py-1 rounded-lg ${pvpFilter === 'balanced' ? 'bg-purple-500/30 text-purple-100' : 'text-slate-400 hover:text-white'}`}
+                        >
+                          Mesma Faixa (±3 Nv.)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {filteredFighters.length === 0 ? (
+                    <div className="p-8 rounded-2xl border border-dashed border-slate-700 bg-slate-950/60 text-center space-y-2">
+                      <div className="text-2xl">🏟️</div>
+                      <div className="text-sm font-black text-white">
+                        {pvpFighters.length === 0
+                          ? 'Nenhum Domador entrou no Coliseu ainda!'
+                          : 'Nenhum Domador encontrado com esse filtro.'}
+                      </div>
+                      <p className="text-xs text-slate-400 max-w-md mx-auto">
+                        Assim que os jogadores logados abrirem o V-Pet deles, o Digimon aparece automaticamente aqui. Enquanto isso, clique em <strong>🪞 Treino Espelho</strong> acima para testar sua build!
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {filteredFighters.map((fighter) => {
+                        const globalRank = pvpFighters.findIndex((x) => x.id === fighter.id) + 1;
+                        const isMe = Boolean(user?.uid && fighter.authorId === user.uid);
+                        const league = getVpetPvpLeague(fighter.pvpRating);
+                        const frameStyle = getVpetTokenFrameStyle(fighter.equippedTokenFrame);
+                        const adv = calculateAdvantage(
+                          vpetSnapshot.stage.type,
+                          vpetSnapshot.stage.element,
+                          fighter.type,
+                          fighter.element
+                        );
+                        const lastFoughtAt = Number(vpetSnapshot.pvpLastFoughtMap?.[fighter.authorId]) || 0;
+                        const remCdMs = Math.max(0, VPET_PVP_REMATCH_COOLDOWN_MS - (Date.now() - lastFoughtAt));
+                        const fStage = {
+                          id: fighter.stageId || 'agumon',
+                          name: fighter.stageName || fighter.nickname || 'Digimon',
+                          apiName: fighter.apiName || fighter.stageName || 'Agumon'
+                        };
+                        const medal = globalRank === 1 ? '🥇' : globalRank === 2 ? '🥈' : globalRank === 3 ? '🥉' : `#${globalRank}`;
+
+                        return (
+                          <div
+                            key={fighter.id}
+                            className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition ${
+                              isMe
+                                ? 'bg-cyan-950/25 border-cyan-400/60'
+                                : globalRank <= 3
+                                  ? 'bg-gradient-to-b from-amber-950/20 to-slate-950/90 border-amber-500/40 hover:border-purple-400/70'
+                                  : 'bg-slate-950/85 border-slate-800 hover:border-purple-500/50'
+                            }`}
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-xs font-black text-amber-300 shrink-0">{medal}</span>
+                                  <span className="text-xs font-black text-white truncate">{fighter.tamerName}</span>
+                                  {isMe && (
+                                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/25 text-cyan-200 text-[9px] font-black shrink-0">VOCÊ</span>
+                                  )}
+                                </div>
+                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black border shrink-0 ${league.badgeClass}`}>
+                                  🏆 {fighter.pvpRating || 1000}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-3">
+                                <div className={`w-16 h-16 rounded-2xl border-2 flex items-center justify-center shrink-0 overflow-hidden ${frameStyle.previewClass}`}>
+                                  <VpetSpriteImage stage={fStage} className="w-14 h-14 object-contain" />
+                                </div>
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="text-xs font-black text-white truncate flex items-center gap-1.5">
+                                    <span>{fighter.nickname}</span>
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300">Nv.{fighter.level || 1}</span>
+                                  </div>
+                                  <div className="text-[10px] font-bold text-cyan-300 truncate">
+                                    {fighter.stageLabel} • {fighter.type}/{fighter.element}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 font-bold">
+                                    PV {fighter.combatMaxHp} • ATK {fighter.combatAtk} • Poder {fighter.powerScore}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[9px] font-black">
+                                    <span className="text-slate-400">{fighter.pvpWins || 0}V / {fighter.pvpLosses || 0}D</span>
+                                    {!isMe && adv.total > 0 && (
+                                      <span className="text-emerald-300">▲ Vantagem +{adv.total * 15}%</span>
+                                    )}
+                                    {!isMe && adv.total < 0 && (
+                                      <span className="text-rose-400">▼ Desvant. {adv.total * 15}%</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {isMe ? (
+                              <button
+                                type="button"
+                                onClick={() => startPvpBattle(selfMirrorFighter, { isSparring: true })}
+                                className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-200 font-black text-xs transition"
+                              >
+                                🪞 Testar contra meu Reflexo (0 ⚡)
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => startPvpBattle(fighter, { isSparring: false })}
+                                className="w-full py-2 rounded-xl bg-gradient-to-r from-purple-600 to-rose-500 hover:brightness-110 text-white font-black text-xs shadow transition"
+                              >
+                                {remCdMs > 0
+                                  ? `⚔️ Revanche Amistosa (Rank em ${Math.ceil(remCdMs / 60000)}m)`
+                                  : '⚔️ Desafiar PvP (-15 ⚡)'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {/* =================================================================== */}
       {/* SUB-ABA 3: EXPEDIÇÕES NO DIGIMUNDO (MISSÕES COM RELÓGIO REAL)       */}
@@ -34287,7 +35798,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                   onClick={handleClaimExpedition}
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-black text-sm shadow-lg"
                 >
-                  🎁 Resgatar Recompensa (+{vpetSnapshot.expeditionState.meta.coins} 🪙 • +{vpetSnapshot.expeditionState.meta.bond} Vínculo)
+                  🎁 Resgatar Recompensa (+{vpetSnapshot.expeditionState.meta.xp} XP • +{vpetSnapshot.expeditionState.meta.coins} 🪙 • +{vpetSnapshot.expeditionState.meta.bond} Vínculo)
                 </button>
               )}
             </div>
@@ -34315,7 +35826,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                   </div>
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[11px] font-bold bg-slate-900 rounded-xl px-2.5 py-1.5">
-                      <span className="text-amber-300">+{exp.coins} 🪙 • +{exp.bond} Vínc.</span>
+                      <span className="text-cyan-300">+{exp.xp} XP <span className="text-amber-300">• +{exp.coins} 🪙</span></span>
                       <span className="text-emerald-300">-{exp.energyCost} ⚡</span>
                     </div>
                     <button
@@ -34335,10 +35846,116 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
       )}
 
       {/* =================================================================== */}
-      {/* SUB-ABA 4: LOJA COSMÉTICA (MOLDURAS VTT + CARCAÇAS DO DIGIVICE)     */}
+      {/* SUB-ABA 4: LOJA DIGITAL (PLUG-INS RPG + CONSUMÍVEIS + COSMÉTICOS)   */}
       {/* =================================================================== */}
       {subTab === 'shop' && (
         <div className="space-y-5">
+          {/* PRATELEIRA 0A: CONSUMÍVEIS RÁPIDOS DE TREINO & ARENA */}
+          <section className="bg-slate-900/85 border border-emerald-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div>
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <Zap className="w-4 h-4 text-emerald-400" /> Consumíveis de Combate & Treino
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Itens de uso imediato para recuperar Energia ou ganhar um empurrãozinho de XP.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {VPET_CONSUMABLES.map((cItem) => (
+                <div key={cItem.id} className="rounded-2xl border border-slate-800 bg-slate-950/85 p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-2xl shrink-0">{cItem.emoji}</span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white">{cItem.name}</div>
+                      <p className="text-[11px] text-slate-400 leading-snug">{cItem.desc}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleBuyConsumable(cItem)}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shrink-0 shadow"
+                  >
+                    Usar • {cItem.price} 🪙
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* PRATELEIRA 0B: PLUG-INS & CHIPS DE EQUIPAMENTO (3 SLOTS RPG) */}
+          <section className="bg-slate-900/85 border border-orange-500/30 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <Swords className="w-4 h-4 text-orange-400" /> Plug-ins & Chips de Equipamento (3 Slots RPG)
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Compre uma vez e equipe até <strong>3 Chips simultâneos</strong> (1 Ataque, 1 Defesa e 1 Tático) para turbinar FOR, ESP, AGI, RES, PV e XP do seu parceiro!
+              </p>
+            </div>
+
+            {VPET_GEAR_SLOTS.map((slotMeta) => {
+              const slotItems = VPET_GEAR_ITEMS.filter((g) => g.slot === slotMeta.id);
+              return (
+                <div key={slotMeta.id} className="space-y-2">
+                  <div className="text-[11px] font-black uppercase text-amber-300 flex items-center gap-1.5">
+                    <span>{slotMeta.icon}</span>
+                    <span>{slotMeta.label}</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {slotItems.map((item) => {
+                      const owned = vpetSnapshot.unlockedGear.includes(item.id);
+                      const equipped = vpetSnapshot.equippedGear?.[item.slot] === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`rounded-2xl border p-3 flex flex-col justify-between gap-2.5 ${
+                            equipped
+                              ? 'bg-orange-950/35 border-orange-400'
+                              : owned
+                                ? 'bg-slate-950/90 border-cyan-500/35'
+                                : 'bg-slate-950/80 border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <span className="text-2xl shrink-0">{item.emoji}</span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-black text-white">{item.name}</span>
+                                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${
+                                  item.tier === 'Épico'
+                                    ? 'bg-purple-500/25 text-purple-200'
+                                    : item.tier === 'Raro'
+                                      ? 'bg-cyan-500/20 text-cyan-200'
+                                      : 'bg-slate-800 text-slate-300'
+                                }`}>
+                                  {item.tier}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{item.desc}</p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleBuyOrEquipGear(item)}
+                            className={`w-full py-2 rounded-xl text-xs font-black transition ${
+                              equipped
+                                ? 'bg-emerald-500/20 hover:bg-rose-500/20 border border-emerald-400/60 text-emerald-200'
+                                : owned
+                                  ? 'bg-cyan-600 hover:bg-cyan-500 text-white'
+                                  : 'bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200'
+                            }`}
+                          >
+                            {equipped ? '✓ Equipado (Clique p/ remover)' : owned ? 'Equipar Plug-in' : `Comprar • ${item.price} 🪙`}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+
           {/* PRATELEIRA 1: MOLDURAS DE TOKEN PARA O VTT */}
           <section className="bg-slate-900/85 border border-cyan-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
             <div>
