@@ -484,6 +484,273 @@ const buildVpetPvpProfilePayload = (snap, userObj, nowMs = Date.now()) => {
   };
 };
 
+// ============================================================================
+// MINI-DUNGEONS CO-OP POR NÍVEL (ATÉ 3 JOGADORES • 3 ONDAS + RAID BOSS DS)
+// ============================================================================
+const createVpetSeededRng = (seedInput = 1337) => {
+  let a = (Number(seedInput) >>> 0) || 1337;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+const VPET_DUNGEONS = [
+  {
+    id: 'sunken_tunnels',
+    name: 'Túneis Submersos',
+    tierLabel: 'Iniciante',
+    minLevel: 1,
+    recLevel: 'Nv. 1–4',
+    energyCost: 20,
+    bgKind: 'dungeon_tunnels',
+    eggImg: '/vpet/egg_tunnels.png',
+    badgeClass: 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200',
+    cardBorder: 'border-emerald-500/35 hover:border-emerald-400/70',
+    desc: 'Galerias inundadas tomadas por invasores. Ideal para iniciantes em grupo de 3 enfrentarem Birdramon!',
+    bossPreview: {
+      id: 'birdramon', name: 'Birdramon', apiName: 'Birdramon',
+      stageLabel: 'Chefe Campeão', type: 'Vacina', element: 'Fogo',
+      attackName: 'Asa Meteoro', emoji: '🔥', isBoss: true, isGiant: false
+    },
+    waves: [
+      {
+        label: 'Onda 1 • Patrulha dos Túneis',
+        enemies: [
+          { id: 'goblimon', name: 'Goblimon', apiName: 'Goblimon', stageLabel: 'Novato', type: 'Vírus', element: 'Terra', hp: 46, atk: 9, def: 1, attackName: 'Bomba Gobli', emoji: '💣' },
+          { id: 'impmon', name: 'Impmon', apiName: 'Impmon', stageLabel: 'Novato', type: 'Vírus', element: 'Fogo', hp: 54, atk: 11, def: 1, attackName: 'Bola Sombria', emoji: '🔥' }
+        ]
+      },
+      {
+        label: 'Onda 2 • Guardiões da Comporta',
+        enemies: [
+          { id: 'ogremon', name: 'Ogremon', apiName: 'Ogremon', stageLabel: 'Campeão', type: 'Vírus', element: 'Terra', hp: 78, atk: 14, def: 2, attackName: 'Punho do Rei', emoji: '👊' },
+          { id: 'devimon', name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão', type: 'Vírus', element: 'Trevas', hp: 82, atk: 15, def: 2, attackName: 'Garra da Morte', emoji: '🦇' }
+        ]
+      },
+      {
+        label: 'Onda 3 • RAID BOSS: Birdramon!',
+        enemies: [
+          { id: 'birdramon', name: 'Birdramon (Chefe)', apiName: 'Birdramon', stageLabel: 'RAID BOSS • Campeão', type: 'Vacina', element: 'Fogo', hp: 185, atk: 18, def: 3, attackName: 'Asa Meteoro', emoji: '🔥', isBoss: true, isGiant: false }
+        ]
+      }
+    ],
+    rewards: {
+      xp: 165,
+      coins: 22,
+      bond: 22,
+      dropChance: 0.35,
+      dropPool: ['atk_garra_1', 'atk_plasma_1', 'def_bronze_1', 'tac_vel_1']
+    }
+  },
+  {
+    id: 'thriller_ruins',
+    name: 'Ruínas do Deserto',
+    tierLabel: 'Intermediária',
+    minLevel: 5,
+    recLevel: 'Nv. 5–9',
+    energyCost: 20,
+    bgKind: 'dungeon_ruins',
+    eggImg: '/vpet/egg_ruins.png',
+    badgeClass: 'bg-cyan-500/20 border-cyan-400/55 text-cyan-200',
+    cardBorder: 'border-cyan-500/35 hover:border-cyan-400/70',
+    desc: 'Ruínas de pedra repletas de magia digital antiga. Requer Nível 5+ (Campeões) para encarar Wizardmon!',
+    bossPreview: {
+      id: 'wizardmon', name: 'Wizardmon', apiName: 'Wizardmon',
+      stageLabel: 'Chefe Arcano', type: 'Data', element: 'Trevas',
+      attackName: 'Nuvem Trovejante', emoji: '⚡', isBoss: true, isGiant: false
+    },
+    waves: [
+      {
+        label: 'Onda 1 • Sentinelas das Ruínas',
+        enemies: [
+          { id: 'tyrannomon', name: 'Tyrannomon', apiName: 'Tyranomon', stageLabel: 'Campeão', type: 'Data', element: 'Fogo', hp: 108, atk: 19, def: 3, attackName: 'Sopro de Fogo', emoji: '🦖' },
+          { id: 'devimon', name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão', type: 'Vírus', element: 'Trevas', hp: 112, atk: 20, def: 3, attackName: 'Garra da Morte', emoji: '🦇' }
+        ]
+      },
+      {
+        label: 'Onda 2 • Vigias dos Portões',
+        enemies: [
+          { id: 'birdramon', name: 'Birdramon', apiName: 'Birdramon', stageLabel: 'Campeão', type: 'Vacina', element: 'Fogo', hp: 135, atk: 22, def: 4, attackName: 'Asa Meteoro', emoji: '🔥' },
+          { id: 'andromon', name: 'Andromon', apiName: 'Andromon', stageLabel: 'Perfeito', type: 'Vacina', element: 'Metal', hp: 148, atk: 24, def: 5, attackName: 'Espada Espiral', emoji: '⚡' }
+        ]
+      },
+      {
+        label: 'Onda 3 • RAID BOSS: Wizardmon!',
+        enemies: [
+          { id: 'wizardmon', name: 'Wizardmon (Chefe)', apiName: 'Wizardmon', stageLabel: 'RAID BOSS • Arcano', type: 'Data', element: 'Trevas', hp: 340, atk: 29, def: 6, attackName: 'Nuvem Trovejante', emoji: '🧙', isBoss: true, isGiant: false }
+        ]
+      }
+    ],
+    rewards: {
+      xp: 330,
+      coins: 32,
+      bond: 32,
+      dropChance: 0.45,
+      dropPool: ['atk_furia_2', 'def_digizoid_2', 'tac_visor_2']
+    }
+  },
+  {
+    id: 'chimera_abyss',
+    name: 'Abismo das Quimeras',
+    tierLabel: 'Avançada',
+    minLevel: 10,
+    recLevel: 'Nv. 10–14',
+    energyCost: 22,
+    bgKind: 'dungeon_ruins',
+    eggImg: '/vpet/egg_ruins.png',
+    badgeClass: 'bg-orange-500/20 border-orange-400/60 text-orange-200',
+    cardBorder: 'border-orange-500/40 hover:border-orange-400/75',
+    desc: 'Fenda instável guardada pelo gigante SkullGreymon e pelo experimento proibido Kimeramon. Exige Nível 10+!',
+    bossPreview: {
+      id: 'kimeramon', name: 'Kimeramon', apiName: 'Chimairamon',
+      stageLabel: 'Raid Boss Perfeito', type: 'Data', element: 'Trevas',
+      attackName: 'Víbora de Calor', emoji: '🧬', isBoss: true, isGiant: true
+    },
+    waves: [
+      {
+        label: 'Onda 1 • Linha de Defesa Cibernética',
+        enemies: [
+          { id: 'andromon', name: 'Andromon', apiName: 'Andromon', stageLabel: 'Perfeito', type: 'Vacina', element: 'Metal', hp: 175, atk: 29, def: 6, attackName: 'Espada Espiral', emoji: '⚡' },
+          { id: 'wizardmon', name: 'Wizardmon', apiName: 'Wizardmon', stageLabel: 'Campeão', type: 'Data', element: 'Trevas', hp: 165, atk: 28, def: 5, attackName: 'Nuvem Trovejante', emoji: '🧙' }
+        ]
+      },
+      {
+        label: 'Onda 2 • SUB-CHEFE: SkullGreymon!',
+        enemies: [
+          { id: 'skullgreymon', name: 'SkullGreymon', apiName: 'SkullGreymon', stageLabel: 'SUB-CHEFE • Perfeito', type: 'Vírus', element: 'Trevas', hp: 360, atk: 36, def: 7, attackName: 'Tiro Sombrio', emoji: '💀', isBoss: true, isGiant: true }
+        ]
+      },
+      {
+        label: 'Onda 3 • RAID BOSS: Kimeramon!',
+        enemies: [
+          { id: 'kimeramon', name: 'Kimeramon (Raid Boss)', apiName: 'Chimairamon', stageLabel: 'RAID BOSS • Perfeito', type: 'Data', element: 'Trevas', hp: 560, atk: 42, def: 9, attackName: 'Víbora de Calor', emoji: '🧬', isBoss: true, isGiant: true }
+        ]
+      }
+    ],
+    rewards: {
+      xp: 580,
+      coins: 44,
+      bond: 46,
+      dropChance: 0.55,
+      dropPool: ['atk_furia_2', 'def_digizoid_2', 'tac_visor_2', 'atk_dramon_3']
+    }
+  },
+  {
+    id: 'nightmare_citadel',
+    name: 'Cidadela do Pesadelo',
+    tierLabel: 'Lendária',
+    minLevel: 15,
+    recLevel: 'Nv. 15–20',
+    energyCost: 25,
+    bgKind: 'dungeon_citadel',
+    eggImg: '/vpet/egg_citadel.png',
+    badgeClass: 'bg-purple-500/25 border-purple-400/70 text-purple-200',
+    cardBorder: 'border-purple-500/45 hover:border-purple-400/80',
+    desc: 'O trono dos Mestres das Trevas! Enfrente SkullGreymon, Kimeramon e o chefe final Piedmon em esquadrão Mega!',
+    bossPreview: {
+      id: 'piedmon', name: 'Piedmon', apiName: 'Piemon',
+      stageLabel: 'Chefe Mega Final', type: 'Vírus', element: 'Trevas',
+      attackName: 'Espada Trunfo', emoji: '🃏', isBoss: true, isGiant: false
+    },
+    waves: [
+      {
+        label: 'Onda 1 • Vanguarda Sombria',
+        enemies: [
+          { id: 'blackweregarurumon', name: 'BlackWereGarurumon', apiName: 'WereGarurumon (Black)', stageLabel: 'Perfeito', type: 'Vírus', element: 'Trevas', hp: 230, atk: 38, def: 8, attackName: 'Garra Sombria', emoji: '🐺' },
+          { id: 'skullgreymon', name: 'SkullGreymon', apiName: 'SkullGreymon', stageLabel: 'Perfeito', type: 'Vírus', element: 'Trevas', hp: 280, atk: 41, def: 9, attackName: 'Tiro Sombrio', emoji: '💀', isGiant: true }
+        ]
+      },
+      {
+        label: 'Onda 2 • Generais do Caos',
+        enemies: [
+          { id: 'kimeramon', name: 'Kimeramon', apiName: 'Chimairamon', stageLabel: 'Perfeito', type: 'Data', element: 'Trevas', hp: 370, atk: 45, def: 10, attackName: 'Víbora de Calor', emoji: '🧬', isGiant: true },
+          { id: 'blackmetalgarurumon', name: 'BlackMetalGarurumon', apiName: 'MetalGarurumon (Black)', stageLabel: 'Mega', type: 'Vírus', element: 'Gelo', hp: 310, atk: 44, def: 10, attackName: 'Míssil Congelante X', emoji: '❄️' }
+        ]
+      },
+      {
+        label: 'Onda 3 • CHEFE LENDÁRIO: Piedmon!',
+        enemies: [
+          { id: 'piedmon', name: 'Piedmon (Mestre das Trevas)', apiName: 'Piemon', stageLabel: 'RAID BOSS • Mega', type: 'Vírus', element: 'Trevas', hp: 820, atk: 55, def: 12, attackName: 'Espada Trunfo', emoji: '🃏', isBoss: true, isGiant: false }
+        ]
+      }
+    ],
+    rewards: {
+      xp: 940,
+      coins: 60,
+      bond: 68,
+      dropChance: 0.72,
+      dropPool: ['atk_dramon_3', 'def_aegis_3', 'tac_xproto_3']
+    }
+  }
+];
+
+// Cria um Aliado IA da Guilda escalado para o nível da Dungeon (usado apenas se faltar jogador humano para completar os 3)
+const buildScaledDungeonAiAlly = (minLevel = 1, slotIdx = 0) => {
+  const lineKeys = ['agumon', 'gabumon', 'guilmon'];
+  const lineKey = lineKeys[slotIdx % lineKeys.length];
+  const meta = VPET_STARTER_LINES[lineKey];
+  const stageIdx = minLevel >= 15 ? 3 : minLevel >= 10 ? 2 : minLevel >= 5 ? 1 : 0;
+  const st = meta.stages[stageIdx];
+  const lvl = Math.max(1, minLevel + 1);
+  const bonusPts = Math.floor((lvl - 1) / 3);
+  const forca = (meta.baseAttrs.forca || 2) + st.stageAttrBonus + bonusPts;
+  const espirito = (meta.baseAttrs.espirito || 2) + st.stageAttrBonus + bonusPts;
+  const agilidade = (meta.baseAttrs.agilidade || 2) + st.stageAttrBonus + bonusPts;
+  const resistencia = (meta.baseAttrs.resistencia || 2) + st.stageAttrBonus + bonusPts;
+  const hpMax = 24 + resistencia * 6 + (lvl - 1) * 5 + (st.hpBonus || 0);
+
+  return {
+    uid: `ai_guild_${lineKey}_${slotIdx}`,
+    tamerName: 'Aliado da Guilda (IA)',
+    isAi: true,
+    speciesLine: lineKey,
+    stageId: st.id,
+    stageName: st.name,
+    apiName: st.apiName,
+    stageLabel: st.stageLabel,
+    nickname: st.name,
+    level: lvl,
+    type: st.type,
+    element: st.element,
+    attackName: st.attackName,
+    projectile: st.projectile,
+    combatMaxHp: hpMax,
+    combatAtk: 6 + forca * 2,
+    combatSpecialAtk: 10 + espirito * 3,
+    combatDef: Math.floor(resistencia / 2),
+    combatDodgePct: Math.min(24, 4 + Math.round(agilidade * 1.1)),
+    combatCritPct: Math.min(38, 8 + Math.round(agilidade * 1.2)),
+    equippedTokenFrame: 'none'
+  };
+};
+
+const normalizeDungeonFighterEntry = (srcObj, isAi = false) => ({
+  uid: srcObj.uid || srcObj.authorId || `f_${Math.random().toString(36).slice(2, 8)}`,
+  tamerName: String(srcObj.tamerName || 'Domador').slice(0, 24),
+  isAi: Boolean(isAi || srcObj.isAi),
+  speciesLine: srcObj.speciesLine || 'agumon',
+  stageId: srcObj.stageId || srcObj.stage?.id || 'agumon',
+  stageName: srcObj.stageName || srcObj.stage?.name || 'Agumon',
+  apiName: srcObj.apiName || srcObj.stage?.apiName || srcObj.stageName || 'Agumon',
+  stageLabel: srcObj.stageLabel || srcObj.stage?.stageLabel || 'Novato',
+  nickname: String(srcObj.nickname || srcObj.stageName || 'Agumon').slice(0, 20),
+  level: Math.max(1, Number(srcObj.level) || 1),
+  type: srcObj.type || srcObj.stage?.type || 'Vacina',
+  element: srcObj.element || srcObj.stage?.element || 'Fogo',
+  attackName: srcObj.attackName || srcObj.stage?.attackName || 'Ataque Especial',
+  projectile: srcObj.projectile || srcObj.stage?.projectile || '🔥',
+  combatMaxHp: Math.max(25, Number(srcObj.combatMaxHp) || 40),
+  combatAtk: Math.max(6, Number(srcObj.combatAtk) || 10),
+  combatSpecialAtk: Math.max(10, Number(srcObj.combatSpecialAtk) || 16),
+  combatDef: Math.max(0, Number(srcObj.combatDef) || 1),
+  combatDodgePct: Math.min(28, Number(srcObj.combatDodgePct) || 6),
+  combatCritPct: Math.min(45, Number(srcObj.combatCritPct) || 10),
+  equippedTokenFrame: srcObj.equippedTokenFrame || 'none'
+});
+
 const getVpetDayKey = (nowMs = Date.now()) => {
   const d = new Date(nowMs);
   const y = d.getFullYear();
@@ -528,6 +795,7 @@ const createDefaultVpet = (nowMs = Date.now()) => ({
   pvpLosses: 0,
   pvpStreak: 0,
   pvpLastFoughtMap: {},
+  dungeonsCleared: 0,
   coins: 20,
   dailyDate: getVpetDayKey(nowMs),
   dailyCoinsEarned: 0,
@@ -625,6 +893,7 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     pvpLosses: Math.max(0, Math.floor(Number(raw.pvpLosses) || 0)),
     pvpStreak: Math.max(0, Math.floor(Number(raw.pvpStreak) || 0)),
     pvpLastFoughtMap: raw.pvpLastFoughtMap && typeof raw.pvpLastFoughtMap === 'object' ? raw.pvpLastFoughtMap : {},
+    dungeonsCleared: Math.max(0, Math.floor(Number(raw.dungeonsCleared) || 0)),
     coins: Math.max(0, Math.floor(Number(raw.coins) || 0)),
     dailyDate: raw.dailyDate || base.dailyDate,
     dailyCoinsEarned: Math.max(0, Math.floor(Number(raw.dailyCoinsEarned) || 0)),
@@ -5839,6 +6108,8 @@ export default function App() {
     return [];
   });
   const lastPvpSyncRef = useRef({ at: 0, sig: '' });
+  // Salas Co-op de Mini-Dungeons em tempo real (3 jogadores na coleção communityDigimons com recordKind: 'vpet_dungeon_room')
+  const [dungeonRooms, setDungeonRooms] = useState([]);
 
   // Vitrine de Mesas Online 24h (armazenada na coleção pública communityDigimons com recordKind: 'online_table')
   const [onlineTables, setOnlineTables] = useState(() => {
@@ -6324,16 +6595,23 @@ export default function App() {
         const loadedPosts = [];
         const loadedTables = [];
         const loadedPvpFighters = [];
+        const loadedDungeonRooms = [];
+        const nowCutoff = Date.now() - 35 * 60 * 1000; // ignora salas abandonadas há +35 min
         snapshot.forEach((d) => {
           const item = { ...d.data(), id: d.id };
           if (item.recordKind === 'online_table') {
             loadedTables.push(item);
           } else if (item.recordKind === 'vpet_pvp_profile') {
             loadedPvpFighters.push(item);
+          } else if (item.recordKind === 'vpet_dungeon_room') {
+            if ((Number(item.updatedAt || item.createdAt) || 0) >= nowCutoff) {
+              loadedDungeonRooms.push(item);
+            }
           } else {
             loadedPosts.push(item);
           }
         });
+        loadedDungeonRooms.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
         loadedPosts.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
         const statusOrder = { live: 0, recruiting: 1, ongoing: 2, closed: 3 };
         loadedTables.sort((a, b) => {
@@ -6352,6 +6630,7 @@ export default function App() {
         setCommunityPosts(loadedPosts);
         setOnlineTables(loadedTables);
         setPvpFighters(loadedPvpFighters);
+        setDungeonRooms(loadedDungeonRooms);
         setCommunityDbStatus('live');
         try {
           localStorage.setItem(LOCAL_COMMUNITY_KEY, JSON.stringify(loadedPosts.slice(0, 40)));
@@ -9959,6 +10238,113 @@ export default function App() {
       );
     } catch {
       // Silencioso caso a regra ou documento tenha sido alterado
+    }
+  }, [user]);
+
+  const handleCreateDungeonRoom = useCallback(async (dungeon, hostFighter) => {
+    if (!user?.uid || !db) {
+      showToast('Faça login para criar uma sala Co-op online!', 'info');
+      return null;
+    }
+    const now = Date.now();
+    const roomId = `vpet_dg_${now}_${Math.random().toString(36).slice(2, 6)}`;
+    const payload = {
+      id: roomId,
+      recordKind: 'vpet_dungeon_room',
+      authorId: user.uid,
+      dungeonId: dungeon.id,
+      dungeonName: dungeon.name,
+      minLevel: dungeon.minLevel,
+      status: 'lobby', // 'lobby' | 'fighting' | 'finished'
+      hostFighter: normalizeDungeonFighterEntry(hostFighter, false),
+      comments: [], // convidados humanos entram aqui (compatível 100% com as regras atuais do Firestore!)
+      party: [],
+      battleSeed: 0,
+      createdAt: now,
+      updatedAt: now
+    };
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'communityDigimons', roomId), sanitizeForFirestore(payload));
+      showToast(`🏰 Sala Co-op criada para "${dungeon.name}"! Convide até 2 amigos ou complete com Aliados da Guilda.`, 'success');
+      return roomId;
+    } catch (err) {
+      console.warn('Erro ao criar sala Co-op:', err);
+      showToast('Não foi possível criar a sala Co-op agora. Verifique sua conexão.', 'error');
+      return null;
+    }
+  }, [user, showToast]);
+
+  const handleJoinDungeonRoom = useCallback(async (room, myFighter) => {
+    if (!user?.uid || !db || !room?.id) return false;
+    if (room.authorId === user.uid) return true;
+    const guests = Array.isArray(room.comments) ? room.comments : [];
+    if (guests.some((g) => g.uid === user.uid)) return true;
+    if (guests.length >= 2) {
+      showToast('Esta sala Co-op já está lotada (3/3 jogadores)!', 'info');
+      return false;
+    }
+    const nextGuests = [...guests, normalizeDungeonFighterEntry(myFighter, false)];
+    try {
+      await updateDoc(
+        doc(db, 'artifacts', appId, 'communityDigimons', room.id),
+        sanitizeForFirestore({ comments: nextGuests, updatedAt: Date.now() })
+      );
+      showToast(`✅ Você entrou no esquadrão de ${room.hostFighter?.tamerName || 'Líder'}!`, 'success');
+      return true;
+    } catch (err) {
+      console.warn('Erro ao entrar na sala Co-op:', err);
+      showToast('Não foi possível entrar na sala agora.', 'error');
+      return false;
+    }
+  }, [user, showToast]);
+
+  const handleLeaveDungeonRoom = useCallback(async (room) => {
+    if (!user?.uid || !db || !room?.id) return;
+    try {
+      if (room.authorId === user.uid) {
+        await deleteDoc(doc(db, 'artifacts', appId, 'communityDigimons', room.id));
+        showToast('Sala Co-op encerrada.', 'info');
+      } else {
+        const guests = Array.isArray(room.comments) ? room.comments : [];
+        const nextGuests = guests.filter((g) => g.uid !== user.uid);
+        await updateDoc(
+          doc(db, 'artifacts', appId, 'communityDigimons', room.id),
+          sanitizeForFirestore({ comments: nextGuests, updatedAt: Date.now() })
+        );
+        showToast('Você saiu da sala Co-op.', 'info');
+      }
+    } catch (err) {
+      console.warn('Erro ao sair da sala Co-op:', err);
+    }
+  }, [user, showToast]);
+
+  const handleStartDungeonRoom = useCallback(async (room, finalParty, battleSeed) => {
+    if (!user?.uid || !db || !room?.id || room.authorId !== user.uid) return false;
+    try {
+      await updateDoc(
+        doc(db, 'artifacts', appId, 'communityDigimons', room.id),
+        sanitizeForFirestore({
+          status: 'fighting',
+          party: finalParty,
+          battleSeed,
+          startedAt: Date.now(),
+          updatedAt: Date.now()
+        })
+      );
+      return true;
+    } catch (err) {
+      console.warn('Erro ao iniciar Dungeon Co-op:', err);
+      showToast('Não foi possível iniciar a Dungeon Co-op.', 'error');
+      return false;
+    }
+  }, [user, showToast]);
+
+  const handleCloseDungeonRoom = useCallback(async (room) => {
+    if (!user?.uid || !db || !room?.id || room.authorId !== user.uid) return;
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'communityDigimons', room.id));
+    } catch {
+      // ignora se já deletada
     }
   }, [user]);
 
@@ -14631,8 +15017,14 @@ export default function App() {
               initialSubTab={vpetInitialTab}
               user={user}
               pvpFighters={pvpFighters}
+              dungeonRooms={dungeonRooms}
               onSyncPvpProfile={syncVpetPvpProfile}
               onRecordPvpDefenseLog={handleRecordPvpDefenseLog}
+              onCreateDungeonRoom={handleCreateDungeonRoom}
+              onJoinDungeonRoom={handleJoinDungeonRoom}
+              onLeaveDungeonRoom={handleLeaveDungeonRoom}
+              onStartDungeonRoom={handleStartDungeonRoom}
+              onCloseDungeonRoom={handleCloseDungeonRoom}
               onUpdateVpet={handleSaveVpet}
               onRequireLogin={() => setAuthModalOpen(true)}
               showToast={showToast}
@@ -32327,7 +32719,7 @@ function VpetSpriteImage({
   );
 }
 
-function VpetEnemySprite({ enemy, className = 'w-20 h-20 object-contain', facing = 'left' }) {
+function VpetEnemySprite({ enemy, animState = 'idle', className = 'w-20 h-20 object-contain', facing = 'left' }) {
   const enemyId = enemy?.id || 'goblimon';
   const apiName = enemy?.apiName || enemy?.name || 'Goblimon';
   const [srcList, setSrcList] = useState([]);
@@ -32335,11 +32727,18 @@ function VpetEnemySprite({ enemy, className = 'w-20 h-20 object-contain', facing
 
   useEffect(() => {
     let active = true;
-    const base = [
-      `/vpet/enemy_${enemyId}.gif`,
-      `/vpet/enemy_${enemyId}.png`,
-      `/tokens/${enemyId}.png`
-    ];
+    const base = animState === 'attack'
+      ? [
+          `/vpet/enemy_${enemyId}_attack.gif`,
+          `/vpet/enemy_${enemyId}.gif`,
+          `/vpet/enemy_${enemyId}.png`,
+          `/tokens/${enemyId}.png`
+        ]
+      : [
+          `/vpet/enemy_${enemyId}.gif`,
+          `/vpet/enemy_${enemyId}.png`,
+          `/tokens/${enemyId}.png`
+        ];
     setSrcList(base);
     setIdx(0);
     resolveDigimonImage(apiName).then((apiUrl) => {
@@ -32347,7 +32746,7 @@ function VpetEnemySprite({ enemy, className = 'w-20 h-20 object-contain', facing
       setSrcList((prev) => (prev.includes(apiUrl) ? prev : [...prev, apiUrl]));
     });
     return () => { active = false; };
-  }, [enemyId, apiName]);
+  }, [enemyId, apiName, animState]);
 
   const currentUrl = srcList[idx] || '';
   const flipStyle = facing === 'left' && currentUrl.startsWith('/') ? { transform: 'scaleX(-1)' } : undefined;
@@ -32836,17 +33235,30 @@ function DigiviceVpetSection({
   initialSubTab = 'care',
   user,
   pvpFighters = [],
+  dungeonRooms = [],
   onSyncPvpProfile,
   onRecordPvpDefenseLog,
+  onCreateDungeonRoom,
+  onJoinDungeonRoom,
+  onLeaveDungeonRoom,
+  onStartDungeonRoom,
+  onCloseDungeonRoom,
   onUpdateVpet,
   onRequireLogin,
   showToast
 }) {
-  const [subTab, setSubTab] = useState(initialSubTab || 'care'); // 'care' | 'arena' | 'pvp' | 'expeditions' | 'shop'
+  const [subTab, setSubTab] = useState(initialSubTab || 'care'); // 'care' | 'arena' | 'pvp' | 'dungeons' | 'expeditions' | 'shop'
   const [pvpBattle, setPvpBattle] = useState(null);
   const [pvpSearch, setPvpSearch] = useState('');
   const [pvpFilter, setPvpFilter] = useState('all'); // 'all' | 'balanced'
   const pvpAutoTimerRef = useRef(null);
+  const [activeDungeonRoomId, setActiveDungeonRoomId] = useState(null);
+  const [fillWithGuildAi, setFillWithGuildAi] = useState(true);
+  const [dungeonBattle, setDungeonBattle] = useState(null);
+  const dungeonAutoTimerRef = useRef(null);
+  const dungeonRngRef = useRef(null);
+  const launchedRoomIdsRef = useRef(new Set());
+  const claimedDungeonRoomsRef = useRef(new Set());
   const [showStarterScreen, setShowStarterScreen] = useState(false);
   const [selectedStarterId, setSelectedStarterId] = useState(vpetSnapshot.speciesLine || 'agumon');
   const [starterNickInput, setStarterNickInput] = useState('');
@@ -33770,6 +34182,507 @@ function DigiviceVpetSection({
     };
   }, [pvpBattle, executePvpStep]);
 
+  // --- MINI-DUNGEONS CO-OP POR NÍVEL (ATÉ 3 JOGADORES • 3 ONDAS + RAID BOSS) ---
+  const activeLobbyRoom = useMemo(() => {
+    if (activeDungeonRoomId) {
+      const exact = dungeonRooms.find((r) => r.id === activeDungeonRoomId);
+      if (exact) return exact;
+    }
+    if (user?.uid) {
+      return dungeonRooms.find(
+        (r) => r.status === 'lobby' && (
+          r.authorId === user.uid ||
+          (Array.isArray(r.comments) && r.comments.some((g) => g.uid === user.uid))
+        )
+      ) || null;
+    }
+    return null;
+  }, [dungeonRooms, activeDungeonRoomId, user?.uid]);
+
+  const buildMyDungeonFighter = useCallback(() => {
+    const profile = buildVpetPvpProfilePayload(
+      vpetSnapshot,
+      user || { uid: 'local_tamer', displayName: 'Você' },
+      Date.now()
+    );
+    return normalizeDungeonFighterEntry(profile, false);
+  }, [vpetSnapshot, user]);
+
+  const buildFullDungeonParty = useCallback((dungeon, humanMembers, allowAiFill = true) => {
+    const party = humanMembers.slice(0, 3).map((m) => normalizeDungeonFighterEntry(m, false));
+    if (!allowAiFill || party.length >= 3) return party;
+    const usedUids = new Set(party.map((p) => p.uid));
+
+    // Prioriza Digimons reais de amigos da Guilda cadastrados no Ranking PvP na faixa de nível da Dungeon!
+    const guildCandidates = (pvpFighters || [])
+      .filter((f) => f.authorId && !usedUids.has(f.authorId) && (Number(f.level) || 1) >= dungeon.minLevel)
+      .sort((a, b) => Math.abs((Number(a.level) || 1) - (dungeon.minLevel + 1)) - Math.abs((Number(b.level) || 1) - (dungeon.minLevel + 1)));
+
+    for (const cand of guildCandidates) {
+      if (party.length >= 3) break;
+      party.push(normalizeDungeonFighterEntry({
+        ...cand,
+        uid: `guild_ai_${cand.authorId}`,
+        tamerName: `${cand.tamerName} (Guilda)`
+      }, true));
+      usedUids.add(cand.authorId);
+    }
+
+    let aiSlot = 0;
+    while (party.length < 3) {
+      party.push(buildScaledDungeonAiAlly(dungeon.minLevel, aiSlot++));
+    }
+    return party;
+  }, [pvpFighters]);
+
+  const launchDungeonBattleInstance = useCallback((dungeon, partyMembers, seed, roomId = null) => {
+    if (!dungeon || !Array.isArray(partyMembers) || partyMembers.length === 0) return;
+    dungeonRngRef.current = createVpetSeededRng(seed || Date.now());
+    const wave0 = dungeon.waves[0];
+
+    const partyState = partyMembers.slice(0, 3).map((m, idx) => ({
+      ...normalizeDungeonFighterEntry(m, m.isAi),
+      slotIdx: idx,
+      hp: Math.max(25, Number(m.combatMaxHp) || 40),
+      maxHp: Math.max(25, Number(m.combatMaxHp) || 40),
+      charge: 1,
+      anim: 'idle',
+      lunge: false,
+      hit: false
+    }));
+
+    const enemiesState = wave0.enemies.map((e, idx) => ({
+      ...e,
+      uid: `w0_e${idx}_${e.id}`,
+      hp: e.hp,
+      maxHp: e.hp,
+      charge: e.isBoss ? 1 : 0,
+      anim: 'idle',
+      lunge: false,
+      hit: false
+    }));
+
+    setDungeonBattle({
+      roomId: roomId || `local_${Date.now()}`,
+      dungeon,
+      waveIdx: 0,
+      totalWaves: dungeon.waves.length,
+      party: partyState,
+      enemies: enemiesState,
+      turnSide: 'party',
+      partyCursor: 0,
+      enemyCursor: 0,
+      fastMode: false,
+      phase: 'fight', // 'fight' | 'win' | 'lose'
+      projectile: null,
+      floatDmg: null,
+      rewardSummary: null,
+      log: `🏰 ${dungeon.name} — ${wave0.label}! Esquadrão de ${partyState.length} Digimon(s) em formação!`
+    });
+  }, []);
+
+  // Sincronização automática: assim que o Líder inicia a sala Co-op, TODOS os 3 jogadores entram juntos na Dungeon!
+  useEffect(() => {
+    if (!activeLobbyRoom || activeLobbyRoom.status !== 'fighting') return;
+    if (launchedRoomIdsRef.current.has(activeLobbyRoom.id)) return;
+    const dg = VPET_DUNGEONS.find((d) => d.id === activeLobbyRoom.dungeonId);
+    if (!dg || !Array.isArray(activeLobbyRoom.party) || activeLobbyRoom.party.length === 0) return;
+
+    launchedRoomIdsRef.current.add(activeLobbyRoom.id);
+    // Consome energia ao iniciar (para convidados também!)
+    if (vpetSnapshot.energy >= dg.energyCost) {
+      onUpdateVpet((live) => ({
+        ...live,
+        energy: Math.max(0, live.energy - dg.energyCost),
+        hunger: Math.max(0, live.hunger - 6)
+      }));
+    }
+    setSubTab('dungeons');
+    launchDungeonBattleInstance(dg, activeLobbyRoom.party, activeLobbyRoom.battleSeed, activeLobbyRoom.id);
+  }, [activeLobbyRoom, vpetSnapshot.energy, onUpdateVpet, launchDungeonBattleInstance]);
+
+  const handleQuickSoloDungeon = (dungeon) => {
+    if (vpetSnapshot.isSleeping) {
+      showToast('Acorde seu Digimon antes de entrar na Dungeon!', 'info');
+      return;
+    }
+    if (vpetSnapshot.expeditionState?.active) {
+      showToast('Seu Digimon está em expedição! Resgate-o primeiro.', 'info');
+      return;
+    }
+    if (vpetSnapshot.level < dungeon.minLevel) {
+      showToast(`Esta Dungeon exige Nível ${dungeon.minLevel}+ (seu parceiro está no Nv. ${vpetSnapshot.level}).`, 'info');
+      return;
+    }
+    if (vpetSnapshot.energy < dungeon.energyCost) {
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${dungeon.energyCost})! Descanse ou use uma Bateria Digital.`, 'info');
+      return;
+    }
+    onUpdateVpet((live) => ({
+      ...live,
+      energy: Math.max(0, live.energy - dungeon.energyCost),
+      hunger: Math.max(0, live.hunger - 6)
+    }));
+    const fullParty = buildFullDungeonParty(dungeon, [buildMyDungeonFighter()], true);
+    launchDungeonBattleInstance(dungeon, fullParty, Date.now(), `solo_${Date.now()}`);
+  };
+
+  const handleOpenCoopRoom = async (dungeon) => {
+    if (vpetSnapshot.isSleeping) {
+      showToast('Acorde seu Digimon antes de criar uma sala Co-op!', 'info');
+      return;
+    }
+    if (vpetSnapshot.expeditionState?.active) {
+      showToast('Seu Digimon está em expedição! Resgate-o primeiro.', 'info');
+      return;
+    }
+    if (!user) {
+      showToast('Faça login para criar salas Co-op online (ou use Entrada Rápida com Aliados IA)!', 'info');
+      onRequireLogin?.();
+      return;
+    }
+    if (vpetSnapshot.level < dungeon.minLevel) {
+      showToast(`Esta Dungeon exige Nível ${dungeon.minLevel}+ (seu parceiro está no Nv. ${vpetSnapshot.level}).`, 'info');
+      return;
+    }
+    if (vpetSnapshot.energy < dungeon.energyCost) {
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${dungeon.energyCost})!`, 'info');
+      return;
+    }
+    const newId = await onCreateDungeonRoom?.(dungeon, buildMyDungeonFighter());
+    if (newId) setActiveDungeonRoomId(newId);
+  };
+
+  const handleEnterCoopRoom = async (room) => {
+    if (vpetSnapshot.isSleeping) {
+      showToast('Acorde seu Digimon antes de entrar na sala Co-op!', 'info');
+      return;
+    }
+    if (!user) {
+      showToast('Faça login para entrar na sala Co-op de um amigo!', 'info');
+      onRequireLogin?.();
+      return;
+    }
+    const dg = VPET_DUNGEONS.find((d) => d.id === room.dungeonId);
+    if (!dg) return;
+    if (vpetSnapshot.level < dg.minLevel) {
+      showToast(`Esta Dungeon exige Nível ${dg.minLevel}+ (seu parceiro está no Nv. ${vpetSnapshot.level}).`, 'info');
+      return;
+    }
+    if (vpetSnapshot.energy < dg.energyCost) {
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${dg.energyCost})!`, 'info');
+      return;
+    }
+    const ok = await onJoinDungeonRoom?.(room, buildMyDungeonFighter());
+    if (ok) setActiveDungeonRoomId(room.id);
+  };
+
+  const handleHostStartCoopRoom = async (room) => {
+    const dg = VPET_DUNGEONS.find((d) => d.id === room.dungeonId);
+    if (!dg) return;
+    const humans = [room.hostFighter, ...(Array.isArray(room.comments) ? room.comments : [])].filter(Boolean);
+    const finalParty = buildFullDungeonParty(dg, humans, fillWithGuildAi);
+    const seed = Math.floor(Date.now() % 2147483647) || 777;
+    await onStartDungeonRoom?.(room, finalParty, seed);
+  };
+
+  // Passo automático da batalha 3 vs Ondas na Dungeon
+  const executeDungeonStep = useCallback(() => {
+    setDungeonBattle((prev) => {
+      if (!prev || prev.phase !== 'fight') return prev;
+      const rng = dungeonRngRef.current || Math.random;
+      const now = Date.now();
+      const party = prev.party.map((p) => ({ ...p, anim: p.hp > 0 ? 'idle' : 'sad', lunge: false, hit: false }));
+      const enemies = prev.enemies.map((e) => ({ ...e, anim: 'idle', lunge: false, hit: false }));
+
+      const alivePartyIdxs = party.map((p, i) => (p.hp > 0 ? i : -1)).filter((i) => i >= 0);
+      const aliveEnemyIdxs = enemies.map((e, i) => (e.hp > 0 ? i : -1)).filter((i) => i >= 0);
+
+      if (alivePartyIdxs.length === 0 || aliveEnemyIdxs.length === 0) return prev;
+
+      if (prev.turnSide === 'party') {
+        const actorIdx = alivePartyIdxs[prev.partyCursor % alivePartyIdxs.length];
+        const actor = party[actorIdx];
+        const targetIdx = aliveEnemyIdxs[0]; // Foca o inimigo da frente (ou o Raid Boss!)
+        const target = enemies[targetIdx];
+
+        const isSpecial = actor.charge >= 2;
+        const adv = calculateAdvantage(actor.type, actor.element, target.type, target.element);
+        const advMult = 1 + adv.total * 0.15;
+        const isCrit = rng() < ((actor.combatCritPct || 10) / 100);
+        const randVar = 0.88 + rng() * 0.24;
+        const baseDmg = isSpecial ? actor.combatSpecialAtk : actor.combatAtk;
+        const rawDmg = Math.round(baseDmg * randVar * advMult * (isCrit ? 1.45 : 1));
+        const finalDmg = Math.max(3, rawDmg - Math.floor((target.def || 0) * (isSpecial ? 0.5 : 1)));
+
+        target.hp = Math.max(0, target.hp - finalDmg);
+        target.hit = true;
+        actor.anim = 'attack';
+        actor.lunge = !isSpecial;
+        actor.charge = isSpecial ? 0 : Math.min(2, actor.charge + 1);
+
+        const nextPartyCursor = prev.partyCursor + 1;
+        const remainingEnemies = enemies.filter((e) => e.hp > 0);
+
+        // Onda limpa!
+        if (remainingEnemies.length === 0) {
+          const nextWaveIdx = prev.waveIdx + 1;
+          if (nextWaveIdx < prev.dungeon.waves.length) {
+            // Cura tática +22% PV entre ondas e traz a próxima onda!
+            const healedParty = party.map((p) => {
+              if (p.hp <= 0) return p;
+              const heal = Math.round(p.maxHp * 0.22);
+              return { ...p, hp: Math.min(p.maxHp, p.hp + heal), anim: 'happy', lunge: false };
+            });
+            const nextWave = prev.dungeon.waves[nextWaveIdx];
+            const nextEnemies = nextWave.enemies.map((e, idx) => ({
+              ...e,
+              uid: `w${nextWaveIdx}_e${idx}_${e.id}`,
+              hp: e.hp,
+              maxHp: e.hp,
+              charge: e.isBoss ? 1 : 0,
+              anim: 'idle',
+              lunge: false,
+              hit: false
+            }));
+            return {
+              ...prev,
+              waveIdx: nextWaveIdx,
+              party: healedParty,
+              enemies: nextEnemies,
+              turnSide: 'party',
+              partyCursor: 0,
+              enemyCursor: 0,
+              projectile: null,
+              floatDmg: { side: 'enemy', text: '✨ ONDA LIMPA!', key: now },
+              log: `✨ Onda ${prev.waveIdx + 1} concluída (+22% PV)! Avançando para ${nextWave.label}!`
+            };
+          }
+
+          // VITÓRIA FINAL DA DUNGEON!
+          let rewardSummary = {
+            xp: prev.dungeon.rewards.xp,
+            coins: prev.dungeon.rewards.coins,
+            bond: prev.dungeon.rewards.bond,
+            droppedGear: null,
+            duplicateBonusCoins: 0,
+            leveledUp: false,
+            newLevel: vpetSnapshot.level
+          };
+
+          if (!claimedDungeonRoomsRef.current.has(prev.roomId)) {
+            claimedDungeonRoomsRef.current.add(prev.roomId);
+            const live = simulateVpetElapsed(vpetSnapshot, now);
+            let droppedGearItem = null;
+            let extraGearCoins = 0;
+            let nextUnlockedGear = Array.isArray(live.unlockedGear) ? [...live.unlockedGear] : [];
+
+            if (Math.random() < (prev.dungeon.rewards.dropChance || 0.35)) {
+              const pool = prev.dungeon.rewards.dropPool || [];
+              if (pool.length > 0) {
+                const pickedId = pool[Math.floor(Math.random() * pool.length)];
+                const itemMeta = VPET_GEAR_ITEMS.find((g) => g.id === pickedId);
+                if (itemMeta) {
+                  if (!nextUnlockedGear.includes(itemMeta.id)) {
+                    nextUnlockedGear.push(itemMeta.id);
+                    droppedGearItem = itemMeta;
+                  } else {
+                    extraGearCoins = 25;
+                  }
+                }
+              }
+            }
+
+            const res = applyVpetCareReward(live, now, {
+              bonusCoinsBypassCap: prev.dungeon.rewards.coins + extraGearCoins,
+              bondGain: prev.dungeon.rewards.bond,
+              xpGain: prev.dungeon.rewards.xp,
+              extra: {
+                dungeonsCleared: (live.dungeonsCleared || 0) + 1,
+                battleWins: live.battleWins + 1,
+                dailyBattleWins: live.dailyBattleWins + 1,
+                unlockedGear: nextUnlockedGear,
+                happiness: Math.min(100, live.happiness + 15)
+              }
+            });
+
+            rewardSummary = {
+              xp: res.grantedXp,
+              coins: res.grantedCoins,
+              bond: prev.dungeon.rewards.bond,
+              droppedGear: droppedGearItem,
+              duplicateBonusCoins: extraGearCoins,
+              leveledUp: res.leveledUp,
+              newLevel: res.newLevel
+            };
+
+            setTimeout(() => {
+              onUpdateVpet(res.patch);
+              showToast(
+                droppedGearItem
+                  ? `🏆 DUNGEON CONCLUÍDA! Drop Raro: "${droppedGearItem.name}" + ${res.grantedXp} XP + ${res.grantedCoins} 🪙!`
+                  : res.leveledUp
+                    ? `⬆️ LEVEL UP! Dungeon "${prev.dungeon.name}" concluída: Nível ${res.newLevel} (+${res.grantedXp} XP • +${res.grantedCoins} 🪙)!`
+                    : `🏆 Dungeon "${prev.dungeon.name}" concluída! +${res.grantedXp} XP e +${res.grantedCoins} 🪙!`,
+                'success'
+              );
+            }, 420);
+          }
+
+          return {
+            ...prev,
+            party: party.map((p) => (p.hp > 0 ? { ...p, anim: 'happy' } : p)),
+            enemies,
+            phase: 'win',
+            projectile: isSpecial ? { side: 'party', stageId: actor.stageId, emoji: actor.projectile || '🔥', key: now } : null,
+            floatDmg: { side: 'enemy', text: `🏆 -${finalDmg}`, key: now },
+            rewardSummary,
+            log: `🏆 VITÓRIA NA DUNGEON! ${target.name} foi derrotado pelo esquadrão! (+${rewardSummary.xp} XP • +${rewardSummary.coins} 🪙)`
+          };
+        }
+
+        // Alterna para turno inimigo quando todos os aliados vivos já deram 1 golpe (ou 2 golpes aliados -> 1 inimigo)
+        const nextTurnSide = nextPartyCursor % Math.min(2, alivePartyIdxs.length) === 0 ? 'enemy' : 'party';
+
+        return {
+          ...prev,
+          party,
+          enemies,
+          turnSide: nextTurnSide,
+          partyCursor: nextPartyCursor,
+          projectile: isSpecial ? { side: 'party', stageId: actor.stageId, emoji: actor.projectile || '🔥', key: now } : null,
+          floatDmg: { side: 'enemy', text: isSpecial ? `🔥 -${finalDmg}` : (isCrit ? `💥 -${finalDmg}` : `-${finalDmg}`), key: now },
+          log: isSpecial
+            ? `🔥 ${actor.nickname} (${actor.tamerName}) disparou ${actor.attackName} em ${target.name}${isCrit ? ' (CRÍTICO!)' : ''}! (-${finalDmg} PV)`
+            : `⚔️ ${actor.nickname} golpeou ${target.name}${isCrit ? ' (CRÍTICO!)' : ''}! (-${finalDmg} PV)`
+        };
+      }
+
+      // Turno dos Inimigos / Raid Boss (com animação real `enemy_<id>_attack.gif`!)
+      const enemyIdx = aliveEnemyIdxs[prev.enemyCursor % aliveEnemyIdxs.length];
+      const attacker = enemies[enemyIdx];
+      const isBossSpecial = Boolean(attacker.isBoss && attacker.charge >= 2);
+      attacker.anim = 'attack';
+      attacker.lunge = true;
+      attacker.charge = isBossSpecial ? 0 : Math.min(2, (attacker.charge || 0) + 1);
+
+      // Raid Boss com Especial atinge TODOS os aliados vivos com golpe em área!
+      if (isBossSpecial) {
+        let totalAoEDmg = 0;
+        alivePartyIdxs.forEach((pIdx) => {
+          const ally = party[pIdx];
+          if (rng() < ((ally.combatDodgePct || 6) / 100) * 0.7) return;
+          const adv = calculateAdvantage(attacker.type, attacker.element, ally.type, ally.element);
+          const raw = Math.round(attacker.atk * 1.15 * (0.9 + rng() * 0.2) * (1 + adv.total * 0.15));
+          const dmg = Math.max(3, raw - Math.floor((ally.combatDef || 0) * 0.6));
+          ally.hp = Math.max(0, ally.hp - dmg);
+          ally.hit = true;
+          ally.anim = 'sad';
+          totalAoEDmg += dmg;
+        });
+
+        const survivors = party.filter((p) => p.hp > 0);
+        if (survivors.length === 0) {
+          const live = simulateVpetElapsed(vpetSnapshot, now);
+          const consXp = Math.round(prev.dungeon.rewards.xp * 0.2);
+          if (!claimedDungeonRoomsRef.current.has(prev.roomId)) {
+            claimedDungeonRoomsRef.current.add(prev.roomId);
+            const res = applyVpetCareReward(live, now, { xpGain: consXp, bondGain: 4, coinsReward: 4, extra: {} });
+            setTimeout(() => onUpdateVpet(res.patch), 380);
+          }
+          return {
+            ...prev,
+            party,
+            enemies,
+            phase: 'lose',
+            projectile: null,
+            floatDmg: { side: 'player', text: `💀 ÁREA!`, key: now },
+            log: `💥 ${attacker.name} devastou o esquadrão com ${attacker.attackName}! Subam de nível ou equipem mais Plug-ins!`
+          };
+        }
+
+        return {
+          ...prev,
+          party,
+          enemies,
+          turnSide: 'party',
+          enemyCursor: prev.enemyCursor + 1,
+          projectile: null,
+          floatDmg: { side: 'player', text: `🔥 ÁREA (-${totalAoEDmg})`, key: now },
+          log: `${attacker.emoji} RAID BOSS ${attacker.name} liberou ${attacker.attackName} em TODO O ESQUADRÃO! (-${totalAoEDmg} PV total)`
+        };
+      }
+
+      // Ataque focado em 1 aliado vivo
+      const targetAllyIdx = alivePartyIdxs[Math.floor(rng() * alivePartyIdxs.length)];
+      const targetAlly = party[targetAllyIdx];
+
+      if (rng() < ((targetAlly.combatDodgePct || 6) / 100)) {
+        return {
+          ...prev,
+          party,
+          enemies,
+          turnSide: 'party',
+          enemyCursor: prev.enemyCursor + 1,
+          projectile: null,
+          floatDmg: { side: 'player', text: '💨 ESQUIVOU!', key: now },
+          log: `💨 ${targetAlly.nickname} esquivou do ${attacker.attackName} de ${attacker.name}!`
+        };
+      }
+
+      const advE = calculateAdvantage(attacker.type, attacker.element, targetAlly.type, targetAlly.element);
+      const eCrit = rng() < 0.12;
+      const rawE = Math.round(attacker.atk * (0.88 + rng() * 0.24) * (1 + advE.total * 0.15) * (eCrit ? 1.35 : 1));
+      const finalE = Math.max(3, rawE - (targetAlly.combatDef || 0));
+      targetAlly.hp = Math.max(0, targetAlly.hp - finalE);
+      targetAlly.hit = true;
+      targetAlly.anim = 'sad';
+
+      const survivors = party.filter((p) => p.hp > 0);
+      if (survivors.length === 0) {
+        const live = simulateVpetElapsed(vpetSnapshot, now);
+        const consXp = Math.round(prev.dungeon.rewards.xp * 0.2);
+        if (!claimedDungeonRoomsRef.current.has(prev.roomId)) {
+          claimedDungeonRoomsRef.current.add(prev.roomId);
+          const res = applyVpetCareReward(live, now, { xpGain: consXp, bondGain: 4, coinsReward: 4, extra: {} });
+          setTimeout(() => onUpdateVpet(res.patch), 380);
+        }
+        return {
+          ...prev,
+          party,
+          enemies,
+          phase: 'lose',
+          projectile: null,
+          floatDmg: { side: 'player', text: `-${finalE}`, key: now },
+          log: `💥 ${attacker.name} derrubou o último Digimon com ${attacker.attackName}! (+${consXp} XP de experiência)`
+        };
+      }
+
+      return {
+        ...prev,
+        party,
+        enemies,
+        turnSide: 'party',
+        enemyCursor: prev.enemyCursor + 1,
+        projectile: null,
+        floatDmg: { side: 'player', text: eCrit ? `💥 -${finalE}` : `-${finalE}`, key: now },
+        log: `${attacker.emoji} ${attacker.name} usou ${attacker.attackName} em ${targetAlly.nickname}${eCrit ? ' (CRÍTICO!)' : ''}! (-${finalE} PV)`
+      };
+    });
+  }, [vpetSnapshot, onUpdateVpet, showToast]);
+
+  useEffect(() => {
+    if (dungeonAutoTimerRef.current) clearTimeout(dungeonAutoTimerRef.current);
+    if (!dungeonBattle || dungeonBattle.phase !== 'fight') return;
+    const delayMs = dungeonBattle.fastMode ? 460 : 860;
+    dungeonAutoTimerRef.current = setTimeout(() => {
+      executeDungeonStep();
+    }, delayMs);
+    return () => {
+      if (dungeonAutoTimerRef.current) clearTimeout(dungeonAutoTimerRef.current);
+    };
+  }, [dungeonBattle, executeDungeonStep]);
+
   // --- EXPEDIÇÕES NO DIGIMUNDO ---
   const handleStartExpedition = (exp) => {
     if (vpetSnapshot.isSleeping) {
@@ -34345,6 +35258,18 @@ function DigiviceVpetSection({
               }`}
             >
               <Crown className="w-3.5 h-3.5" /> PvP
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('dungeons')}
+              className={`relative px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
+                subTab === 'dungeons' ? 'bg-orange-500/25 text-orange-100 border border-orange-400/55' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Skull className="w-3.5 h-3.5" /> Dungeons
+              {dungeonRooms.some((r) => r.status === 'lobby') && (
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              )}
             </button>
             <button
               type="button"
@@ -35749,6 +36674,536 @@ function DigiviceVpetSection({
                       })}
                     </div>
                   )}
+                </section>
+              </>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* =================================================================== */}
+      {/* SUB-ABA 2C: MINI-DUNGEONS CO-OP POR NÍVEL (3 JOGADORES • 3 ONDAS)   */}
+      {/* =================================================================== */}
+      {subTab === 'dungeons' && (() => {
+        const openLobbyRooms = dungeonRooms.filter((r) => r.status === 'lobby');
+        const activeLobbyDungeon = activeLobbyRoom
+          ? VPET_DUNGEONS.find((d) => d.id === activeLobbyRoom.dungeonId)
+          : null;
+        const isLobbyHost = Boolean(activeLobbyRoom && user?.uid && activeLobbyRoom.authorId === user.uid);
+        const lobbyHumans = activeLobbyRoom
+          ? [activeLobbyRoom.hostFighter, ...(Array.isArray(activeLobbyRoom.comments) ? activeLobbyRoom.comments : [])].filter(Boolean)
+          : [];
+
+        const handleExitDungeonBattle = () => {
+          if (activeLobbyRoom && isLobbyHost) {
+            onCloseDungeonRoom?.(activeLobbyRoom);
+          }
+          setDungeonBattle(null);
+          setActiveDungeonRoomId(null);
+        };
+
+        return (
+          <div className="space-y-4">
+            {dungeonBattle ? (
+              <div className={`rounded-3xl border-2 bg-gradient-to-br p-4 sm:p-6 shadow-2xl space-y-4 ${activeShell.bodyClass}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Skull className="w-4 h-4 text-orange-400" />
+                    <h3 className="text-sm sm:text-base font-black text-white">
+                      {dungeonBattle.dungeon.name}
+                    </h3>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                      dungeonBattle.waveIdx === dungeonBattle.totalWaves - 1
+                        ? 'bg-rose-500/30 border-rose-400 text-rose-100 animate-pulse'
+                        : 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                    }`}>
+                      Onda {dungeonBattle.waveIdx + 1}/{dungeonBattle.totalWaves}
+                      {dungeonBattle.waveIdx === dungeonBattle.totalWaves - 1 ? ' • RAID BOSS!' : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {dungeonBattle.phase === 'fight' && (
+                      <button
+                        type="button"
+                        onClick={() => setDungeonBattle((p) => (p ? { ...p, fastMode: !p.fastMode } : p))}
+                        className={`px-3 py-1 rounded-xl text-xs font-black border transition ${
+                          dungeonBattle.fastMode
+                            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                            : 'bg-slate-950/80 border-slate-700 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {dungeonBattle.fastMode ? '⚡ Velocidade: 2x' : '⚡ Velocidade: 1x'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleExitDungeonBattle}
+                      className="px-3 py-1 rounded-xl text-xs font-bold bg-slate-950/80 hover:bg-slate-900 border border-slate-700 text-slate-300"
+                    >
+                      {dungeonBattle.phase === 'fight' ? 'Recuar' : 'Sair da Dungeon'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* TELA LCD CO-OP 3 VS ONDAS / RAID BOSS */}
+                <div className={`rounded-3xl border-2 p-2.5 ${activeShell.bezelClass}`}>
+                  <div className="relative h-72 sm:h-80 rounded-2xl overflow-hidden border border-orange-500/45 bg-slate-950 select-none">
+                    {/* Cenário Nintendo DS da Dungeon */}
+                    <VpetSceneBackground kind={dungeonBattle.dungeon.bgKind} />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-black/45 pointer-events-none" />
+
+                    {/* HUD SUPERIOR: HP DOS 3 ALIADOS (ESQ) vs INIMIGOS / BOSS (DIR) */}
+                    <div className="absolute top-2.5 inset-x-3 grid grid-cols-2 gap-3 z-20">
+                      <div className="bg-slate-950/85 border border-cyan-500/40 rounded-xl p-2 space-y-1 backdrop-blur-[1px]">
+                        <div className="text-[9px] font-black uppercase text-cyan-300">
+                          Esquadrão Co-op ({dungeonBattle.party.filter((p) => p.hp > 0).length}/{dungeonBattle.party.length} vivos)
+                        </div>
+                        {dungeonBattle.party.map((ally) => (
+                          <div key={ally.uid} className="space-y-0.5">
+                            <div className="flex justify-between text-[9px] font-bold text-slate-200 gap-1">
+                              <span className="truncate">{ally.nickname} <span className="text-slate-400">({ally.tamerName.split(' ')[0]})</span></span>
+                              <span className="shrink-0 text-cyan-200">{ally.hp}/{ally.maxHp}</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full transition-all duration-300 ${ally.hp <= 0 ? 'bg-slate-600' : 'bg-gradient-to-r from-emerald-400 to-cyan-400'}`}
+                                style={{ width: `${Math.round((ally.hp / ally.maxHp) * 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="bg-slate-950/85 border border-rose-500/45 rounded-xl p-2 space-y-1.5 backdrop-blur-[1px]">
+                        <div className="text-[9px] font-black uppercase text-rose-300">
+                          {dungeonBattle.dungeon.waves[dungeonBattle.waveIdx]?.label}
+                        </div>
+                        {dungeonBattle.enemies.map((en) => (
+                          <div key={en.uid} className="space-y-0.5">
+                            <div className="flex justify-between text-[9px] font-black text-rose-100 gap-1">
+                              <span className="truncate">{en.isBoss ? '💀 ' : ''}{en.name}</span>
+                              <span className="shrink-0">{en.hp}/{en.maxHp} PV</span>
+                            </div>
+                            <div className={`${en.isBoss ? 'h-2.5' : 'h-1.5'} rounded-full bg-slate-800 overflow-hidden`}>
+                              <div
+                                className="h-full bg-gradient-to-r from-rose-500 via-orange-500 to-amber-400 transition-all duration-300"
+                                style={{ width: `${Math.round((en.hp / en.maxHp) * 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Dano / Esquiva Flutuante */}
+                    {dungeonBattle.floatDmg && (
+                      <div
+                        key={dungeonBattle.floatDmg.key}
+                        className={`absolute bottom-32 z-30 pointer-events-none px-2.5 py-0.5 rounded-full font-black text-sm shadow-lg border ${
+                          dungeonBattle.floatDmg.side === 'enemy'
+                            ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                            : 'bg-rose-950/90 border-rose-400 text-rose-200'
+                        }`}
+                        style={{
+                          left: dungeonBattle.floatDmg.side === 'enemy' ? '74%' : '26%',
+                          animation: 'vpetFloatUp 0.85s ease-out forwards'
+                        }}
+                      >
+                        {dungeonBattle.floatDmg.text}
+                      </div>
+                    )}
+
+                    {/* Projétil Especial do Esquadrão */}
+                    {dungeonBattle.projectile && (
+                      <div
+                        key={dungeonBattle.projectile.key}
+                        className="absolute bottom-20 z-30 pointer-events-none"
+                        style={{ animation: 'vpetShot 0.6s ease-out forwards' }}
+                      >
+                        <VpetAuxGif
+                          src={`/vpet/${dungeonBattle.projectile.stageId}_fireball.gif`}
+                          fallbackEmoji={dungeonBattle.projectile.emoji || '🔥'}
+                          className="w-12 h-12 object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.95)]"
+                        />
+                      </div>
+                    )}
+
+                    {/* ESQUERDA: OS 3 DIGIMONS ALIADOS EM FORMAÇÃO DE ESQUADRÃO */}
+                    {dungeonBattle.party.map((ally, idx) => {
+                      const positions = [
+                        { baseLeft: 17, bottom: 92, z: 10 },
+                        { baseLeft: 27, bottom: 48, z: 15 },
+                        { baseLeft: 15, bottom: 10, z: 20 }
+                      ];
+                      const pos = positions[idx] || positions[1];
+                      const allyStage = { id: ally.stageId, name: ally.stageName, apiName: ally.apiName };
+                      return (
+                        <div
+                          key={ally.uid}
+                          className={`absolute -translate-x-1/2 transition-all duration-200 ${ally.hit ? 'scale-95 brightness-150' : ''} ${ally.hp <= 0 ? 'opacity-25 grayscale' : ''}`}
+                          style={{
+                            left: `${ally.lunge ? pos.baseLeft + 11 : pos.baseLeft}%`,
+                            bottom: `${pos.bottom}px`,
+                            zIndex: pos.z
+                          }}
+                        >
+                          <VpetSpriteImage
+                            stage={allyStage}
+                            animState={ally.anim}
+                            facing="right"
+                            className="w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-[0_5px_8px_rgba(0,0,0,0.85)]"
+                          />
+                        </div>
+                      );
+                    })}
+
+                    {/* DIREITA: INIMIGOS DA ONDA OU RAID BOSS GIGANTE (COM ANIMAÇÃO DE ATAQUE DS!) */}
+                    {dungeonBattle.enemies.map((en, idx) => {
+                      const isSingle = dungeonBattle.enemies.length === 1;
+                      const baseLeft = isSingle ? 75 : (idx === 0 ? 70 : 83);
+                      const bottomPx = isSingle ? 14 : (idx === 0 ? 16 : 68);
+                      const sizeClass = en.isGiant
+                        ? 'w-44 h-44 sm:w-52 sm:h-52'
+                        : en.isBoss
+                          ? 'w-32 h-32 sm:w-40 sm:h-40'
+                          : 'w-24 h-24 sm:w-28 sm:h-28';
+                      return (
+                        <div
+                          key={en.uid}
+                          className={`absolute -translate-x-1/2 transition-all duration-200 ${en.hit ? 'scale-90 brightness-200' : ''} ${en.hp <= 0 ? 'opacity-20 grayscale' : ''}`}
+                          style={{
+                            left: `${en.lunge ? baseLeft - 9 : baseLeft}%`,
+                            bottom: `${bottomPx}px`,
+                            zIndex: isSingle ? 18 : (idx === 0 ? 18 : 12)
+                          }}
+                        >
+                          <VpetEnemySprite
+                            enemy={en}
+                            animState={en.anim}
+                            facing="left"
+                            className={`${sizeClass} object-contain ${en.isBoss ? 'drop-shadow-[0_0_16px_rgba(244,63,94,0.65)]' : 'drop-shadow-[0_5px_8px_rgba(0,0,0,0.85)]'}`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Log de Combate da Dungeon */}
+                <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 text-xs font-bold text-slate-200 text-center">
+                  {dungeonBattle.log}
+                </div>
+
+                {/* Banner de Tesouro Pós-Vitória */}
+                {dungeonBattle.phase === 'win' && dungeonBattle.rewardSummary && (
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/60 via-orange-950/50 to-purple-950/60 border border-amber-400/60 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={dungeonBattle.dungeon.eggImg}
+                        alt="Tesouro Digi-Ovo"
+                        style={{ imageRendering: 'pixelated' }}
+                        className="w-12 h-12 object-contain drop-shadow"
+                      />
+                      <div>
+                        <div className="text-sm font-black text-amber-200">
+                          🎁 Tesouro de {dungeonBattle.dungeon.name} Resgatado!
+                        </div>
+                        <div className="text-xs text-slate-200 font-bold mt-0.5">
+                          +{dungeonBattle.rewardSummary.xp} XP • +{dungeonBattle.rewardSummary.coins} 🪙 • +{dungeonBattle.rewardSummary.bond} Vínculo
+                          {dungeonBattle.rewardSummary.droppedGear && (
+                            <span className="ml-2 px-2 py-0.5 rounded-full bg-purple-500/35 border border-purple-300 text-purple-100 text-[10px] font-black">
+                              ✨ DROP: {dungeonBattle.rewardSummary.droppedGear.emoji} {dungeonBattle.rewardSummary.droppedGear.name}!
+                            </span>
+                          )}
+                          {dungeonBattle.rewardSummary.duplicateBonusCoins > 0 && (
+                            <span className="ml-2 text-amber-300">(+25 🪙 Chip repetido convertido!)</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleExitDungeonBattle}
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-xs shadow-lg"
+                    >
+                      Voltar às Dungeons
+                    </button>
+                  </div>
+                )}
+
+                {dungeonBattle.phase === 'lose' && (
+                  <div className="flex justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleExitDungeonBattle}
+                      className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-xs border border-slate-700"
+                    >
+                      Voltar e Preparar Esquadrão
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : activeLobbyRoom && activeLobbyDungeon ? (
+              /* LOBBY CO-OP EM TEMPO REAL (3 VAGAS) */
+              <section className="bg-slate-900/90 border-2 border-emerald-500/45 rounded-3xl p-4 sm:p-6 space-y-5 shadow-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 border border-emerald-400 text-emerald-200 animate-pulse">
+                        SALA CO-OP AO VIVO
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${activeLobbyDungeon.badgeClass}`}>
+                        {activeLobbyDungeon.tierLabel} • Nv. {activeLobbyDungeon.minLevel}+
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-black text-white mt-1">
+                      🏰 {activeLobbyDungeon.name} — Esquadrão ({lobbyHumans.length}/3 Domadores)
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Seus amigos já veem esta sala na aba Dungeons! Quando o Líder clicar em Iniciar, todos entram na batalha ao mesmo tempo.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onLeaveDungeonRoom?.(activeLobbyRoom);
+                      setActiveDungeonRoomId(null);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-rose-950/60 border border-slate-700 hover:border-rose-500/60 text-slate-300 hover:text-rose-200 text-xs font-black transition"
+                  >
+                    {isLobbyHost ? 'Cancelar Sala' : 'Sair da Sala'}
+                  </button>
+                </div>
+
+                {/* 3 SLOTS DE JOGADORES NO LOBBY */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {[0, 1, 2].map((slot) => {
+                    const member = lobbyHumans[slot];
+                    return (
+                      <div
+                        key={slot}
+                        className={`rounded-2xl border p-4 flex items-center gap-3 ${
+                          member
+                            ? 'bg-slate-950/90 border-cyan-500/45'
+                            : 'bg-slate-950/45 border-dashed border-slate-700'
+                        }`}
+                      >
+                        {member ? (
+                          <>
+                            <div className={`w-16 h-16 rounded-2xl border-2 flex items-center justify-center shrink-0 overflow-hidden ${getVpetTokenFrameStyle(member.equippedTokenFrame).previewClass}`}>
+                              <VpetSpriteImage
+                                stage={{ id: member.stageId, name: member.stageName, apiName: member.apiName }}
+                                className="w-14 h-14 object-contain"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                {slot === 0 && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 font-black">LÍDER</span>}
+                                <span className="text-xs font-black text-white truncate">{member.tamerName}</span>
+                              </div>
+                              <div className="text-xs font-extrabold text-cyan-200 truncate mt-0.5">
+                                {member.nickname} (Nv.{member.level})
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-bold">
+                                PV {member.combatMaxHp} • ATK {member.combatAtk} • {member.type}/{member.element}
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="w-full text-center py-3 space-y-1">
+                            <div className="text-xl opacity-50">➕</div>
+                            <div className="text-xs font-black text-slate-400">Vaga {slot + 1} Aberta</div>
+                            <div className="text-[10px] text-slate-500">
+                              {fillWithGuildAi ? 'Aliado IA da Guilda se iniciar agora' : 'Aguardando Domador...'}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Controles do Líder vs Convidado */}
+                {isLobbyHost ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={fillWithGuildAi}
+                        onChange={(e) => setFillWithGuildAi(e.target.checked)}
+                        className="rounded border-slate-600 bg-slate-950 text-emerald-500"
+                      />
+                      <span>Completar vagas vazias com Aliados IA da Guilda (para formar 3 Digimons)</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleHostStartCoopRoom(activeLobbyRoom)}
+                      className="px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 via-cyan-500 to-blue-500 hover:brightness-110 text-slate-950 font-black text-sm shadow-xl"
+                    >
+                      ⚔️ Iniciar Dungeon Agora! (-{activeLobbyDungeon.energyCost} ⚡)
+                    </button>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-slate-950/80 border border-cyan-500/30 text-center text-xs font-bold text-cyan-200">
+                    ⏳ Aguardando <strong>{activeLobbyRoom.hostFighter?.tamerName}</strong> clicar em Iniciar... Assim que começar, a batalha abre automaticamente aqui!
+                  </div>
+                )}
+              </section>
+            ) : (
+              <>
+                {/* SEÇÃO 1: SALAS CO-OP ABERTAS AGORA (TEMPO REAL) */}
+                <section className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                        <Users className="w-4 h-4 text-emerald-400" /> Salas Co-op Abertas Agora ({openLobbyRooms.length})
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Junte até <strong>3 jogadores reais</strong> na mesma Dungeon para enfrentar 3 ondas + Raid Boss!
+                      </p>
+                    </div>
+                    <span className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-200">
+                      Seu Nível: Nv.{vpetSnapshot.level} • ⚡ {vpetSnapshot.energy}% • Dungeons Concluídas: {vpetSnapshot.dungeonsCleared || 0}
+                    </span>
+                  </div>
+
+                  {openLobbyRooms.length === 0 ? (
+                    <div className="p-4 rounded-xl border border-dashed border-slate-700 bg-slate-950/55 text-xs text-slate-400 text-center">
+                      Nenhuma sala aberta neste segundo. Escolha uma Dungeon abaixo e clique em <strong>👥 Criar Sala Co-op</strong> (para seus amigos entrarem) ou <strong>⚡ Entrada Rápida</strong>!
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {openLobbyRooms.map((rm) => {
+                        const dg = VPET_DUNGEONS.find((d) => d.id === rm.dungeonId) || VPET_DUNGEONS[0];
+                        const count = 1 + (Array.isArray(rm.comments) ? rm.comments.length : 0);
+                        const locked = vpetSnapshot.level < dg.minLevel;
+                        return (
+                          <div key={rm.id} className="rounded-2xl border border-emerald-500/40 bg-slate-950/85 p-3.5 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-black text-white">{dg.name}</span>
+                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black border ${dg.badgeClass}`}>Nv.{dg.minLevel}+</span>
+                                <span className="text-[10px] font-black text-emerald-300">{count}/3 vagas</span>
+                              </div>
+                              <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                                Líder: <strong className="text-cyan-200">{rm.hostFighter?.tamerName}</strong> ({rm.hostFighter?.nickname} Nv.{rm.hostFighter?.level})
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={locked || count >= 3}
+                              onClick={() => handleEnterCoopRoom(rm)}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black text-xs shrink-0 shadow"
+                            >
+                              {locked ? `🔒 Nv.${dg.minLevel}+` : count >= 3 ? 'Lotada' : 'Entrar na Sala'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {/* SEÇÃO 2: DUNGEONS POR NÍVEL (4 TIERS COM SPRITES DIGIMON WORLD DS!) */}
+                <section className="bg-slate-900/85 border border-orange-500/25 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                      <Skull className="w-4 h-4 text-orange-400" /> Mini-Dungeons por Nível (3 Ondas + Raid Boss)
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Desbloqueie Dungeons mais difíceis conforme sobe de nível para ganhar muito <strong>XP</strong>, <strong>Digi-Moedas</strong> e chance de <strong>Drop de Plug-ins Raros/Épicos</strong>!
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {VPET_DUNGEONS.map((dg) => {
+                      const locked = vpetSnapshot.level < dg.minLevel;
+                      return (
+                        <div
+                          key={dg.id}
+                          className={`rounded-3xl border-2 overflow-hidden flex flex-col justify-between bg-slate-950/90 transition ${
+                            locked ? 'border-slate-800 opacity-75' : dg.cardBorder
+                          }`}
+                        >
+                          {/* Banner com cenário DS real + Boss animado + Digi-Ovo de loot */}
+                          <div className="relative h-36 overflow-hidden border-b border-slate-800">
+                            <VpetSceneBackground kind={dg.bgKind} />
+                            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/55 to-slate-950/35" />
+
+                            <div className="relative z-10 h-full p-4 flex items-center justify-between gap-3">
+                              <div className="space-y-1.5 max-w-[65%]">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${dg.badgeClass}`}>
+                                    {dg.tierLabel} • {dg.recLevel}
+                                  </span>
+                                  {locked && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-950/90 border border-rose-500/60 text-rose-200 flex items-center gap-1">
+                                      <Lock className="w-3 h-3" /> Nv. {dg.minLevel}+
+                                    </span>
+                                  )}
+                                </div>
+                                <h4 className="text-base font-black text-white leading-tight">{dg.name}</h4>
+                                <div className="text-[11px] font-bold text-amber-200">
+                                  Chefe Final: {dg.bossPreview.name} ({dg.bossPreview.type}/{dg.bossPreview.element})
+                                </div>
+                              </div>
+
+                              <div className="relative flex items-center justify-center shrink-0">
+                                <VpetEnemySprite
+                                  enemy={dg.bossPreview}
+                                  facing="left"
+                                  className={`${dg.bossPreview.isGiant ? 'w-28 h-28' : 'w-24 h-24'} object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.9)] ${locked ? 'grayscale brightness-50' : ''}`}
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Detalhes, Recompensas e Botões */}
+                          <div className="p-4 space-y-3">
+                            <p className="text-xs text-slate-300 leading-relaxed">{dg.desc}</p>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 text-[11px] font-bold">
+                              <div className="flex items-center gap-2">
+                                <img
+                                  src={dg.eggImg}
+                                  alt="Loot"
+                                  style={{ imageRendering: 'pixelated' }}
+                                  className="w-6 h-6 object-contain"
+                                />
+                                <span className="text-cyan-300">+{dg.rewards.xp} XP</span>
+                                <span className="text-amber-300">• +{dg.rewards.coins} 🪙</span>
+                                <span className="text-purple-300">• {Math.round(dg.rewards.dropChance * 100)}% Drop Chip</span>
+                              </div>
+                              <span className="text-emerald-300">-{dg.energyCost} ⚡</span>
+                            </div>
+
+                            {locked ? (
+                              <div className="w-full py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 font-black text-xs text-center flex items-center justify-center gap-1.5">
+                                <Lock className="w-3.5 h-3.5" /> Alcance o Nível {dg.minLevel} para desbloquear esta Dungeon
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCoopRoom(dg)}
+                                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:brightness-110 text-white font-black text-xs shadow flex items-center justify-center gap-1.5 transition"
+                                >
+                                  <Users className="w-3.5 h-3.5" /> Criar Sala Co-op (3x)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickSoloDungeon(dg)}
+                                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-orange-600 to-rose-500 hover:brightness-110 text-white font-black text-xs shadow flex items-center justify-center gap-1.5 transition"
+                                >
+                                  <Zap className="w-3.5 h-3.5" /> Entrada Rápida (+IA)
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </section>
               </>
             )}
