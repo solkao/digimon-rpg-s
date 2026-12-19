@@ -170,9 +170,9 @@ const VPET_ARENA_OPPONENTS = [
   { id: 'tyrannomon', name: 'Tyrannomon', apiName: 'Tyranomon', stageLabel: 'Campeão', tier: 1, hp: 64, atk: 12, coins: 18, bond: 15, energyCost: 20, attackName: 'Sopro de Fogo', emoji: '🦖' },
   { id: 'devimon', name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão', tier: 1, hp: 72, atk: 13, coins: 20, bond: 16, energyCost: 20, attackName: 'Garra da Morte', emoji: '🦇' },
   { id: 'andromon', name: 'Andromon', apiName: 'Andromon', stageLabel: 'Perfeito', tier: 2, hp: 96, atk: 17, coins: 24, bond: 22, energyCost: 24, attackName: 'Espada Espiral', emoji: '⚡' },
-  { id: 'skullgreymon', name: 'SkullGreymon', apiName: 'SkullGreymon', stageLabel: 'Perfeito', tier: 2, hp: 114, atk: 20, coins: 28, bond: 26, energyCost: 25, attackName: 'Tiro Sombrio', emoji: '💀' },
-  { id: 'machinedramon', name: 'Machinedramon', apiName: 'Mugendramon', stageLabel: 'Mega', tier: 3, hp: 148, atk: 25, coins: 35, bond: 35, energyCost: 28, attackName: 'Canhão Giga', emoji: '☢️' },
-  { id: 'piedmon', name: 'Piedmon', apiName: 'Piemon', stageLabel: 'Mega', tier: 3, hp: 168, atk: 28, coins: 40, bond: 40, energyCost: 30, attackName: 'Espada Trunfo', emoji: '🃏' }
+  { id: 'blackweregarurumon', name: 'BlackWereGarurumon', apiName: 'WereGarurumon (Black)', stageLabel: 'Perfeito', tier: 2, hp: 112, atk: 20, coins: 28, bond: 26, energyCost: 25, attackName: 'Garra Sombria', emoji: '🐺' },
+  { id: 'blackmetalgarurumon', name: 'BlackMetalGarurumon', apiName: 'MetalGarurumon (Black)', stageLabel: 'Mega', tier: 3, hp: 148, atk: 25, coins: 35, bond: 35, energyCost: 28, attackName: 'Míssil Congelante X', emoji: '❄️' },
+  { id: 'blackwargreymon', name: 'BlackWarGreymon', apiName: 'BlackWarGreymon', stageLabel: 'Mega', tier: 3, hp: 168, atk: 28, coins: 40, bond: 40, energyCost: 30, attackName: 'Força Terra Sombria', emoji: '🌑' }
 ];
 
 const VPET_EXPEDITIONS = [
@@ -32024,6 +32024,38 @@ function VpetAuxGif({ src, fallbackEmoji, alt = '', className = 'w-7 h-7 object-
   );
 }
 
+function VpetSceneBackground({ kind = 'home', className = '' }) {
+  const candidates = useMemo(() => {
+    const k = String(kind || 'home').toLowerCase();
+    return [
+      `/vpet/bg_${k}.png`,
+      `/vpet/bg_${k}.jpg`,
+      `/vpet/bg_${k}.webp`,
+      `/vpet/bg_${k}.gif`
+    ];
+  }, [kind]);
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    setIdx(0);
+  }, [kind]);
+
+  const url = candidates[idx];
+  if (!url) return null;
+
+  return (
+    <img
+      src={url}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      onError={() => setIdx((prev) => prev + 1)}
+      style={{ imageRendering: 'pixelated' }}
+      className={`absolute inset-0 w-full h-full object-cover pointer-events-none select-none ${className}`}
+    />
+  );
+}
+
 // Auxiliar compartilhado: registra ganho diário com teto de 50 Digi-Moedas + streak + missões
 const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap = 0, bondGain = 0, extra = {} }) => {
   const todayKey = getVpetDayKey(now);
@@ -32315,6 +32347,8 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
                   backgroundSize: '8px 8px'
                 }}
               >
+                {/* Cenário Pixel Art de fundo (substitui o quadriculado se existir em public/vpet/) */}
+                <VpetSceneBackground kind={vpetSnapshot.isSleeping ? 'night' : 'home'} />
                 {/* Chão sutil */}
                 <div className="absolute bottom-0 inset-x-0 h-2.5 bg-black/15" />
 
@@ -32730,7 +32764,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     }
   };
 
-  // --- ARENA DE BATALHA DIGITAL ---
+  // --- ARENA DE BATALHA DIGITAL (100% AUTOMÁTICA ESTILO TAMAGOTCHI) ---
   const startArenaBattle = (enemy, isSignalBonus = false) => {
     if (vpetSnapshot.isSleeping) {
       showToast('Acorde seu Digimon antes de entrar na Arena!', 'info');
@@ -32757,15 +32791,19 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
       enemyHp: enemy.hp,
       enemyMaxHp: enemy.hp,
       charge: 1,
-      autoMode: false,
+      autoMode: true,
+      fastMode: false,
       turnBusy: false,
       phase: 'fight',
       playerAnim: 'idle',
+      playerLunge: false,
+      enemyLunge: false,
       enemyHit: false,
       playerHit: false,
       projectile: false,
+      floatDmg: null,
       isSignalBonus,
-      log: `⚔️ ${vpetSnapshot.nickname} desafiou ${enemy.name}!`
+      log: `⚔️ ${vpetSnapshot.nickname} entrou na Arena contra ${enemy.name}!`
     });
   };
 
@@ -32773,31 +32811,26 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
     setBattleState((prev) => {
       if (!prev || prev.phase !== 'fight' || prev.turnBusy) return prev;
       const isSpecial = moveType === 'special' && prev.charge >= 2;
-      const isDefend = moveType === 'defend';
       const baseAtk = vpetSnapshot.combatAtk;
+      const playerCrit = !isSpecial && Math.random() < 0.16;
       const randVar = 0.85 + Math.random() * 0.3;
 
       let dmgToEnemy = 0;
       let nextCharge = prev.charge;
-      let healSelf = 0;
       let msg = '';
 
       if (isSpecial) {
-        dmgToEnemy = Math.max(4, Math.round(baseAtk * 1.95 * randVar));
+        dmgToEnemy = Math.max(5, Math.round(baseAtk * 1.95 * randVar));
         nextCharge = 0;
         msg = `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}! (-${dmgToEnemy} HP)`;
-      } else if (isDefend) {
-        healSelf = Math.max(3, Math.round(prev.playerMaxHp * 0.1));
-        nextCharge = Math.min(3, prev.charge + 1);
-        msg = `🛡️ ${vpetSnapshot.nickname} se defendeu (+${healSelf} HP, +1 Carga)!`;
       } else {
-        dmgToEnemy = Math.max(3, Math.round(baseAtk * randVar));
-        nextCharge = Math.min(3, prev.charge + 1);
-        msg = `⚔️ ${vpetSnapshot.nickname} atacou ${prev.enemy.name}! (-${dmgToEnemy} HP)`;
+        dmgToEnemy = Math.max(3, Math.round(baseAtk * randVar * (playerCrit ? 1.45 : 1)));
+        nextCharge = Math.min(2, prev.charge + 1);
+        msg = `⚔️ ${vpetSnapshot.nickname} avançou contra ${prev.enemy.name}${playerCrit ? ' (CRÍTICO!)' : ''}! (-${dmgToEnemy} HP)`;
       }
 
       const nextEnemyHp = Math.max(0, prev.enemyHp - dmgToEnemy);
-      const nextPlayerHpMid = Math.min(prev.playerMaxHp, prev.playerHp + healSelf);
+      const stepDelay = prev.fastMode ? 420 : 720;
 
       // Vitória imediata!
       if (nextEnemyHp <= 0) {
@@ -32818,30 +32851,32 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
         setTimeout(() => {
           onUpdateVpet(res.patch);
           showToast(`🏆 Vitória sobre ${prev.enemy.name}! +1 Vitória, +${bondGain} Vínculo e +${res.grantedCoins} Digi-Moedas!`, 'success');
-        }, 450);
+        }, 420);
 
         return {
           ...prev,
           enemyHp: 0,
-          playerHp: nextPlayerHpMid,
           charge: nextCharge,
           turnBusy: false,
           autoMode: false,
           phase: 'win',
           playerAnim: isSpecial ? 'attack' : 'happy',
+          playerLunge: !isSpecial,
+          enemyLunge: false,
           enemyHit: true,
+          playerHit: false,
           projectile: isSpecial,
+          floatDmg: { side: 'enemy', text: isSpecial ? `🔥 -${dmgToEnemy}` : `-${dmgToEnemy}`, key: Date.now() },
           log: `🏆 VITÓRIA! ${prev.enemy.name} foi derrotado! (+${prev.enemy.coins + bonusSignalCoins} 🪙 • +${bondGain} Vínculo)`
         };
       }
 
-      // Contra-ataque do inimigo após 650ms
+      // Contra-ataque automático do inimigo
       setTimeout(() => {
         setBattleState((cur) => {
           if (!cur || cur.phase !== 'fight') return cur;
           const enemyCrit = Math.random() < 0.14;
-          const rawEnemyDmg = Math.max(2, Math.round(cur.enemy.atk * (0.85 + Math.random() * 0.3) * (enemyCrit ? 1.4 : 1)));
-          const finalEnemyDmg = isDefend ? Math.max(1, Math.round(rawEnemyDmg * 0.4)) : rawEnemyDmg;
+          const finalEnemyDmg = Math.max(2, Math.round(cur.enemy.atk * (0.85 + Math.random() * 0.3) * (enemyCrit ? 1.4 : 1)));
           const nextPlayerHp = Math.max(0, cur.playerHp - finalEnemyDmg);
 
           if (nextPlayerHp <= 0) {
@@ -32863,9 +32898,12 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
               autoMode: false,
               phase: 'lose',
               playerAnim: 'sad',
+              playerLunge: false,
+              enemyLunge: true,
               playerHit: true,
               enemyHit: false,
               projectile: false,
+              floatDmg: { side: 'player', text: `-${finalEnemyDmg}`, key: Date.now() },
               log: `💥 ${cur.enemy.name} usou ${cur.enemy.attackName} (-${finalEnemyDmg} HP). Treine mais e tente de novo!`
             };
           }
@@ -32875,37 +32913,43 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
             playerHp: nextPlayerHp,
             turnBusy: false,
             playerAnim: 'idle',
+            playerLunge: false,
+            enemyLunge: true,
             playerHit: true,
             enemyHit: false,
             projectile: false,
-            log: `${cur.enemy.emoji} ${cur.enemy.name} usou ${cur.enemy.attackName}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)`
+            floatDmg: { side: 'player', text: enemyCrit ? `💥 -${finalEnemyDmg}` : `-${finalEnemyDmg}`, key: Date.now() },
+            log: `${cur.enemy.emoji} ${cur.enemy.name} contra-atacou com ${cur.enemy.attackName}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)`
           };
         });
-      }, 650);
+      }, stepDelay);
 
       return {
         ...prev,
         enemyHp: nextEnemyHp,
-        playerHp: nextPlayerHpMid,
         charge: nextCharge,
         turnBusy: true,
-        playerAnim: isDefend ? 'idle' : 'attack',
-        enemyHit: dmgToEnemy > 0,
+        playerAnim: 'attack',
+        playerLunge: !isSpecial,
+        enemyLunge: false,
+        enemyHit: true,
         playerHit: false,
         projectile: isSpecial,
+        floatDmg: { side: 'enemy', text: isSpecial ? `🔥 -${dmgToEnemy}` : (playerCrit ? `💥 -${dmgToEnemy}` : `-${dmgToEnemy}`), key: Date.now() },
         log: msg
       };
     });
   }, [vpetSnapshot, onUpdateVpet, showToast]);
 
-  // Loop de Auto-Luta (estilo Tamagotchi)
+  // Loop 100% Automático da Arena (ataca sozinho até o fim!)
   useEffect(() => {
     if (battleAutoTimerRef.current) clearTimeout(battleAutoTimerRef.current);
     if (!battleState || !battleState.autoMode || battleState.phase !== 'fight' || battleState.turnBusy) return;
+    const delayMs = battleState.fastMode ? 480 : 920;
     battleAutoTimerRef.current = setTimeout(() => {
-      const move = battleState.charge >= 2 ? 'special' : (battleState.playerHp < battleState.playerMaxHp * 0.35 && Math.random() < 0.45 ? 'defend' : 'attack');
+      const move = battleState.charge >= 2 ? 'special' : 'attack';
       executeBattleTurn(move);
-    }, 850);
+    }, delayMs);
     return () => {
       if (battleAutoTimerRef.current) clearTimeout(battleAutoTimerRef.current);
     };
@@ -33191,11 +33235,12 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                         backgroundSize: '14px 14px'
                       }}
                     >
-                      <div className="absolute bottom-0 inset-x-0 h-8 bg-gradient-to-t from-black/50 to-transparent" />
+                      <VpetSceneBackground kind="home" />
+                      <div className="absolute bottom-0 inset-x-0 h-8 bg-gradient-to-t from-black/45 to-transparent" />
                       <VpetSpriteImage
                         stage={rookie}
                         animState={isSelected ? 'happy' : 'idle'}
-                        className="w-28 h-28 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.65)]"
+                        className="relative z-10 w-28 h-28 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.65)]"
                       />
                     </div>
 
@@ -33570,6 +33615,9 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                     backgroundSize: vpetSnapshot.isSleeping ? '100% 100%, 16px 16px, 16px 16px' : '16px 16px, 16px 16px'
                   }}
                 >
+                  {/* Cenário Pixel Art de Fundo (Dia / Noite em public/vpet/bg_home.png & bg_night.png) */}
+                  <VpetSceneBackground kind={vpetSnapshot.isSleeping ? 'night' : 'home'} />
+
                   {/* Barra HUD superior dentro da LCD */}
                   <div className="absolute top-2.5 inset-x-3 flex items-center justify-between text-[10px] font-mono font-bold z-10">
                     <span className={`px-2 py-0.5 rounded-full border ${
@@ -33951,7 +33999,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
       )}
 
       {/* =================================================================== */}
-      {/* SUB-ABA 2: ARENA DE BATALHA DIGITAL (LUTINHAS NA TELA LCD)          */}
+      {/* SUB-ABA 2: ARENA DE BATALHA DIGITAL (100% AUTOMÁTICA NA TELA LCD)   */}
       {/* =================================================================== */}
       {subTab === 'arena' && (
         <div className="space-y-4">
@@ -33960,7 +34008,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
                   <Swords className="w-4 h-4 text-rose-400" />
-                  Arena Digital: {vpetSnapshot.nickname} vs {battleState.enemy.name}
+                  Arena Automática: {vpetSnapshot.nickname} vs {battleState.enemy.name}
                   {battleState.isSignalBonus && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">INVASOR 2x</span>
                   )}
@@ -33969,14 +34017,14 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                   {battleState.phase === 'fight' && (
                     <button
                       type="button"
-                      onClick={() => setBattleState((p) => (p ? { ...p, autoMode: !p.autoMode } : p))}
+                      onClick={() => setBattleState((p) => (p ? { ...p, fastMode: !p.fastMode } : p))}
                       className={`px-3 py-1 rounded-xl text-xs font-black border transition ${
-                        battleState.autoMode
-                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                        battleState.fastMode
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-200'
                           : 'bg-slate-950/80 border-slate-700 text-slate-300 hover:text-white'
                       }`}
                     >
-                      {battleState.autoMode ? '🤖 Auto-Luta: ON' : '🤖 Auto-Luta: OFF'}
+                      {battleState.fastMode ? '⚡ Velocidade: 2x' : '⚡ Velocidade: 1x'}
                     </button>
                   )}
                   <button
@@ -33989,7 +34037,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                 </div>
               </div>
 
-              {/* TELA LCD DE BATALHA */}
+              {/* TELA LCD DE BATALHA COM FUNDO DO COLISEU DIGITAL */}
               <div className={`rounded-3xl border-2 p-2.5 ${activeShell.bezelClass}`}>
                 <div
                   className="relative h-60 sm:h-64 rounded-2xl overflow-hidden border border-rose-500/35 bg-gradient-to-b from-[#171c2b] via-[#1b2235] to-[#0f1722] select-none"
@@ -33998,9 +34046,12 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                     backgroundSize: '16px 16px'
                   }}
                 >
+                  {/* Cenário de Fundo da Arena (public/vpet/bg_arena.png ou .jpg) */}
+                  <VpetSceneBackground kind="arena" />
+
                   {/* Barras de HP no topo da LCD */}
                   <div className="absolute top-3 inset-x-3 grid grid-cols-2 gap-4 z-20">
-                    <div className="bg-slate-950/85 border border-cyan-500/40 rounded-xl p-2 space-y-1">
+                    <div className="bg-slate-950/85 border border-cyan-500/40 rounded-xl p-2 space-y-1 backdrop-blur-[1px]">
                       <div className="flex justify-between text-[10px] font-black text-cyan-200">
                         <span className="truncate">{vpetSnapshot.nickname}</span>
                         <span>{battleState.playerHp}/{battleState.playerMaxHp} HP</span>
@@ -34012,11 +34063,11 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                         />
                       </div>
                       <div className="text-[9px] font-bold text-amber-300">
-                        Carga Especial: {'⚡'.repeat(battleState.charge)}{'○'.repeat(Math.max(0, 2 - battleState.charge))}
+                        Especial: {'⚡'.repeat(battleState.charge)}{'○'.repeat(Math.max(0, 2 - battleState.charge))}
                       </div>
                     </div>
 
-                    <div className="bg-slate-950/85 border border-rose-500/40 rounded-xl p-2 space-y-1">
+                    <div className="bg-slate-950/85 border border-rose-500/40 rounded-xl p-2 space-y-1 backdrop-blur-[1px]">
                       <div className="flex justify-between text-[10px] font-black text-rose-200">
                         <span className="truncate">{battleState.enemy.name}</span>
                         <span>{battleState.enemyHp}/{battleState.enemyMaxHp} HP</span>
@@ -34033,14 +34084,32 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                     </div>
                   </div>
 
-                  {/* Chão da Arena */}
-                  <div className="absolute bottom-0 inset-x-0 h-12 bg-gradient-to-t from-black/60 to-transparent border-t border-rose-500/20" />
+                  {/* Chão sombreado da Arena */}
+                  <div className="absolute bottom-0 inset-x-0 h-10 bg-gradient-to-t from-black/55 to-transparent" />
+
+                  {/* Número de Dano flutuando sobre quem levou o golpe */}
+                  {battleState.floatDmg && (
+                    <div
+                      key={battleState.floatDmg.key}
+                      className={`absolute bottom-28 z-30 pointer-events-none px-2.5 py-0.5 rounded-full font-black text-sm shadow-lg border ${
+                        battleState.floatDmg.side === 'enemy'
+                          ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                          : 'bg-rose-950/90 border-rose-400 text-rose-200'
+                      }`}
+                      style={{
+                        left: battleState.floatDmg.side === 'enemy' ? '76%' : '24%',
+                        animation: 'vpetFloatUp 0.9s ease-out forwards'
+                      }}
+                    >
+                      {battleState.floatDmg.text}
+                    </div>
+                  )}
 
                   {/* Projétil do Especial voando */}
                   {battleState.projectile && (
                     <div
                       className="absolute bottom-14 z-30 pointer-events-none"
-                      style={{ animation: 'vpetShot 0.65s ease-out forwards' }}
+                      style={{ animation: 'vpetShot 0.6s ease-out forwards' }}
                     >
                       <VpetAuxGif
                         src={`/vpet/${vpetSnapshot.stage.id}_fireball.gif`}
@@ -34050,58 +34119,51 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                     </div>
                   )}
 
-                  {/* Digimon do Jogador (Esquerda) */}
-                  <div className={`absolute bottom-5 left-[22%] -translate-x-1/2 z-10 transition-transform duration-200 ${battleState.playerHit ? 'scale-95 brightness-150' : ''}`}>
+                  {/* Digimon do Jogador (Esquerda — avança sozinho ao golpear!) */}
+                  <div
+                    className={`absolute bottom-4 -translate-x-1/2 z-10 transition-all duration-200 ${battleState.playerHit ? 'scale-95 brightness-150' : ''}`}
+                    style={{ left: battleState.playerLunge ? '36%' : '22%' }}
+                  >
                     <VpetSpriteImage
                       stage={vpetSnapshot.stage}
                       animState={battleState.playerAnim}
                       facing="right"
-                      className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.7)]"
+                      className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.8)]"
                     />
                   </div>
 
-                  {/* Oponente Selvagem (Direita) */}
-                  <div className={`absolute bottom-5 left-[78%] -translate-x-1/2 z-10 transition-all duration-200 ${battleState.enemyHit ? 'scale-90 brightness-200' : ''} ${battleState.enemyHp <= 0 ? 'opacity-25 grayscale' : ''}`}>
+                  {/* Oponente Selvagem (Direita — avança sozinho ao contra-atacar!) */}
+                  <div
+                    className={`absolute bottom-4 -translate-x-1/2 z-10 transition-all duration-200 ${battleState.enemyHit ? 'scale-90 brightness-200' : ''} ${battleState.enemyHp <= 0 ? 'opacity-25 grayscale' : ''}`}
+                    style={{ left: battleState.enemyLunge ? '64%' : '78%' }}
+                  >
                     <VpetEnemySprite
                       enemy={battleState.enemy}
                       facing="left"
-                      className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.7)]"
+                      className="w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.8)]"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Log de Combate */}
+              {/* Log de Combate Automático */}
               <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 text-xs font-bold text-slate-200 text-center">
                 {battleState.log}
               </div>
 
-              {/* Botões de Combate */}
+              {/* Barra inferior: Em combate automático ou Botões pós-luta */}
               {battleState.phase === 'fight' ? (
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-slate-950/75 border border-rose-500/30 text-xs text-slate-300">
+                  <span className="flex items-center gap-2 font-bold text-cyan-200">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+                    Batalha automática em andamento — {vpetSnapshot.nickname} ataca e carrega {vpetSnapshot.stage.attackName} sozinho!
+                  </span>
                   <button
                     type="button"
-                    disabled={battleState.turnBusy || battleState.autoMode}
-                    onClick={() => executeBattleTurn('attack')}
-                    className="py-3 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow"
+                    onClick={() => setBattleState((p) => (p ? { ...p, fastMode: !p.fastMode } : p))}
+                    className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-black text-[11px]"
                   >
-                    <Swords className="w-4 h-4" /> Atacar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={battleState.turnBusy || battleState.autoMode || battleState.charge < 2}
-                    onClick={() => executeBattleTurn('special')}
-                    className="py-3 px-3 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 hover:brightness-110 disabled:opacity-35 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow"
-                  >
-                    <Flame className="w-4 h-4" /> {vpetSnapshot.stage.attackName}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={battleState.turnBusy || battleState.autoMode}
-                    onClick={() => executeBattleTurn('defend')}
-                    className="py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-600 text-slate-100 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5"
-                  >
-                    <Shield className="w-4 h-4" /> Defender
+                    {battleState.fastMode ? 'Velocidade Normal (1x)' : 'Acelerar Luta (2x) ⚡'}
                   </button>
                 </div>
               ) : (
@@ -34128,10 +34190,10 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
-                    <Swords className="w-4 h-4 text-rose-400" /> Arena de Batalha Digital
+                    <Swords className="w-4 h-4 text-rose-400" /> Arena de Batalha Digital (Automática)
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Enfrente Digimons selvagens para ganhar <strong>Vitórias</strong> (requisito de evolução), <strong>Vínculo</strong> e <strong>Digi-Moedas</strong>!
+                    Escolha o adversário e assista seu parceiro lutar automaticamente para ganhar <strong>Vitórias</strong>, <strong>Vínculo</strong> e <strong>Digi-Moedas</strong>!
                   </p>
                 </div>
                 <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-200">
@@ -34139,7 +34201,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {VPET_ARENA_OPPONENTS.map((opp) => {
                   const tough = opp.tier > vpetSnapshot.stageIdx;
                   return (
@@ -34150,8 +34212,8 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-14 h-14 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0 overflow-hidden">
-                          <VpetEnemySprite enemy={opp} className="w-12 h-12 object-contain" />
+                        <div className="w-16 h-16 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0 overflow-hidden">
+                          <VpetEnemySprite enemy={opp} className="w-14 h-14 object-contain" />
                         </div>
                         <div className="min-w-0">
                           <div className="text-xs font-black text-white truncate">{opp.name}</div>
@@ -34172,7 +34234,7 @@ function DigiviceVpetSection({ vpetSnapshot, initialSubTab = 'care', user, onUpd
                         onClick={() => startArenaBattle(opp, false)}
                         className="w-full py-2 rounded-xl bg-gradient-to-r from-rose-600 to-orange-500 hover:brightness-110 text-white font-black text-xs shadow"
                       >
-                        ⚔️ Desafiar
+                        ⚔️ Desafiar (Auto-Luta)
                       </button>
                     </div>
                   );
