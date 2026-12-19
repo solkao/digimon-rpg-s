@@ -51,20 +51,28 @@ const LOCAL_SHEETS_KEY = 'digimon_rpg_s_local_sheets_v1';
 const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
 const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
 const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
+const VPET_SEASON_VERSION = 'vpet_s2_2027_reset';
 const LOCAL_VPET_KEY = 'digimon_rpg_s_vpet_v1';
 const LOCAL_VPET_MINI_KEY = 'digimon_rpg_s_vpet_mini_collapsed_v1';
 const LOCAL_VPET_PVP_KEY = 'digimon_rpg_s_vpet_pvp_roster_v1';
 const VPET_PVP_REMATCH_COOLDOWN_MS = 10 * 60 * 1000; // 10 min p/ contar Troféus contra o mesmo rival
 const VPET_DOC_ID = '__digivice_vpet__';
 const VPET_DAILY_COIN_CAP = 50;
+const VPET_CARE_XP_DAILY_CAP = 6; // Máx. 6 ações de cuidado com XP por dia
+const VPET_ATTR_RESET_COOLDOWN_MS = 7 * 86400000; // Reset gratuito 1x a cada 7 dias
+const VPET_PVE_ENEMY_SCALE = 0.78; // Rebalanceamento PvE 2.0 (Arena + Dungeons)
 const VPET_SIGNAL_COOLDOWN_MS = 3 * 3600000; // Sinal aleatório a cada 3 horas
+const VPET_PRIMARY_STAT_LABELS = { forca: 'FOR', espirito: 'ESP', agilidade: 'AGI', resistencia: 'RES' };
 
-// Tabela de XP do V-Pet Mini-RPG (Nv. 1 a 20 — Marcos de Evolução Oficiais do Digimon RPG S: Nv. 5 / 10 / 15)
+const isVpetCurrentSeason = (raw) => Boolean(raw && typeof raw === 'object' && raw.seasonVersion === VPET_SEASON_VERSION);
+const needsVpetSeasonReset = (raw) => Boolean(raw && typeof raw === 'object' && raw.seasonVersion !== VPET_SEASON_VERSION);
+
+// Tabela de XP 2.0 do V-Pet Mini-RPG (Nv. 1 a 20 — Marcos de Evolução Oficiais: Nv. 5 / 10 / 15)
 const VPET_XP_TABLE = {
-  1: 0, 2: 80, 3: 190, 4: 330, 5: 500,
-  6: 710, 7: 960, 8: 1260, 9: 1610, 10: 2020,
-  11: 2500, 12: 3050, 13: 3680, 14: 4400, 15: 5200,
-  16: 6100, 17: 7100, 18: 8200, 19: 9400, 20: 10800
+  1: 0, 2: 250, 3: 600, 4: 1050, 5: 1600,
+  6: 2450, 7: 3600, 8: 5050, 9: 6850, 10: 9000,
+  11: 11800, 12: 15100, 13: 18900, 14: 23200, 15: 28000,
+  16: 33600, 17: 39800, 18: 46600, 19: 54000, 20: 62000
 };
 
 const getVpetLevelFromXp = (rawXp) => {
@@ -88,6 +96,7 @@ const VPET_STARTER_LINES = {
     tagline: 'Coragem • Vacina',
     type: 'Vacina',
     element: 'Fogo',
+    primaryStat: 'forca',
     baseAttrs: { forca: 3, espirito: 2, agilidade: 2, resistencia: 2 },
     badgeClass: 'from-amber-400 to-orange-500 text-slate-950',
     cardBorder: 'border-orange-400/70 bg-gradient-to-b from-orange-950/55 via-slate-900/95 to-slate-950',
@@ -100,17 +109,17 @@ const VPET_STARTER_LINES = {
       },
       {
         id: 'greymon', name: 'Greymon', apiName: 'Greymon', stageLabel: 'Campeão (Champion)',
-        type: 'Vacina', element: 'Fogo', reqLevel: 5, stageAttrBonus: 2, hpBonus: 24, evolveReward: 50,
+        type: 'Vacina', element: 'Fogo', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
         attackName: 'Mega Chama', projectile: '🔥', accent: 'from-orange-500 to-red-500'
       },
       {
         id: 'metalgreymon', name: 'MetalGreymon', apiName: 'MetalGreymon', stageLabel: 'Perfeito (Ultimate)',
-        type: 'Vacina', element: 'Fogo', reqLevel: 10, stageAttrBonus: 4, hpBonus: 54, evolveReward: 100,
+        type: 'Vacina', element: 'Fogo', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
         attackName: 'Giga Destruidor', projectile: '🚀', accent: 'from-cyan-400 to-orange-500'
       },
       {
         id: 'wargreymon', name: 'WarGreymon', apiName: 'WarGreymon', stageLabel: 'Mega (Lendário)',
-        type: 'Vacina', element: 'Fogo', reqLevel: 15, stageAttrBonus: 6, hpBonus: 92, evolveReward: 200,
+        type: 'Vacina', element: 'Fogo', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
         attackName: 'Força Terra', projectile: '☀️', accent: 'from-yellow-400 via-orange-500 to-rose-500'
       }
     ]
@@ -121,6 +130,7 @@ const VPET_STARTER_LINES = {
     tagline: 'Amizade • Data',
     type: 'Data',
     element: 'Gelo',
+    primaryStat: 'agilidade',
     baseAttrs: { forca: 2, espirito: 3, agilidade: 3, resistencia: 1 },
     badgeClass: 'from-sky-400 to-indigo-500 text-slate-950',
     cardBorder: 'border-sky-400/70 bg-gradient-to-b from-sky-950/55 via-slate-900/95 to-slate-950',
@@ -133,17 +143,17 @@ const VPET_STARTER_LINES = {
       },
       {
         id: 'garurumon', name: 'Garurumon', apiName: 'Garurumon', stageLabel: 'Campeão (Champion)',
-        type: 'Data', element: 'Gelo', reqLevel: 5, stageAttrBonus: 2, hpBonus: 24, evolveReward: 50,
+        type: 'Data', element: 'Gelo', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
         attackName: 'Uivo Explosivo', projectile: '❄️', accent: 'from-cyan-400 to-blue-600'
       },
       {
         id: 'weregarurumon', name: 'WereGarurumon', apiName: 'WereGarurumon', stageLabel: 'Perfeito (Ultimate)',
-        type: 'Data', element: 'Gelo', reqLevel: 10, stageAttrBonus: 4, hpBonus: 54, evolveReward: 100,
+        type: 'Data', element: 'Gelo', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
         attackName: 'Garra do Lobo', projectile: '⚡', accent: 'from-indigo-400 to-amber-400'
       },
       {
         id: 'metalgarurumon', name: 'MetalGarurumon', apiName: 'MetalGarurumon', stageLabel: 'Mega (Lendário)',
-        type: 'Data', element: 'Gelo', reqLevel: 15, stageAttrBonus: 6, hpBonus: 92, evolveReward: 200,
+        type: 'Data', element: 'Gelo', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
         attackName: 'Garuru Tomahawk', projectile: '🚀', accent: 'from-blue-400 via-cyan-300 to-amber-400'
       }
     ]
@@ -154,6 +164,7 @@ const VPET_STARTER_LINES = {
     tagline: 'Bravura • Vírus',
     type: 'Vírus',
     element: 'Fogo',
+    primaryStat: 'forca',
     baseAttrs: { forca: 3, espirito: 2, agilidade: 1, resistencia: 3 },
     badgeClass: 'from-rose-500 to-red-600 text-white',
     cardBorder: 'border-rose-500/70 bg-gradient-to-b from-rose-950/55 via-slate-900/95 to-slate-950',
@@ -166,17 +177,17 @@ const VPET_STARTER_LINES = {
       },
       {
         id: 'growlmon', name: 'Growlmon', apiName: 'Growmon', stageLabel: 'Campeão (Champion)',
-        type: 'Vírus', element: 'Fogo', reqLevel: 5, stageAttrBonus: 2, hpBonus: 24, evolveReward: 50,
+        type: 'Vírus', element: 'Fogo', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
         attackName: 'Chama Exaustora', projectile: '🔥', accent: 'from-rose-500 to-red-600'
       },
       {
         id: 'wargrowlmon', name: 'WarGrowlmon', apiName: 'MegaloGrowmon', stageLabel: 'Perfeito (Ultimate)',
-        type: 'Vírus', element: 'Fogo', reqLevel: 10, stageAttrBonus: 4, hpBonus: 54, evolveReward: 100,
+        type: 'Vírus', element: 'Fogo', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
         attackName: 'Detonador Atômico', projectile: '☢️', accent: 'from-red-500 via-pink-500 to-slate-300'
       },
       {
         id: 'gallantmon', name: 'Gallantmon', apiName: 'Dukemon', stageLabel: 'Mega (Cavaleiro Real)',
-        type: 'Vírus', element: 'Luz', reqLevel: 15, stageAttrBonus: 6, hpBonus: 92, evolveReward: 200,
+        type: 'Vírus', element: 'Luz', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
         attackName: 'Sabre Real', projectile: '⚔️', accent: 'from-rose-500 via-yellow-400 to-cyan-300'
       }
     ]
@@ -187,6 +198,7 @@ const VPET_STARTER_LINES = {
     tagline: 'Milagre • Livre',
     type: 'Livre',
     element: 'Trovão',
+    primaryStat: 'agilidade',
     baseAttrs: { forca: 3, espirito: 2, agilidade: 3, resistencia: 1 },
     badgeClass: 'from-blue-400 to-cyan-400 text-slate-950',
     cardBorder: 'border-blue-400/70 bg-gradient-to-b from-blue-950/55 via-slate-900/95 to-slate-950',
@@ -199,17 +211,17 @@ const VPET_STARTER_LINES = {
       },
       {
         id: 'exveemon', name: 'ExVeemon', apiName: 'XV-mon', stageLabel: 'Campeão (Champion)',
-        type: 'Livre', element: 'Trovão', reqLevel: 5, stageAttrBonus: 2, hpBonus: 24, evolveReward: 50,
+        type: 'Livre', element: 'Trovão', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
         attackName: 'Laser X', projectile: '⚡', accent: 'from-sky-400 to-amber-400'
       },
       {
         id: 'paildramon', name: 'Paildramon', apiName: 'Paildramon', stageLabel: 'Perfeito (Ultimate)',
-        type: 'Livre', element: 'Metal', reqLevel: 10, stageAttrBonus: 4, hpBonus: 54, evolveReward: 100,
+        type: 'Livre', element: 'Metal', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
         attackName: 'Desperado Blaster', projectile: '💥', accent: 'from-emerald-400 via-blue-500 to-red-500'
       },
       {
         id: 'imperialdramon', name: 'Imperialdramon', apiName: 'Imperialdramon: Fighter Mode', stageLabel: 'Mega (Modo Lutador)',
-        type: 'Livre', element: 'Luz', reqLevel: 15, stageAttrBonus: 6, hpBonus: 92, evolveReward: 200,
+        type: 'Livre', element: 'Luz', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
         attackName: 'Laser Positrônico', projectile: '☀️', accent: 'from-blue-400 via-amber-400 to-rose-500'
       }
     ]
@@ -230,6 +242,12 @@ const getVpetStarterMeta = (speciesLine) =>
 const getVpetLine = (speciesLine) =>
   getVpetStarterMeta(speciesLine).stages;
 
+const scaleVpetPveEnemy = (e) => ({
+  ...e,
+  hp: Math.max(12, Math.round((Number(e.hp) || 30) * VPET_PVE_ENEMY_SCALE)),
+  atk: Math.max(4, Math.round((Number(e.atk) || 8) * VPET_PVE_ENEMY_SCALE))
+});
+
 const VPET_ARENA_OPPONENTS = [
   { id: 'goblimon', name: 'Goblimon', apiName: 'Goblimon', stageLabel: 'Novato', level: 1, tier: 0, type: 'Vírus', element: 'Terra', hp: 36, atk: 9, def: 1, xp: 35, coins: 10, bond: 8, energyCost: 15, attackName: 'Bomba Gobli', emoji: '💣' },
   { id: 'impmon', name: 'Impmon', apiName: 'Impmon', stageLabel: 'Novato', level: 3, tier: 0, type: 'Vírus', element: 'Fogo', hp: 48, atk: 12, def: 2, xp: 52, coins: 12, bond: 10, energyCost: 15, attackName: 'Bola de Fogo Sombria', emoji: '🔥' },
@@ -240,21 +258,21 @@ const VPET_ARENA_OPPONENTS = [
   { id: 'blackweregarurumon', name: 'BlackWereGarurumon', apiName: 'WereGarurumon (Black)', stageLabel: 'Perfeito', level: 12, tier: 2, type: 'Vírus', element: 'Trevas', hp: 186, atk: 33, def: 7, xp: 245, coins: 28, bond: 26, energyCost: 25, attackName: 'Garra Sombria', emoji: '🐺' },
   { id: 'blackmetalgarurumon', name: 'BlackMetalGarurumon', apiName: 'MetalGarurumon (Black)', stageLabel: 'Mega', level: 15, tier: 3, type: 'Vírus', element: 'Gelo', hp: 255, atk: 42, def: 9, xp: 350, coins: 35, bond: 35, energyCost: 28, attackName: 'Míssil Congelante X', emoji: '❄️' },
   { id: 'blackwargreymon', name: 'BlackWarGreymon', apiName: 'BlackWarGreymon', stageLabel: 'Mega', level: 18, tier: 3, type: 'Vírus', element: 'Trevas', hp: 305, atk: 48, def: 11, xp: 460, coins: 40, bond: 40, energyCost: 30, attackName: 'Força Terra Sombria', emoji: '🌑' }
-];
+].map(scaleVpetPveEnemy);
 
 const VPET_EXPEDITIONS = [
-  { id: 'file_island', name: 'Ilha Arquivo', durationHours: 2, xp: 75, coins: 12, bond: 12, energyCost: 12, emoji: '🏝️', desc: 'Patrulha rápida pelas praias e florestas de dados iniciais.' },
-  { id: 'gear_savanna', name: 'Savana de Engrenagens', durationHours: 4, xp: 165, coins: 22, bond: 24, energyCost: 18, emoji: '⚙️', desc: 'Exploração intermediária entre engrenagens digitais e ruínas.' },
-  { id: 'spiral_mountain', name: 'Montanha Espiral', durationHours: 8, xp: 340, coins: 38, bond: 42, energyCost: 25, emoji: '⛰️', desc: 'Expedição longa de alto risco com grande recompensa de XP e Vínculo.' }
+  { id: 'file_island', name: 'Ilha Arquivo', durationHours: 2, xp: 35, coins: 12, bond: 12, energyCost: 12, emoji: '🏝️', desc: 'Patrulha rápida pelas praias e florestas de dados iniciais.' },
+  { id: 'gear_savanna', name: 'Savana de Engrenagens', durationHours: 4, xp: 80, coins: 22, bond: 24, energyCost: 18, emoji: '⚙️', desc: 'Exploração intermediária entre engrenagens digitais e ruínas.' },
+  { id: 'spiral_mountain', name: 'Montanha Espiral', durationHours: 8, xp: 150, coins: 38, bond: 42, energyCost: 25, emoji: '⛰️', desc: 'Expedição longa de alto risco com grande recompensa de XP e Vínculo.' }
 ];
 
 const VPET_DAILY_QUESTS = [
-  { id: 'care', title: 'Cuidador Dedicado', target: 2, field: 'dailyCareCount', xp: 45, coins: 10, bond: 10, desc: 'Alimente ou limpe seu parceiro 2x hoje.' },
-  { id: 'train', title: 'Treino no Digivice', target: 1, field: 'dailyTrainCount', xp: 55, coins: 10, bond: 10, desc: 'Conclua 1 sessão de Treino hoje.' },
-  { id: 'battle', title: 'Combate Digital', target: 1, field: 'dailyBattleWins', xp: 75, coins: 15, bond: 15, desc: 'Vença 1 batalha na Arena Digital hoje.' }
+  { id: 'care', title: 'Cuidador Dedicado', target: 2, field: 'dailyCareCount', xp: 25, coins: 10, bond: 10, desc: 'Alimente ou limpe seu parceiro 2x hoje.' },
+  { id: 'train', title: 'Treino no Digivice', target: 1, field: 'dailyTrainCount', xp: 30, coins: 10, bond: 10, desc: 'Conclua 1 sessão de Treino hoje.' },
+  { id: 'battle', title: 'Combate Digital', target: 1, field: 'dailyBattleWins', xp: 40, coins: 15, bond: 15, desc: 'Vença 1 batalha na Arena Digital hoje.' }
 ];
 
-// Plug-ins & Chips de Equipamento do V-Pet RPG (3 Slots: Ataque, Defesa e Tático)
+// Plug-ins & Chips de Equipamento do V-Pet RPG 2.0 (3 Slots: Ataque, Defesa e Tático — 14 Chips)
 const VPET_GEAR_SLOTS = [
   { id: 'attack', label: 'Slot 1 • Plug-in de Ataque', short: 'Ataque', icon: '⚔️' },
   { id: 'defense', label: 'Slot 2 • Placa Defensiva', short: 'Defesa', icon: '🛡️' },
@@ -262,66 +280,119 @@ const VPET_GEAR_SLOTS = [
 ];
 
 const VPET_GEAR_ITEMS = [
+  // Slot 1: Ataque
   {
-    id: 'atk_garra_1', slot: 'attack', tier: 'Comum', name: 'Plug-in de Garra Mk.I', price: 40, emoji: '🗡️',
-    bonuses: { forca: 2, espirito: 0, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
-    desc: '+2 FOR nos golpes físicos do seu Digimon.'
+    id: 'claw_mk1', slot: 'attack', tier: 'Comum', name: 'Garra Mk.I', price: 150, emoji: '🗡️',
+    bonuses: { forca: 1, espirito: 0, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
+    special: {},
+    desc: '+1 FOR nos golpes físicos do seu Digimon.'
   },
   {
-    id: 'atk_plasma_1', slot: 'attack', tier: 'Comum', name: 'Chip de Plasma Mk.I', price: 40, emoji: '🔮',
+    id: 'plasma_mk1', slot: 'attack', tier: 'Comum', name: 'Plasma Mk.I', price: 150, emoji: '🔮',
+    bonuses: { forca: 0, espirito: 1, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
+    special: {},
+    desc: '+1 ESP para fortalecer ataques especiais e projéteis.'
+  },
+  {
+    id: 'solar_fury_mk2', slot: 'attack', tier: 'Raro', name: 'Fúria Solar Mk.II', price: 380, emoji: '🔥',
+    bonuses: { forca: 2, espirito: 1, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
+    special: {},
+    desc: '+2 FOR e +1 ESP em batalha.'
+  },
+  {
+    id: 'spirit_condenser', slot: 'attack', tier: 'Épico', isNew: true, name: 'Condensador de Espírito', price: 750, emoji: '⚡',
     bonuses: { forca: 0, espirito: 2, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
-    desc: '+2 ESP para fortalecer ataques especiais e projéteis.'
+    special: { startChargeBonus: 1 },
+    desc: '+2 ESP e inicia a batalha com +1 carga de Especial (Especial pronto no 1º turno!).'
   },
   {
-    id: 'atk_furia_2', slot: 'attack', tier: 'Raro', name: 'Plug-in Fúria Solar Mk.II', price: 110, emoji: '🔥',
-    bonuses: { forca: 3, espirito: 2, agilidade: 0, resistencia: 0, hp: 0, crit: 3, xpPct: 0 },
-    desc: '+3 FOR, +2 ESP e +3% Crítico em batalha.'
+    id: 'armor_breaker_blade', slot: 'attack', tier: 'Épico', isNew: true, name: 'Lâmina Quebra-Blindagem', price: 780, emoji: '⚔️',
+    bonuses: { forca: 2, espirito: 0, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
+    special: { physIgnoreDefPct: 35 },
+    desc: '+2 FOR e golpes físicos ignoram 35% da DEF do inimigo.'
   },
   {
-    id: 'atk_dramon_3', slot: 'attack', tier: 'Épico', name: 'Núcleo Dramon Killer', price: 220, emoji: '⚔️',
-    bonuses: { forca: 5, espirito: 4, agilidade: 1, resistencia: 0, hp: 0, crit: 5, xpPct: 0 },
-    desc: '+5 FOR, +4 ESP, +1 AGI e +5% Crítico. Elite da Arena!'
+    id: 'dramon_killer_core', slot: 'attack', tier: 'Épico', name: 'Núcleo Dramon Killer', price: 820, emoji: '🐉',
+    bonuses: { forca: 3, espirito: 2, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
+    special: {},
+    desc: '+3 FOR e +2 ESP. Poder ofensivo bruto de elite!'
+  },
+  // Slot 2: Defesa
+  {
+    id: 'bronze_plate', slot: 'defense', tier: 'Comum', name: 'Placa Bronze', price: 150, emoji: '🛡️',
+    bonuses: { forca: 0, espirito: 0, agilidade: 0, resistencia: 1, hp: 10, crit: 0, xpPct: 0 },
+    special: {},
+    desc: '+1 RES e +10 PV Máximo para segurar golpes.'
   },
   {
-    id: 'def_bronze_1', slot: 'defense', tier: 'Comum', name: 'Placa Bronze Digital', price: 40, emoji: '🛡️',
-    bonuses: { forca: 0, espirito: 0, agilidade: 0, resistencia: 2, hp: 10, crit: 0, xpPct: 0 },
-    desc: '+2 RES e +10 PV Máximo para segurar golpes pesados.'
+    id: 'silver_digizoid', slot: 'defense', tier: 'Raro', name: 'Armadura Digizoid Prata', price: 380, emoji: '⚙️',
+    bonuses: { forca: 0, espirito: 0, agilidade: 0, resistencia: 2, hp: 24, crit: 0, xpPct: 0 },
+    special: {},
+    desc: '+2 RES e +24 PV Máximo.'
   },
   {
-    id: 'def_digizoid_2', slot: 'defense', tier: 'Raro', name: 'Armadura Digizoid Prata', price: 110, emoji: '⚙️',
-    bonuses: { forca: 0, espirito: 0, agilidade: 1, resistencia: 4, hp: 24, crit: 0, xpPct: 0 },
-    desc: '+4 RES, +1 AGI e +24 PV Máximo.'
+    id: 'regen_core', slot: 'defense', tier: 'Épico', isNew: true, name: 'Núcleo Regenerativo', price: 800, emoji: '💚',
+    bonuses: { forca: 0, espirito: 0, agilidade: 0, resistencia: 2, hp: 20, crit: 0, xpPct: 0 },
+    special: { endTurnHealPct: 4 },
+    desc: '+2 RES, +20 PV e regenera 4% do PV Máximo ao fim de cada turno!'
   },
   {
-    id: 'def_aegis_3', slot: 'defense', tier: 'Épico', name: 'Égide Chrome Digizoid', price: 220, emoji: '👑',
-    bonuses: { forca: 0, espirito: 1, agilidade: 1, resistencia: 6, hp: 45, crit: 0, xpPct: 0 },
-    desc: '+6 RES, +1 ESP, +1 AGI e +45 PV Máximo.'
+    id: 'chrome_digizoid_aegis', slot: 'defense', tier: 'Épico', name: 'Égide Chrome Digizoid', price: 820, emoji: '👑',
+    bonuses: { forca: 0, espirito: 0, agilidade: 0, resistencia: 3, hp: 45, crit: 0, xpPct: 0 },
+    special: {},
+    desc: '+3 RES e +45 PV Máximo. A maior blindagem digital!'
+  },
+  // Slot 3: Tático
+  {
+    id: 'speed_plugin', slot: 'tactical', tier: 'Comum', name: 'Plug-in Velocidade', price: 180, emoji: '💨',
+    bonuses: { forca: 0, espirito: 0, agilidade: 1, resistencia: 0, hp: 0, crit: 4, xpPct: 0 },
+    special: {},
+    desc: '+1 AGI (esquiva/iniciativa) e +4% chance de Crítico.'
   },
   {
-    id: 'tac_vel_1', slot: 'tactical', tier: 'Comum', name: 'Plug-in de Velocidade', price: 45, emoji: '💨',
-    bonuses: { forca: 0, espirito: 0, agilidade: 2, resistencia: 0, hp: 0, crit: 5, xpPct: 0 },
-    desc: '+2 AGI (esquiva) e +5% chance de Crítico.'
+    id: 'digital_target_lens', slot: 'tactical', tier: 'Raro', isNew: true, name: 'Lente de Mira Digital', price: 400, emoji: '🎯',
+    bonuses: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 },
+    special: { ignoreEnemyDodgePct: 50 },
+    desc: 'Ignora 50% da esquiva dos oponentes no PvP e Arena!'
   },
   {
-    id: 'tac_visor_2', slot: 'tactical', tier: 'Raro', name: 'Visor de Sintonia XP', price: 120, emoji: '📡',
-    bonuses: { forca: 0, espirito: 2, agilidade: 2, resistencia: 0, hp: 0, crit: 3, xpPct: 12 },
-    desc: '+2 AGI, +2 ESP, +3% Crítico e +12% XP em tudo!'
+    id: 'sync_xp_visor', slot: 'tactical', tier: 'Raro', name: 'Visor de Sintonia XP', price: 450, emoji: '📡',
+    bonuses: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 5 },
+    special: {},
+    desc: '+5% de XP bônus em todas as atividades do Digivice.'
   },
   {
-    id: 'tac_xproto_3', slot: 'tactical', tier: 'Épico', name: 'Chip Anticorpo X-Proto', price: 240, emoji: '🧬',
-    bonuses: { forca: 2, espirito: 2, agilidade: 4, resistencia: 1, hp: 15, crit: 10, xpPct: 18 },
-    desc: '+4 AGI, +2 FOR/ESP, +1 RES, +15 PV, +10% Crítico e +18% XP!'
+    id: 'x_proto_chip', slot: 'tactical', tier: 'Épico', name: 'Chip Anticorpo X-Proto', price: 900, emoji: '🧬',
+    bonuses: { forca: 0, espirito: 0, agilidade: 2, resistencia: 0, hp: 0, crit: 6, xpPct: 8 },
+    special: {},
+    desc: '+2 AGI, +6% Crítico e +8% XP em todas as batalhas!'
   }
 ];
 
 const VPET_CONSUMABLES = [
   {
-    id: 'cons_battery', name: 'Bateria Digital', price: 15, emoji: '🔋',
-    desc: 'Restaura +50% de Energia instantaneamente para continuar lutando na Arena.'
+    id: 'supreme_meat', name: 'Carne Suprema', price: 35, dailyLimit: null, emoji: '🥩',
+    desc: 'Enche Fome para 100% e concede +20% Felicidade imediatamente (sem XP).'
   },
   {
-    id: 'cons_super_meat', name: 'Carne Suprema', price: 12, emoji: '🥩',
-    desc: 'Enche Fome para 100%, +25% Felicidade e +25 XP imediatos.'
+    id: 'hygiene_spray_pro', name: 'Spray Higienizador Pro', price: 45, dailyLimit: null, emoji: '🧴',
+    desc: 'Higiene 100%, limpa sujeira e protege contra sujeira/cocô por 12 horas!'
+  },
+  {
+    id: 'digital_battery', name: 'Bateria Digital', price: 60, dailyLimit: 2, emoji: '🔋',
+    desc: 'Restaura +40% de Energia instantaneamente (limite: 2 por dia).'
+  },
+  {
+    id: 'sync_ampoule', name: 'Ampola de Sintonia', price: 80, dailyLimit: 1, emoji: '🧪',
+    desc: 'Concede +25 de Vínculo com seu parceiro (limite: 1 por dia).'
+  },
+  {
+    id: 'extra_portal_key', name: 'Chave de Portal Extra', price: 100, dailyLimit: 1, emoji: '🔑',
+    desc: '+1 Chave de Portal para abrir uma Dungeon adicional hoje (limite: 1 por dia).'
+  },
+  {
+    id: 'reconfig_chip', name: 'Chip de Reconfiguração', price: 150, dailyLimit: null, emoji: '🔄',
+    desc: 'Reseta seus Pontos de Atributo imediatamente, ignorando o cooldown de 7 dias.'
   }
 ];
 
@@ -342,7 +413,7 @@ const VPET_SHELLS = [
   {
     id: 'd3_orange',
     name: 'D-3 Coragem',
-    price: 60,
+    price: 250,
     desc: 'Acabamento solar inspirado no Brasão da Coragem.',
     bodyClass: 'from-orange-950/95 via-amber-950/85 to-slate-950 border-orange-400/70',
     bezelClass: 'border-amber-400/50 bg-slate-950/90',
@@ -355,7 +426,7 @@ const VPET_SHELLS = [
   {
     id: 'dark_crimson',
     name: 'D-Ark Carmesim',
-    price: 90,
+    price: 350,
     desc: 'Visual tático rubi para domadores de linha de frente.',
     bodyClass: 'from-rose-950/95 via-slate-900 to-slate-950 border-rose-500/70',
     bezelClass: 'border-rose-400/50 bg-slate-950/90',
@@ -368,7 +439,7 @@ const VPET_SHELLS = [
   {
     id: 'dtector_violet',
     name: 'D-Tector Frontier',
-    price: 110,
+    price: 450,
     desc: 'Carcaça espiritual violeta & ciano dos Guerreiros Escolhidos.',
     bodyClass: 'from-indigo-950/95 via-purple-950/85 to-slate-950 border-purple-400/70',
     bezelClass: 'border-purple-400/50 bg-slate-950/90',
@@ -381,7 +452,7 @@ const VPET_SHELLS = [
   {
     id: 'royal_gold',
     name: 'Royal Knight Dourado',
-    price: 180,
+    price: 650,
     desc: 'Edição de prestígio folheada a Chrome Digizoid Dourado.',
     bodyClass: 'from-amber-900/80 via-yellow-950/85 to-slate-950 border-yellow-300/80',
     bezelClass: 'border-yellow-300/60 bg-slate-950/95',
@@ -408,7 +479,7 @@ const VPET_TOKEN_FRAMES = [
   {
     id: 'flame_aura',
     name: 'Aura Chama Solar',
-    price: 80,
+    price: 300,
     desc: 'Halo flamejante laranja/dourado ao redor do seu token no VTT.',
     borderColor: '#f97316',
     glow: '0 0 14px rgba(249,115,22,0.85), 0 0 26px rgba(250,204,21,0.45)',
@@ -419,7 +490,7 @@ const VPET_TOKEN_FRAMES = [
   {
     id: 'cyber_glitch',
     name: 'Código Matrix',
-    price: 100,
+    price: 400,
     desc: 'Energia digital verde/ciano de hacker da Rede no seu token.',
     borderColor: '#10b981',
     glow: '0 0 14px rgba(16,185,129,0.85), 0 0 26px rgba(34,211,238,0.45)',
@@ -430,7 +501,7 @@ const VPET_TOKEN_FRAMES = [
   {
     id: 'x_antibody',
     name: 'Selo Anticorpo X',
-    price: 140,
+    price: 550,
     desc: 'Aura carmesim e violeta inspirada no Programa X.',
     borderColor: '#e11d48',
     glow: '0 0 15px rgba(225,29,72,0.9), 0 0 28px rgba(168,85,247,0.55)',
@@ -441,7 +512,7 @@ const VPET_TOKEN_FRAMES = [
   {
     id: 'royal_crown',
     name: 'Brasão da Guilda',
-    price: 200,
+    price: 750,
     desc: 'Moldura dourada reluzente de guardião veterano no VTT.',
     borderColor: '#facc15',
     glow: '0 0 16px rgba(250,204,21,0.95), 0 0 30px rgba(255,255,255,0.45)',
@@ -484,6 +555,7 @@ const buildVpetPvpProfilePayload = (snap, userObj, nowMs = Date.now()) => {
   return {
     id: `vpet_pvp_${userObj.uid}`,
     recordKind: 'vpet_pvp_profile',
+    seasonVersion: VPET_SEASON_VERSION,
     authorId: userObj.uid,
     tamerName: fallbackName.slice(0, 28),
     speciesLine: snap.speciesLine || 'agumon',
@@ -514,6 +586,7 @@ const buildVpetPvpProfilePayload = (snap, userObj, nowMs = Date.now()) => {
     equippedTokenFrame: snap.equippedTokenFrame || 'none',
     equippedShell: snap.equippedShell || 'classic_cyan',
     equippedGear: snap.equippedGear || { attack: '', defense: '', tactical: '' },
+    gearSpecials: snap.gearSpecials || { ignoreEnemyDodgePct: 0, startChargeBonus: 0, physIgnoreDefPct: 0, endTurnHealPct: 0 },
     pvpRating: Math.max(800, Math.floor(Number(snap.pvpRating) || 1000)),
     pvpWins: Math.max(0, Math.floor(Number(snap.pvpWins) || 0)),
     pvpLosses: Math.max(0, Math.floor(Number(snap.pvpLosses) || 0)),
@@ -576,11 +649,11 @@ const VPET_DUNGEONS = [
       }
     ],
     rewards: {
-      xp: 165,
+      xp: 75,
       coins: 22,
       bond: 22,
       dropChance: 0.35,
-      dropPool: ['atk_garra_1', 'atk_plasma_1', 'def_bronze_1', 'tac_vel_1']
+      dropPool: ['claw_mk1', 'plasma_mk1', 'bronze_plate', 'speed_plugin']
     }
   },
   {
@@ -623,11 +696,11 @@ const VPET_DUNGEONS = [
       }
     ],
     rewards: {
-      xp: 330,
+      xp: 135,
       coins: 32,
       bond: 32,
       dropChance: 0.45,
-      dropPool: ['atk_furia_2', 'def_digizoid_2', 'tac_visor_2']
+      dropPool: ['solar_fury_mk2', 'silver_digizoid', 'digital_target_lens', 'sync_xp_visor']
     }
   },
   {
@@ -669,11 +742,11 @@ const VPET_DUNGEONS = [
       }
     ],
     rewards: {
-      xp: 580,
+      xp: 220,
       coins: 44,
       bond: 46,
       dropChance: 0.55,
-      dropPool: ['atk_furia_2', 'def_digizoid_2', 'tac_visor_2', 'atk_dramon_3']
+      dropPool: ['solar_fury_mk2', 'silver_digizoid', 'digital_target_lens', 'sync_xp_visor', 'spirit_condenser', 'armor_breaker_blade']
     }
   },
   {
@@ -716,14 +789,17 @@ const VPET_DUNGEONS = [
       }
     ],
     rewards: {
-      xp: 940,
+      xp: 340,
       coins: 60,
       bond: 68,
       dropChance: 0.72,
-      dropPool: ['atk_dramon_3', 'def_aegis_3', 'tac_xproto_3']
+      dropPool: ['spirit_condenser', 'armor_breaker_blade', 'regen_core', 'dramon_killer_core', 'chrome_digizoid_aegis', 'x_proto_chip']
     }
   }
-];
+].map((dg) => ({
+  ...dg,
+  waves: dg.waves.map((w) => ({ ...w, enemies: w.enemies.map(scaleVpetPveEnemy) }))
+}));
 
 // Cria um Aliado IA da Guilda escalado para o nível da Dungeon (usado apenas se faltar jogador humano para completar os 3)
 const buildScaledDungeonAiAlly = (minLevel = 1, slotIdx = 0) => {
@@ -733,7 +809,7 @@ const buildScaledDungeonAiAlly = (minLevel = 1, slotIdx = 0) => {
   const stageIdx = minLevel >= 15 ? 3 : minLevel >= 10 ? 2 : minLevel >= 5 ? 1 : 0;
   const st = meta.stages[stageIdx];
   const lvl = Math.max(1, minLevel + 1);
-  const bonusPts = Math.floor((lvl - 1) / 3);
+  const bonusPts = Math.floor(lvl / 4);
   const forca = (meta.baseAttrs.forca || 2) + st.stageAttrBonus + bonusPts;
   const espirito = (meta.baseAttrs.espirito || 2) + st.stageAttrBonus + bonusPts;
   const agilidade = (meta.baseAttrs.agilidade || 2) + st.stageAttrBonus + bonusPts;
@@ -786,7 +862,8 @@ const normalizeDungeonFighterEntry = (srcObj, isAi = false) => ({
   combatDef: Math.max(0, Number(srcObj.combatDef) || 1),
   combatDodgePct: Math.min(28, Number(srcObj.combatDodgePct) || 6),
   combatCritPct: Math.min(45, Number(srcObj.combatCritPct) || 10),
-  equippedTokenFrame: srcObj.equippedTokenFrame || 'none'
+  equippedTokenFrame: srcObj.equippedTokenFrame || 'none',
+  gearSpecials: srcObj.gearSpecials || { ignoreEnemyDodgePct: 0, startChargeBonus: 0, physIgnoreDefPct: 0, endTurnHealPct: 0 }
 });
 
 const getVpetDayKey = (nowMs = Date.now()) => {
@@ -807,23 +884,27 @@ const formatVpetDuration = (ms) => {
   return `${Math.max(1, mins)}m`;
 };
 
-const createDefaultVpet = (nowMs = Date.now()) => ({
+const createDefaultVpet = (nowMs = Date.now(), { seasonResetNoticePending = false } = {}) => ({
   id: VPET_DOC_ID,
   recordKind: 'digivice_vpet',
+  seasonVersion: VPET_SEASON_VERSION,
+  seasonResetNoticePending: Boolean(seasonResetNoticePending),
   starterChosen: false,
   speciesLine: 'agumon',
   stageId: 'agumon',
   nickname: 'Agumon',
   xp: 0,
   allocatedAttrs: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 },
+  lastAttrResetAt: 0,
   unlockedGear: [],
   equippedGear: { attack: '', defense: '', tactical: '' },
-  partyMaxSlots: 1, // Pronto para expandir para time de 3 Digimons no futuro
+  partyMaxSlots: 1, // Pronto para expandir para time de 3 Digimons na Etapa 2
   hunger: 82,
   happiness: 80,
   hygiene: 92,
   energy: 100,
   poopCount: 0,
+  noDirtUntil: 0,
   isSleeping: false,
   bond: 0,
   trainCount: 0,
@@ -838,8 +919,12 @@ const createDefaultVpet = (nowMs = Date.now()) => ({
   dailyDate: getVpetDayKey(nowMs),
   dailyCoinsEarned: 0,
   dailyCareCount: 0,
+  dailyCareXpCount: 0,
   dailyTrainCount: 0,
   dailyBattleWins: 0,
+  dailyFreeKeyUsed: false,
+  extraDungeonKeys: 0,
+  dailyPurchases: {},
   claimedDailyQuests: [],
   activeExpedition: null,
   lastSignalClaimAt: 0,
@@ -858,6 +943,10 @@ const createDefaultVpet = (nowMs = Date.now()) => ({
 const normalizeVpetState = (raw, nowMs = Date.now()) => {
   const base = createDefaultVpet(nowMs);
   if (!raw || typeof raw !== 'object') return base;
+  // Reset Global Temporada 2.0: qualquer save sem seasonVersion === VPET_SEASON_VERSION recomeça limpo!
+  if (raw.seasonVersion !== VPET_SEASON_VERSION) {
+    return createDefaultVpet(nowMs, { seasonResetNoticePending: true });
+  }
   const speciesLine = VPET_STARTER_LINES[raw.speciesLine] ? raw.speciesLine : 'agumon';
   const lineStages = getVpetLine(speciesLine);
   const validStage = lineStages.some((s) => s.id === raw.stageId) ? raw.stageId : lineStages[0].id;
@@ -888,12 +977,7 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
   const bondVal = Math.max(0, Math.floor(Number(raw.bond) || 0));
   const trainVal = Math.max(0, Math.floor(Number(raw.trainCount) || 0));
   const winsVal = Math.max(0, Math.floor(Number(raw.battleWins) || 0));
-
-  // Migração retroativa gentil: quem já jogou antes do sistema de XP converte progresso antigo em XP inicial!
-  const computedLegacyXp = raw.xp === undefined || raw.xp === null
-    ? (bondVal * 2 + winsVal * 32 + trainVal * 16)
-    : Number(raw.xp);
-  const xp = Math.max(0, Math.floor(computedLegacyXp || 0));
+  const xp = Math.max(0, Math.floor(Number(raw.xp) || 0));
 
   const rawAlloc = raw.allocatedAttrs && typeof raw.allocatedAttrs === 'object' ? raw.allocatedAttrs : {};
   const allocatedAttrs = {
@@ -903,17 +987,22 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     resistencia: Math.max(0, Math.floor(Number(rawAlloc.resistencia) || 0))
   };
 
+  const dailyPurchases = raw.dailyPurchases && typeof raw.dailyPurchases === 'object' ? raw.dailyPurchases : {};
+
   return {
     ...base,
     ...raw,
     id: VPET_DOC_ID,
     recordKind: 'digivice_vpet',
+    seasonVersion: VPET_SEASON_VERSION,
+    seasonResetNoticePending: Boolean(raw.seasonResetNoticePending),
     starterChosen: Boolean(raw.starterChosen),
     speciesLine,
     stageId: validStage,
     nickname: String(raw.nickname || '').trim() || (lineStages.find((s) => s.id === validStage)?.name || lineStages[0].name),
     xp,
     allocatedAttrs,
+    lastAttrResetAt: Number(raw.lastAttrResetAt) || 0,
     unlockedGear,
     equippedGear,
     partyMaxSlots: Math.max(1, Math.min(3, Math.floor(Number(raw.partyMaxSlots) || 1))),
@@ -922,6 +1011,7 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     hygiene: Math.max(0, Math.min(100, Number(raw.hygiene ?? base.hygiene))),
     energy: Math.max(0, Math.min(100, Number(raw.energy ?? base.energy))),
     poopCount: Math.max(0, Math.min(3, Math.floor(Number(raw.poopCount) || 0))),
+    noDirtUntil: Number(raw.noDirtUntil) || 0,
     isSleeping: Boolean(raw.isSleeping),
     bond: bondVal,
     trainCount: trainVal,
@@ -936,8 +1026,12 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     dailyDate: raw.dailyDate || base.dailyDate,
     dailyCoinsEarned: Math.max(0, Math.floor(Number(raw.dailyCoinsEarned) || 0)),
     dailyCareCount: Math.max(0, Math.floor(Number(raw.dailyCareCount) || 0)),
+    dailyCareXpCount: Math.max(0, Math.floor(Number(raw.dailyCareXpCount) || 0)),
     dailyTrainCount: Math.max(0, Math.floor(Number(raw.dailyTrainCount) || 0)),
     dailyBattleWins: Math.max(0, Math.floor(Number(raw.dailyBattleWins) || 0)),
+    dailyFreeKeyUsed: Boolean(raw.dailyFreeKeyUsed),
+    extraDungeonKeys: Math.max(0, Math.floor(Number(raw.extraDungeonKeys) || 0)),
+    dailyPurchases,
     claimedDailyQuests: Array.isArray(raw.claimedDailyQuests) ? raw.claimedDailyQuests : [],
     activeExpedition: exp,
     lastSignalClaimAt: Number(raw.lastSignalClaimAt) || 0,
@@ -954,11 +1048,19 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
   };
 };
 
-// Simula o tempo decorrido + calcula o pacote completo de RPG (Digimon RPG S: Nível, XP, FOR/ESP/AGI/RES, Chips e Buff Em Sintonia)
+// Simula o tempo decorrido + calcula o pacote completo de RPG 2.0 (Digimon RPG S: Nível, XP, FOR/ESP/AGI/RES, Chips Especiais, Chaves e Buff Em Sintonia)
 const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   const v = normalizeVpetState(rawVpet, nowMs);
-  const elapsedMs = Math.max(0, nowMs - (Number(v.lastUpdatedAt) || nowMs));
+  const lastUpd = Number(v.lastUpdatedAt) || nowMs;
+  const elapsedMs = Math.max(0, nowMs - lastUpd);
   const elapsedHours = Math.min(72, elapsedMs / 3600000);
+
+  // Spray Higienizador Pro congela decaimento de higiene e cocôs até noDirtUntil
+  const noDirtUntil = Number(v.noDirtUntil) || 0;
+  const dirtyStart = Math.max(lastUpd, noDirtUntil);
+  const dirtyHours = Math.min(72, Math.max(0, nowMs - dirtyStart) / 3600000);
+  const noDirtActive = noDirtUntil > nowMs;
+  const noDirtRemainingMs = Math.max(0, noDirtUntil - nowMs);
 
   let hunger = v.hunger;
   let happiness = v.happiness;
@@ -971,13 +1073,13 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
       energy = Math.min(100, energy + elapsedHours * 18);
       hunger = Math.max(0, hunger - elapsedHours * 2.5);
       happiness = Math.max(0, happiness - elapsedHours * 1);
-      hygiene = Math.max(0, hygiene - elapsedHours * 1);
+      hygiene = Math.max(0, hygiene - dirtyHours * 1);
     } else {
       hunger = Math.max(0, hunger - elapsedHours * 5);
       happiness = Math.max(0, happiness - elapsedHours * 3.5);
-      hygiene = Math.max(0, hygiene - elapsedHours * 4);
+      hygiene = Math.max(0, hygiene - dirtyHours * 4);
       energy = Math.min(100, energy + elapsedHours * 2);
-      const addedPoops = Math.floor(elapsedHours / 6);
+      const addedPoops = Math.floor(dirtyHours / 6);
       if (addedPoops > 0) {
         poopCount = Math.min(3, poopCount + addedPoops);
       }
@@ -994,8 +1096,14 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   const dailyCoinsEarned = isSameDay ? v.dailyCoinsEarned : 0;
   const dailyCoinsRemaining = Math.max(0, VPET_DAILY_COIN_CAP - dailyCoinsEarned);
   const dailyCareCount = isSameDay ? v.dailyCareCount : 0;
+  const dailyCareXpCount = isSameDay ? v.dailyCareXpCount : 0;
+  const dailyCareXpRemaining = Math.max(0, VPET_CARE_XP_DAILY_CAP - dailyCareXpCount);
   const dailyTrainCount = isSameDay ? v.dailyTrainCount : 0;
   const dailyBattleWins = isSameDay ? v.dailyBattleWins : 0;
+  const dailyFreeKeyUsed = isSameDay ? Boolean(v.dailyFreeKeyUsed) : false;
+  const extraDungeonKeys = Math.max(0, Math.floor(Number(v.extraDungeonKeys) || 0));
+  const dungeonKeysAvailable = (dailyFreeKeyUsed ? 0 : 1) + extraDungeonKeys;
+  const dailyPurchases = isSameDay && v.dailyPurchases ? v.dailyPurchases : {};
   const claimedDailyQuests = isSameDay ? v.claimedDailyQuests : [];
 
   const starterMeta = getVpetStarterMeta(v.speciesLine);
@@ -1005,16 +1113,21 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   const nextStage = lineStages[stageIdx + 1] || null;
   const ageHours = Math.max(0, (nowMs - (Number(v.hatchedAt) || nowMs)) / 3600000);
 
-  // Progressão de RPG: Nível & XP
+  // Progressão de RPG 2.0: Pontos livres apenas nos níveis pares (2, 4, 6... 20 => 10 pts no Nv. 20)
   const levelInfo = getVpetLevelFromXp(v.xp);
   const level = levelInfo.level;
-  const totalAttrPointsEarned = Math.max(0, level - 1);
+  const totalAttrPointsEarned = Math.floor(level / 2);
   const spentAttrPoints =
     (v.allocatedAttrs.forca || 0) +
     (v.allocatedAttrs.espirito || 0) +
     (v.allocatedAttrs.agilidade || 0) +
     (v.allocatedAttrs.resistencia || 0);
   const freeAttrPoints = Math.max(0, totalAttrPointsEarned - spentAttrPoints);
+
+  // Cooldown de 7 dias para reset gratuito de atributos
+  const lastAttrResetAt = Number(v.lastAttrResetAt) || 0;
+  const attrResetCooldownMs = lastAttrResetAt ? Math.max(0, VPET_ATTR_RESET_COOLDOWN_MS - (nowMs - lastAttrResetAt)) : 0;
+  const attrResetReady = attrResetCooldownMs <= 0;
 
   // Estado da Expedição no Digimundo
   let expeditionState = null;
@@ -1050,7 +1163,9 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     !claimedDailyQuests.includes('bonus_all')
   );
 
-  // Humor & Buff "Em Sintonia" (cuidados bem feitos dão +15% XP e +1 em todos os atributos!)
+  // Humor & Buff "Em Sintonia" 2.0 (+8% XP e +1 apenas no Atributo Principal da linha!)
+  const primaryStatKey = starterMeta.primaryStat || 'forca';
+  const primaryStatShort = VPET_PRIMARY_STAT_LABELS[primaryStatKey] || 'FOR';
   let mood = 'normal';
   let moodLabel = 'Tranquilo';
   if (v.isSleeping) {
@@ -1064,35 +1179,45 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     moodLabel = poopCount >= 2 ? 'Precisando de limpeza!' : hunger <= 20 ? 'Com muita fome!' : 'Precisa de cuidados!';
   } else if ((hunger + happiness + hygiene) / 3 >= 75) {
     mood = 'happy';
-    moodLabel = 'Em Sintonia! (+15% XP)';
+    moodLabel = `Em Sintonia! (+8% XP • +1 ${primaryStatShort})`;
   }
   const inSyncBuff = mood === 'happy';
 
-  // Bônus dos Chips / Plug-ins equipados
+  // Bônus dos Chips / Plug-ins equipados (Stats + 4 Efeitos Especiais de Combate)
   const gearBonuses = { forca: 0, espirito: 0, agilidade: 0, resistencia: 0, hp: 0, crit: 0, xpPct: 0 };
+  const gearSpecials = { ignoreEnemyDodgePct: 0, startChargeBonus: 0, physIgnoreDefPct: 0, endTurnHealPct: 0 };
   ['attack', 'defense', 'tactical'].forEach((slotKey) => {
     const gId = v.equippedGear?.[slotKey];
     if (!gId) return;
     const item = VPET_GEAR_ITEMS.find((g) => g.id === gId);
     if (!item) return;
-    gearBonuses.forca += item.bonuses.forca || 0;
-    gearBonuses.espirito += item.bonuses.espirito || 0;
-    gearBonuses.agilidade += item.bonuses.agilidade || 0;
-    gearBonuses.resistencia += item.bonuses.resistencia || 0;
-    gearBonuses.hp += item.bonuses.hp || 0;
-    gearBonuses.crit += item.bonuses.crit || 0;
-    gearBonuses.xpPct += item.bonuses.xpPct || 0;
+    gearBonuses.forca += item.bonuses?.forca || 0;
+    gearBonuses.espirito += item.bonuses?.espirito || 0;
+    gearBonuses.agilidade += item.bonuses?.agilidade || 0;
+    gearBonuses.resistencia += item.bonuses?.resistencia || 0;
+    gearBonuses.hp += item.bonuses?.hp || 0;
+    gearBonuses.crit += item.bonuses?.crit || 0;
+    gearBonuses.xpPct += item.bonuses?.xpPct || 0;
+    if (item.special) {
+      gearSpecials.ignoreEnemyDodgePct = Math.min(90, gearSpecials.ignoreEnemyDodgePct + (item.special.ignoreEnemyDodgePct || 0));
+      gearSpecials.startChargeBonus += item.special.startChargeBonus || 0;
+      gearSpecials.physIgnoreDefPct = Math.min(80, gearSpecials.physIgnoreDefPct + (item.special.physIgnoreDefPct || 0));
+      gearSpecials.endTurnHealPct += item.special.endTurnHealPct || 0;
+    }
   });
 
-  // Os 4 Atributos Oficiais do Digimon RPG S (Base + Estágio + Pontos Livres + Plug-ins + Buff Sintonia)
+  // Os 4 Atributos Oficiais do Digimon RPG S 2.0 (Base + Estágio + Pontos Livres + Plug-ins + Buff Sintonia no Principal)
   const stBonus = stage.stageAttrBonus || 0;
-  const syncAttr = inSyncBuff ? 1 : 0;
+  const syncFor = inSyncBuff && primaryStatKey === 'forca' ? 1 : 0;
+  const syncEsp = inSyncBuff && primaryStatKey === 'espirito' ? 1 : 0;
+  const syncAgi = inSyncBuff && primaryStatKey === 'agilidade' ? 1 : 0;
+  const syncRes = inSyncBuff && primaryStatKey === 'resistencia' ? 1 : 0;
   const baseA = starterMeta.baseAttrs || { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 };
   const rpgAttrs = {
-    forca: (baseA.forca || 2) + stBonus + (v.allocatedAttrs.forca || 0) + gearBonuses.forca + syncAttr,
-    espirito: (baseA.espirito || 2) + stBonus + (v.allocatedAttrs.espirito || 0) + gearBonuses.espirito + syncAttr,
-    agilidade: (baseA.agilidade || 2) + stBonus + (v.allocatedAttrs.agilidade || 0) + gearBonuses.agilidade + syncAttr,
-    resistencia: (baseA.resistencia || 2) + stBonus + (v.allocatedAttrs.resistencia || 0) + gearBonuses.resistencia + syncAttr
+    forca: (baseA.forca || 2) + stBonus + (v.allocatedAttrs.forca || 0) + gearBonuses.forca + syncFor,
+    espirito: (baseA.espirito || 2) + stBonus + (v.allocatedAttrs.espirito || 0) + gearBonuses.espirito + syncEsp,
+    agilidade: (baseA.agilidade || 2) + stBonus + (v.allocatedAttrs.agilidade || 0) + gearBonuses.agilidade + syncAgi,
+    resistencia: (baseA.resistencia || 2) + stBonus + (v.allocatedAttrs.resistencia || 0) + gearBonuses.resistencia + syncRes
   };
 
   // Status de combate derivados (Digimon RPG S adaptado ao V-Pet)
@@ -1103,7 +1228,7 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   const combatCa = 10 + rpgAttrs.agilidade;
   const combatDodgePct = Math.min(28, 4 + Math.round(rpgAttrs.agilidade * 1.2));
   const combatCritPct = Math.min(45, 8 + Math.round(rpgAttrs.agilidade * 1.3) + gearBonuses.crit);
-  const xpBonusPct = (inSyncBuff ? 15 : 0) + gearBonuses.xpPct;
+  const xpBonusPct = (inSyncBuff ? 8 : 0) + gearBonuses.xpPct;
   const powerScore = Math.round(combatMaxHp * 0.6 + combatAtk * 3 + combatSpecialAtk * 2 + combatDef * 4 + combatCritPct * 1.2);
 
   // Evolução por Nível (Marcos Oficiais: Nv. 5 Campeão • Nv. 10 Perfeito • Nv. 15 Mega)
@@ -1115,7 +1240,7 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   };
   if (nextStage) {
     const prevReqXp = VPET_XP_TABLE[stage.reqLevel || 1] || 0;
-    const targetReqXp = VPET_XP_TABLE[nextStage.reqLevel] || 500;
+    const targetReqXp = VPET_XP_TABLE[nextStage.reqLevel] || 1600;
     const spanXp = Math.max(1, targetReqXp - prevReqXp);
     const pct = level >= nextStage.reqLevel
       ? 100
@@ -1146,14 +1271,24 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     hygiene,
     energy,
     poopCount,
+    noDirtActive,
+    noDirtRemainingMs,
     dailyDate: todayKey,
     dailyCoinsEarned,
     dailyCoinsRemaining,
     dailyCareCount,
+    dailyCareXpCount,
+    dailyCareXpRemaining,
     dailyTrainCount,
     dailyBattleWins,
+    dailyFreeKeyUsed,
+    extraDungeonKeys,
+    dungeonKeysAvailable,
+    dailyPurchases,
     claimedDailyQuests,
     starterMeta,
+    primaryStatKey,
+    primaryStatShort,
     lineStages,
     stage,
     stageIdx,
@@ -1163,8 +1298,11 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     freeAttrPoints,
     totalAttrPointsEarned,
     spentAttrPoints,
+    attrResetReady,
+    attrResetCooldownMs,
     rpgAttrs,
     gearBonuses,
+    gearSpecials,
     inSyncBuff,
     xpBonusPct,
     ageHours,
@@ -6138,7 +6276,7 @@ export default function App() {
       const saved = localStorage.getItem(LOCAL_VPET_PVP_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return parsed.filter((f) => f?.seasonVersion === VPET_SEASON_VERSION);
       }
     } catch {
       // ignora erro local
@@ -6215,7 +6353,17 @@ export default function App() {
   const [vpetData, setVpetData] = useState(() => {
     try {
       const saved = localStorage.getItem(LOCAL_VPET_KEY);
-      if (saved) return normalizeVpetState(JSON.parse(saved));
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        const norm = normalizeVpetState(parsed);
+        if (needsVpetSeasonReset(parsed)) {
+          try {
+            localStorage.setItem(LOCAL_VPET_KEY, JSON.stringify(norm));
+            localStorage.removeItem(LOCAL_VPET_PVP_KEY);
+          } catch {}
+        }
+        return norm;
+      }
     } catch {}
     return createDefaultVpet();
   });
@@ -6534,11 +6682,23 @@ export default function App() {
           }
         });
         if (remoteVpet) {
-          const remoteTs = Number(remoteVpet.updatedAt) || 0;
-          if (remoteTs >= lastLocalVpetSaveAtRef.current) {
-            const norm = normalizeVpetState(remoteVpet);
-            setVpetData(norm);
-            try { localStorage.setItem(LOCAL_VPET_KEY, JSON.stringify(norm)); } catch {}
+          if (needsVpetSeasonReset(remoteVpet)) {
+            const resetNow = Date.now();
+            const freshVpet = createDefaultVpet(resetNow, { seasonResetNoticePending: true });
+            lastLocalVpetSaveAtRef.current = resetNow;
+            setVpetData(freshVpet);
+            try { localStorage.setItem(LOCAL_VPET_KEY, JSON.stringify(freshVpet)); } catch {}
+            setDoc(
+              doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', VPET_DOC_ID),
+              sanitizeForFirestore(freshVpet)
+            ).catch((err) => console.warn('Erro ao aplicar Reset Temporada 2.0 na nuvem:', err));
+          } else {
+            const remoteTs = Number(remoteVpet.updatedAt) || 0;
+            if (remoteTs >= lastLocalVpetSaveAtRef.current) {
+              const norm = normalizeVpetState(remoteVpet);
+              setVpetData(norm);
+              try { localStorage.setItem(LOCAL_VPET_KEY, JSON.stringify(norm)); } catch {}
+            }
           }
         } else {
           let seedVpet = createDefaultVpet();
@@ -6640,9 +6800,11 @@ export default function App() {
           if (item.recordKind === 'online_table') {
             loadedTables.push(item);
           } else if (item.recordKind === 'vpet_pvp_profile') {
-            loadedPvpFighters.push(item);
+            if (item.seasonVersion === VPET_SEASON_VERSION) {
+              loadedPvpFighters.push(item);
+            }
           } else if (item.recordKind === 'vpet_dungeon_room') {
-            if ((Number(item.updatedAt || item.createdAt) || 0) >= nowCutoff) {
+            if (item.seasonVersion === VPET_SEASON_VERSION && (Number(item.updatedAt || item.createdAt) || 0) >= nowCutoff) {
               loadedDungeonRooms.push(item);
             }
           } else {
@@ -10226,7 +10388,8 @@ export default function App() {
     if (!snap.starterChosen) return false;
     const payload = buildVpetPvpProfilePayload(snap, user, now);
     if (!payload) return false;
-    const sig = `${payload.stageId}|${payload.nickname}|${payload.level}|${payload.powerScore}|${payload.pvpRating}|${payload.pvpWins}|${payload.pvpLosses}|${payload.equippedTokenFrame}`;
+    const gs = payload.gearSpecials || {};
+    const sig = `${payload.seasonVersion}|${payload.stageId}|${payload.nickname}|${payload.level}|${payload.powerScore}|${payload.pvpRating}|${payload.pvpWins}|${payload.pvpLosses}|${payload.equippedTokenFrame}|${gs.ignoreEnemyDodgePct||0}|${gs.startChargeBonus||0}|${gs.physIgnoreDefPct||0}|${gs.endTurnHealPct||0}`;
     if (!force && lastPvpSyncRef.current.sig === sig && (now - lastPvpSyncRef.current.at) < 45000) {
       return true;
     }
@@ -10289,6 +10452,7 @@ export default function App() {
     const payload = {
       id: roomId,
       recordKind: 'vpet_dungeon_room',
+      seasonVersion: VPET_SEASON_VERSION,
       authorId: user.uid,
       dungeonId: dungeon.id,
       dungeonName: dungeon.name,
@@ -10396,6 +10560,7 @@ export default function App() {
         ...rawNext,
         id: VPET_DOC_ID,
         recordKind: 'digivice_vpet',
+        seasonVersion: VPET_SEASON_VERSION,
         lastUpdatedAt: now,
         updatedAt: now
       }, now);
@@ -32884,8 +33049,11 @@ const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap =
     patch: {
       ...live,
       dailyCareCount: sameDay ? live.dailyCareCount : 0,
+      dailyCareXpCount: sameDay ? live.dailyCareXpCount : 0,
       dailyTrainCount: sameDay ? live.dailyTrainCount : 0,
       dailyBattleWins: sameDay ? live.dailyBattleWins : 0,
+      dailyFreeKeyUsed: sameDay ? Boolean(live.dailyFreeKeyUsed) : false,
+      dailyPurchases: sameDay && live.dailyPurchases ? live.dailyPurchases : {},
       claimedDailyQuests: sameDay ? live.claimedDailyQuests : [],
       ...extra,
       xp: nextXp,
@@ -32976,34 +33144,40 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
     const now = Date.now();
     const live = simulateVpetElapsed(vpetSnapshot, now);
     if (live.poopCount > 0 || live.hygiene <= 45) {
+      const canGainXp = live.dailyCareXpCount < VPET_CARE_XP_DAILY_CAP;
       const res = applyVpetCareReward(live, now, {
         coinsReward: live.hygiene < 90 || live.poopCount > 0 ? 8 : 0,
         bondGain: 3,
+        xpGain: canGainXp ? 5 : 0,
         extra: {
           hygiene: 100,
           poopCount: 0,
           happiness: Math.min(100, live.happiness + 6),
-          dailyCareCount: live.dailyCareCount + 1
+          dailyCareCount: live.dailyCareCount + 1,
+          dailyCareXpCount: live.dailyCareXpCount + (canGainXp ? 1 : 0)
         }
       });
       onUpdateVpet(res.patch);
       flashMiniFx('✨');
-      showToast(`✨ Digivice limpo!${res.grantedCoins > 0 ? ` +${res.grantedCoins} 🪙` : ''}`, 'success');
+      showToast(`✨ Digivice limpo!${res.grantedXp > 0 ? ` +${res.grantedXp} XP` : ''}${res.grantedCoins > 0 ? ` +${res.grantedCoins} 🪙` : ''}`, 'success');
       return;
     }
     if (live.hunger < 98) {
+      const canGainXp = live.dailyCareXpCount < VPET_CARE_XP_DAILY_CAP;
       const res = applyVpetCareReward(live, now, {
         coinsReward: live.hunger < 95 ? 6 : 0,
         bondGain: 3,
+        xpGain: canGainXp ? 4 : 0,
         extra: {
           hunger: Math.min(100, live.hunger + 28),
           happiness: Math.min(100, live.happiness + 4),
-          dailyCareCount: live.dailyCareCount + 1
+          dailyCareCount: live.dailyCareCount + 1,
+          dailyCareXpCount: live.dailyCareXpCount + (canGainXp ? 1 : 0)
         }
       });
       onUpdateVpet(res.patch);
       flashMiniFx('🍖');
-      showToast(`🍖 ${live.nickname} alimentado!${res.grantedCoins > 0 ? ` +${res.grantedCoins} 🪙` : ''}`, 'success');
+      showToast(`🍖 ${live.nickname} alimentado!${res.grantedXp > 0 ? ` +${res.grantedXp} XP` : ''}${res.grantedCoins > 0 ? ` +${res.grantedCoins} 🪙` : ''}`, 'success');
       return;
     }
     showToast(`${live.nickname} já está bem alimentado e limpo! Abra o Digivice para treinar ou batalhar.`, 'info');
@@ -33402,24 +33576,26 @@ function DigiviceVpetSection({
       return;
     }
     const reward = live.hunger < 95 ? 6 : 0;
+    const canGainXp = live.dailyCareXpCount < VPET_CARE_XP_DAILY_CAP;
     const res = applyVpetCareReward(live, now, {
       coinsReward: reward,
       bondGain: 3,
-      xpGain: reward > 0 ? 8 : 2,
+      xpGain: canGainXp ? 4 : 0,
       extra: {
         hunger: Math.min(100, live.hunger + 28),
         happiness: Math.min(100, live.happiness + 4),
-        dailyCareCount: live.dailyCareCount + 1
+        dailyCareCount: live.dailyCareCount + 1,
+        dailyCareXpCount: live.dailyCareXpCount + (canGainXp ? 1 : 0)
       }
     });
     onUpdateVpet(res.patch);
-    triggerFx({ type: 'feed', emoji: '🍖', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : `+28 Fome • +${res.grantedXp} XP` }, 1600);
+    triggerFx({ type: 'feed', emoji: '🍖', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : (res.grantedXp > 0 ? `+28 Fome • +${res.grantedXp} XP` : '+28 Fome') }, 1600);
     if (res.leveledUp) {
-      showToast(`⬆️ LEVEL UP! ${live.nickname} chegou ao Nível ${res.newLevel} (+1 Ponto de Atributo)!`, 'success');
+      showToast(`⬆️ LEVEL UP! ${live.nickname} chegou ao Nível ${res.newLevel}${res.newLevel % 2 === 0 ? ' (+1 Ponto de Atributo)' : ''}!`, 'success');
     } else if (res.grantedCoins > 0) {
-      showToast(`🍖 ${live.nickname} devorou a carne! +${res.grantedXp} XP e +${res.grantedCoins} Digi-Moedas.`, 'success');
+      showToast(`🍖 ${live.nickname} devorou a carne!${res.grantedXp > 0 ? ` +${res.grantedXp} XP e` : ''} +${res.grantedCoins} Digi-Moedas.${!canGainXp ? ` (Limite de ${VPET_CARE_XP_DAILY_CAP} cuidados com XP/dia atingido)` : ''}`, 'success');
     } else if (res.hitCap) {
-      showToast(`🍖 Alimentado! (Teto diário de ${VPET_DAILY_COIN_CAP} moedas já atingido hoje)`, 'info');
+      showToast(`🍖 Alimentado!${res.grantedXp > 0 ? ` +${res.grantedXp} XP` : ''} (Teto diário de ${VPET_DAILY_COIN_CAP} moedas atingido)`, 'info');
     }
   };
 
@@ -33435,25 +33611,27 @@ function DigiviceVpetSection({
       return;
     }
     const reward = live.hygiene < 90 || live.poopCount > 0 ? 8 : 0;
+    const canGainXp = live.dailyCareXpCount < VPET_CARE_XP_DAILY_CAP;
     const res = applyVpetCareReward(live, now, {
       coinsReward: reward,
       bondGain: 3,
-      xpGain: reward > 0 ? 8 : 2,
+      xpGain: canGainXp ? 5 : 0,
       extra: {
         hygiene: 100,
         poopCount: 0,
         happiness: Math.min(100, live.happiness + 6),
-        dailyCareCount: live.dailyCareCount + 1
+        dailyCareCount: live.dailyCareCount + 1,
+        dailyCareXpCount: live.dailyCareXpCount + (canGainXp ? 1 : 0)
       }
     });
     onUpdateVpet(res.patch);
-    triggerFx({ type: 'clean', emoji: '✨', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : `Tela limpa! +${res.grantedXp} XP` }, 1600);
+    triggerFx({ type: 'clean', emoji: '✨', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : (res.grantedXp > 0 ? `Tela limpa! +${res.grantedXp} XP` : 'Tela limpa!') }, 1600);
     if (res.leveledUp) {
-      showToast(`⬆️ LEVEL UP! ${live.nickname} chegou ao Nível ${res.newLevel} (+1 Ponto de Atributo)!`, 'success');
+      showToast(`⬆️ LEVEL UP! ${live.nickname} chegou ao Nível ${res.newLevel}${res.newLevel % 2 === 0 ? ' (+1 Ponto de Atributo)' : ''}!`, 'success');
     } else if (res.grantedCoins > 0) {
-      showToast(`✨ Onda digital acionada! +${res.grantedXp} XP e +${res.grantedCoins} Digi-Moedas.`, 'success');
+      showToast(`✨ Onda digital acionada!${res.grantedXp > 0 ? ` +${res.grantedXp} XP e` : ''} +${res.grantedCoins} Digi-Moedas.${!canGainXp ? ` (Limite de ${VPET_CARE_XP_DAILY_CAP} cuidados com XP/dia atingido)` : ''}`, 'success');
     } else if (res.hitCap) {
-      showToast(`✨ Tela limpa! (Teto diário de ${VPET_DAILY_COIN_CAP} moedas já atingido hoje)`, 'info');
+      showToast(`✨ Tela limpa!${res.grantedXp > 0 ? ` +${res.grantedXp} XP` : ''} (Teto diário de ${VPET_DAILY_COIN_CAP} moedas atingido)`, 'info');
     }
   };
 
@@ -33466,19 +33644,23 @@ function DigiviceVpetSection({
     const live = simulateVpetElapsed(vpetSnapshot, now);
     const cooldownMs = 15 * 60 * 1000;
     const onCooldown = now - (Number(live.lastPetAt) || 0) < cooldownMs;
+    const canGainXp = !onCooldown && live.dailyCareXpCount < VPET_CARE_XP_DAILY_CAP;
     const res = applyVpetCareReward(live, now, {
       coinsReward: onCooldown ? 0 : 5,
       bondGain: onCooldown ? 0 : 4,
-      xpGain: onCooldown ? 0 : 10,
+      xpGain: canGainXp ? 5 : 0,
       extra: {
         happiness: Math.min(100, live.happiness + (onCooldown ? 5 : 20)),
-        lastPetAt: onCooldown ? live.lastPetAt : now
+        lastPetAt: onCooldown ? live.lastPetAt : now,
+        dailyCareXpCount: live.dailyCareXpCount + (canGainXp ? 1 : 0)
       }
     });
     onUpdateVpet(res.patch);
-    triggerFx({ type: 'pet', emoji: '❤️', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : (onCooldown ? 'Carinho!' : `+20 Felicidade • +${res.grantedXp} XP`) }, 1500);
-    if (!onCooldown && res.grantedCoins > 0) {
-      showToast(`❤️ ${live.nickname} adorou o carinho! +${res.grantedCoins} Digi-Moedas.`, 'success');
+    triggerFx({ type: 'pet', emoji: '❤️', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : (onCooldown ? 'Carinho!' : (res.grantedXp > 0 ? `+20 Felicidade • +${res.grantedXp} XP` : '+20 Felicidade')) }, 1500);
+    if (res.leveledUp) {
+      showToast(`⬆️ LEVEL UP! ${live.nickname} chegou ao Nível ${res.newLevel}${res.newLevel % 2 === 0 ? ' (+1 Ponto de Atributo)' : ''}!`, 'success');
+    } else if (!onCooldown && res.grantedCoins > 0) {
+      showToast(`❤️ ${live.nickname} adorou o carinho!${res.grantedXp > 0 ? ` +${res.grantedXp} XP e` : ''} +${res.grantedCoins} Digi-Moedas.`, 'success');
     } else if (onCooldown) {
       const minsLeft = Math.max(1, Math.ceil((cooldownMs - (now - live.lastPetAt)) / 60000));
       showToast(`❤️ Carinho feito! Próximo bônus de moedas/vínculo em ~${minsLeft} min.`, 'info');
@@ -33541,7 +33723,7 @@ function DigiviceVpetSection({
 
     if (res.leveledUp) {
       triggerFx({ type: 'train_hit', emoji: '⬆️', text: `LEVEL UP! NÍVEL ${res.newLevel}!` }, 1900);
-      showToast(`⬆️ LEVEL UP! ${live.nickname} subiu para o Nível ${res.newLevel} (+1 Ponto de Atributo, +${res.grantedXp} XP e +${res.grantedCoins} 🪙)!`, 'success');
+      showToast(`⬆️ LEVEL UP! ${live.nickname} subiu para o Nível ${res.newLevel}${res.newLevel % 2 === 0 ? ' (+1 Pt Atributo)' : ''}, +${res.grantedXp} XP e +${res.grantedCoins} 🪙!`, 'success');
     } else if (isPerfect) {
       triggerFx({
         type: 'train_hit',
@@ -33604,7 +33786,7 @@ function DigiviceVpetSection({
       const res = applyVpetCareReward(live, now, {
         bonusCoinsBypassCap: bonusCoins,
         bondGain: 8,
-        xpGain: 45,
+        xpGain: 25,
         extra: { lastSignalClaimAt: now }
       });
       onUpdateVpet(res.patch);
@@ -33667,7 +33849,7 @@ function DigiviceVpetSection({
       playerMaxHp: vpetSnapshot.combatMaxHp,
       enemyHp: enemy.hp,
       enemyMaxHp: enemy.hp,
-      charge: 1,
+      charge: Math.min(2, 1 + (vpetSnapshot.gearSpecials?.startChargeBonus || 0)),
       autoMode: true,
       fastMode: false,
       turnBusy: false,
@@ -33709,11 +33891,18 @@ function DigiviceVpetSection({
         nextCharge = Math.min(2, prev.charge + 1);
       }
 
-      const dmgToEnemy = Math.max(3, rawDmg - Math.floor(enemyDef * (isSpecial ? 0.5 : 1)));
+      const physPenMult = !isSpecial ? (1 - (vpetSnapshot.gearSpecials?.physIgnoreDefPct || 0) / 100) : 0.5;
+      const dmgToEnemy = Math.max(3, rawDmg - Math.floor(enemyDef * physPenMult));
+      const regenPct = vpetSnapshot.gearSpecials?.endTurnHealPct || 0;
+      const regenAmt = regenPct > 0 && prev.playerHp > 0 && prev.playerHp < prev.playerMaxHp
+        ? Math.max(1, Math.round(prev.playerMaxHp * (regenPct / 100)))
+        : 0;
+      const nextPlayerHpRegen = Math.min(prev.playerMaxHp, prev.playerHp + regenAmt);
+      const regenNote = regenAmt > 0 ? ` • 💚 +${regenAmt} PV` : '';
       if (isSpecial) {
-        msg = `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}${playerCrit ? ' (CRÍTICO!)' : ''}! (-${dmgToEnemy} HP)`;
+        msg = `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}${playerCrit ? ' (CRÍTICO!)' : ''}! (-${dmgToEnemy} HP)${regenNote}`;
       } else {
-        msg = `⚔️ ${vpetSnapshot.nickname} golpeou ${prev.enemy.name}${playerCrit ? ' (CRÍTICO!)' : ''}! (-${dmgToEnemy} HP)`;
+        msg = `⚔️ ${vpetSnapshot.nickname} golpeou ${prev.enemy.name}${playerCrit ? ' (CRÍTICO!)' : ''}! (-${dmgToEnemy} HP)${regenNote}`;
       }
 
       const nextEnemyHp = Math.max(0, prev.enemyHp - dmgToEnemy);
@@ -33741,7 +33930,7 @@ function DigiviceVpetSection({
           onUpdateVpet(res.patch);
           showToast(
             res.leveledUp
-              ? `⬆️ LEVEL UP! Vitória sobre ${prev.enemy.name}! ${live.nickname} alcançou o Nível ${res.newLevel} (+1 Pt Atributo, +${res.grantedXp} XP e +${res.grantedCoins} 🪙)!`
+              ? `⬆️ LEVEL UP! Vitória sobre ${prev.enemy.name}! ${live.nickname} alcançou o Nível ${res.newLevel}${res.newLevel % 2 === 0 ? ' (+1 Pt Atributo)' : ''} (+${res.grantedXp} XP e +${res.grantedCoins} 🪙)!`
               : `🏆 Vitória sobre ${prev.enemy.name}! +${res.grantedXp} XP, +${bondGain} Vínculo e +${res.grantedCoins} Digi-Moedas!`,
             'success'
           );
@@ -33840,6 +34029,7 @@ function DigiviceVpetSection({
 
       return {
         ...prev,
+        playerHp: nextPlayerHpRegen,
         enemyHp: nextEnemyHp,
         charge: nextCharge,
         turnBusy: true,
@@ -33943,8 +34133,8 @@ function DigiviceVpetSection({
       playerMaxHp: vpetSnapshot.combatMaxHp,
       enemyHp: Math.max(20, Number(rivalFighter.combatMaxHp) || 40),
       enemyMaxHp: Math.max(20, Number(rivalFighter.combatMaxHp) || 40),
-      playerCharge: 1,
-      enemyCharge: 1,
+      playerCharge: Math.min(2, 1 + (vpetSnapshot.gearSpecials?.startChargeBonus || 0)),
+      enemyCharge: Math.min(2, 1 + (rivalFighter.gearSpecials?.startChargeBonus || 0)),
       turnOwner: firstTurn,
       fastMode: false,
       phase: 'fight',
@@ -33974,10 +34164,19 @@ function DigiviceVpetSection({
 
       if (prev.turnOwner === 'player') {
         const isSpecial = prev.playerCharge >= 2;
-        const rivalDodge = Math.min(28, Number(prev.rival.combatDodgePct) || 6);
+        const pSpec = vpetSnapshot.gearSpecials || {};
+        const pRegenAmt = (pSpec.endTurnHealPct || 0) > 0 && prev.playerHp > 0 && prev.playerHp < prev.playerMaxHp
+          ? Math.max(1, Math.round(prev.playerMaxHp * (pSpec.endTurnHealPct / 100)))
+          : 0;
+        const nextPlayerHpSelf = Math.min(prev.playerMaxHp, prev.playerHp + pRegenAmt);
+        const pRegenTxt = pRegenAmt > 0 ? ` • 💚 +${pRegenAmt} PV` : '';
+
+        const rawRivalDodge = Math.min(28, Number(prev.rival.combatDodgePct) || 6);
+        const rivalDodge = rawRivalDodge * (1 - (pSpec.ignoreEnemyDodgePct || 0) / 100);
         if (Math.random() < rivalDodge / 100) {
           return {
             ...prev,
+            playerHp: nextPlayerHpSelf,
             turnOwner: 'enemy',
             playerCharge: isSpecial ? 0 : Math.min(2, prev.playerCharge + 1),
             playerAnim: 'attack',
@@ -33989,7 +34188,7 @@ function DigiviceVpetSection({
             playerProjectile: isSpecial,
             enemyProjectile: false,
             floatDmg: { side: 'enemy', text: '💨 ESQUIVOU!', key: now },
-            log: `💨 ${prev.rival.nickname} esquivou com agilidade (CA ${prev.rival.combatCa || 12})!`
+            log: `💨 ${prev.rival.nickname} esquivou com agilidade (CA ${prev.rival.combatCa || 12})!${pRegenTxt}`
           };
         }
 
@@ -33998,7 +34197,8 @@ function DigiviceVpetSection({
         const baseDmg = isSpecial ? (vpetSnapshot.combatSpecialAtk || 18) : (vpetSnapshot.combatAtk || 10);
         const rawDmg = Math.round(baseDmg * randVar * advMult * (isCrit ? 1.45 : 1));
         const rivalDef = Number(prev.rival.combatDef) || 0;
-        const finalDmg = Math.max(3, rawDmg - Math.floor(rivalDef * (isSpecial ? 0.5 : 1)));
+        const pDefMult = isSpecial ? 0.5 : (1 - (pSpec.physIgnoreDefPct || 0) / 100);
+        const finalDmg = Math.max(3, rawDmg - Math.floor(rivalDef * pDefMult));
         const nextEnemyHp = Math.max(0, prev.enemyHp - finalDmg);
         const nextPlayerCharge = isSpecial ? 0 : Math.min(2, prev.playerCharge + 1);
 
@@ -34079,6 +34279,7 @@ function DigiviceVpetSection({
 
         return {
           ...prev,
+          playerHp: nextPlayerHpSelf,
           enemyHp: nextEnemyHp,
           playerCharge: nextPlayerCharge,
           turnOwner: 'enemy',
@@ -34092,17 +34293,26 @@ function DigiviceVpetSection({
           enemyProjectile: false,
           floatDmg: { side: 'enemy', text: isSpecial ? `🔥 -${finalDmg}` : (isCrit ? `💥 -${finalDmg}` : `-${finalDmg}`), key: now },
           log: isSpecial
-            ? `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}${isCrit ? ' (CRÍTICO!)' : ''}! (-${finalDmg} HP)`
-            : `⚔️ ${vpetSnapshot.nickname} golpeou ${prev.rival.nickname}${isCrit ? ' (CRÍTICO!)' : ''}! (-${finalDmg} HP)`
+            ? `🔥 ${vpetSnapshot.nickname} disparou ${vpetSnapshot.stage.attackName}${isCrit ? ' (CRÍTICO!)' : ''}! (-${finalDmg} HP)${pRegenTxt}`
+            : `⚔️ ${vpetSnapshot.nickname} golpeou ${prev.rival.nickname}${isCrit ? ' (CRÍTICO!)' : ''}! (-${finalDmg} HP)${pRegenTxt}`
         };
       }
 
       // Turno do Domador Rival (Direita -> Esquerda!)
       const enemySpecial = prev.enemyCharge >= 2;
-      const myDodge = Math.min(28, Number(vpetSnapshot.combatDodgePct) || 6);
+      const eSpec = prev.rival.gearSpecials || {};
+      const eRegenAmt = (eSpec.endTurnHealPct || 0) > 0 && prev.enemyHp > 0 && prev.enemyHp < prev.enemyMaxHp
+        ? Math.max(1, Math.round(prev.enemyMaxHp * (eSpec.endTurnHealPct / 100)))
+        : 0;
+      const nextEnemyHpSelf = Math.min(prev.enemyMaxHp, prev.enemyHp + eRegenAmt);
+      const eRegenTxt = eRegenAmt > 0 ? ` • 💚 +${eRegenAmt} PV` : '';
+
+      const rawMyDodge = Math.min(28, Number(vpetSnapshot.combatDodgePct) || 6);
+      const myDodge = rawMyDodge * (1 - (eSpec.ignoreEnemyDodgePct || 0) / 100);
       if (Math.random() < myDodge / 100) {
         return {
           ...prev,
+          enemyHp: nextEnemyHpSelf,
           turnOwner: 'player',
           enemyCharge: enemySpecial ? 0 : Math.min(2, prev.enemyCharge + 1),
           playerAnim: 'happy',
@@ -34114,7 +34324,7 @@ function DigiviceVpetSection({
           playerProjectile: false,
           enemyProjectile: enemySpecial,
           floatDmg: { side: 'player', text: '💨 ESQUIVOU!', key: now },
-          log: `💨 ${vpetSnapshot.nickname} esquivou com agilidade (CA ${vpetSnapshot.combatCa}) do ataque de ${prev.rival.nickname}!`
+          log: `💨 ${vpetSnapshot.nickname} esquivou com agilidade (CA ${vpetSnapshot.combatCa}) do ataque de ${prev.rival.nickname}!${eRegenTxt}`
         };
       }
 
@@ -34124,7 +34334,8 @@ function DigiviceVpetSection({
         ? (Number(prev.rival.combatSpecialAtk) || 18)
         : (Number(prev.rival.combatAtk) || 10);
       const rawEnemyDmg = Math.round(enemyBaseDmg * randVar * advMultEnemy * (enemyCrit ? 1.45 : 1));
-      const finalEnemyDmg = Math.max(3, rawEnemyDmg - Math.floor((vpetSnapshot.combatDef || 0) * (enemySpecial ? 0.5 : 1)));
+      const eDefMult = enemySpecial ? 0.5 : (1 - (eSpec.physIgnoreDefPct || 0) / 100);
+      const finalEnemyDmg = Math.max(3, rawEnemyDmg - Math.floor((vpetSnapshot.combatDef || 0) * eDefMult));
       const nextPlayerHp = Math.max(0, prev.playerHp - finalEnemyDmg);
       const nextEnemyCharge = enemySpecial ? 0 : Math.min(2, prev.enemyCharge + 1);
 
@@ -34189,6 +34400,7 @@ function DigiviceVpetSection({
       return {
         ...prev,
         playerHp: nextPlayerHp,
+        enemyHp: nextEnemyHpSelf,
         enemyCharge: nextEnemyCharge,
         turnOwner: 'player',
         playerAnim: 'sad',
@@ -34201,8 +34413,8 @@ function DigiviceVpetSection({
         enemyProjectile: enemySpecial,
         floatDmg: { side: 'player', text: enemySpecial ? `🔥 -${finalEnemyDmg}` : (enemyCrit ? `💥 -${finalEnemyDmg}` : `-${finalEnemyDmg}`), key: now },
         log: enemySpecial
-          ? `${prev.rivalStage.projectile || '🔥'} ${prev.rival.nickname} disparou ${prev.rivalStage.attackName}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)`
-          : `⚔️ ${prev.rival.nickname} atacou ${vpetSnapshot.nickname}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)`
+          ? `${prev.rivalStage.projectile || '🔥'} ${prev.rival.nickname} disparou ${prev.rivalStage.attackName}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)${eRegenTxt}`
+          : `⚔️ ${prev.rival.nickname} atacou ${vpetSnapshot.nickname}${enemyCrit ? ' (CRÍTICO!)' : ''}! (-${finalEnemyDmg} HP)${eRegenTxt}`
       };
     });
   }, [vpetSnapshot, user, onUpdateVpet, onRecordPvpDefenseLog, showToast]);
@@ -34283,7 +34495,7 @@ function DigiviceVpetSection({
       slotIdx: idx,
       hp: Math.max(25, Number(m.combatMaxHp) || 40),
       maxHp: Math.max(25, Number(m.combatMaxHp) || 40),
-      charge: 1,
+      charge: Math.min(2, 1 + (m.gearSpecials?.startChargeBonus || 0)),
       anim: 'idle',
       lunge: false,
       hit: false
@@ -34327,17 +34539,20 @@ function DigiviceVpetSection({
     if (!dg || !Array.isArray(activeLobbyRoom.party) || activeLobbyRoom.party.length === 0) return;
 
     launchedRoomIdsRef.current.add(activeLobbyRoom.id);
-    // Consome energia ao iniciar (para convidados também!)
-    if (vpetSnapshot.energy >= dg.energyCost) {
-      onUpdateVpet((live) => ({
+    // Consome 1 Chave de Portal + Energia ao iniciar (para líder e convidados!)
+    onUpdateVpet((live) => {
+      const useFree = !live.dailyFreeKeyUsed;
+      return {
         ...live,
+        dailyFreeKeyUsed: useFree ? true : live.dailyFreeKeyUsed,
+        extraDungeonKeys: useFree ? live.extraDungeonKeys : Math.max(0, (live.extraDungeonKeys || 0) - 1),
         energy: Math.max(0, live.energy - dg.energyCost),
         hunger: Math.max(0, live.hunger - 6)
-      }));
-    }
+      };
+    });
     setSubTab('dungeons');
     launchDungeonBattleInstance(dg, activeLobbyRoom.party, activeLobbyRoom.battleSeed, activeLobbyRoom.id);
-  }, [activeLobbyRoom, vpetSnapshot.energy, onUpdateVpet, launchDungeonBattleInstance]);
+  }, [activeLobbyRoom, onUpdateVpet, launchDungeonBattleInstance]);
 
   const handleQuickSoloDungeon = (dungeon) => {
     if (vpetSnapshot.isSleeping) {
@@ -34352,15 +34567,24 @@ function DigiviceVpetSection({
       showToast(`Esta Dungeon exige Nível ${dungeon.minLevel}+ (seu parceiro está no Nv. ${vpetSnapshot.level}).`, 'info');
       return;
     }
+    if (vpetSnapshot.dungeonKeysAvailable < 1) {
+      showToast('🔑 Sem Chaves de Portal! Você ganha 1 Chave gratuita por dia (e pode comprar +1 Chave Extra na Loja por 100 🪙).', 'info');
+      return;
+    }
     if (vpetSnapshot.energy < dungeon.energyCost) {
       showToast(`Energia insuficiente (${vpetSnapshot.energy}/${dungeon.energyCost})! Descanse ou use uma Bateria Digital.`, 'info');
       return;
     }
-    onUpdateVpet((live) => ({
-      ...live,
-      energy: Math.max(0, live.energy - dungeon.energyCost),
-      hunger: Math.max(0, live.hunger - 6)
-    }));
+    onUpdateVpet((live) => {
+      const useFree = !live.dailyFreeKeyUsed;
+      return {
+        ...live,
+        dailyFreeKeyUsed: useFree ? true : live.dailyFreeKeyUsed,
+        extraDungeonKeys: useFree ? live.extraDungeonKeys : Math.max(0, (live.extraDungeonKeys || 0) - 1),
+        energy: Math.max(0, live.energy - dungeon.energyCost),
+        hunger: Math.max(0, live.hunger - 6)
+      };
+    });
     const fullParty = buildFullDungeonParty(dungeon, [buildMyDungeonFighter()], true);
     launchDungeonBattleInstance(dungeon, fullParty, Date.now(), `solo_${Date.now()}`);
   };
@@ -34381,6 +34605,10 @@ function DigiviceVpetSection({
     }
     if (vpetSnapshot.level < dungeon.minLevel) {
       showToast(`Esta Dungeon exige Nível ${dungeon.minLevel}+ (seu parceiro está no Nv. ${vpetSnapshot.level}).`, 'info');
+      return;
+    }
+    if (vpetSnapshot.dungeonKeysAvailable < 1) {
+      showToast('🔑 Sem Chaves de Portal! Ganhe 1 grátis amanhã ou compre +1 Chave Extra na Loja (100 🪙).', 'info');
       return;
     }
     if (vpetSnapshot.energy < dungeon.energyCost) {
@@ -34407,6 +34635,10 @@ function DigiviceVpetSection({
       showToast(`Esta Dungeon exige Nível ${dg.minLevel}+ (seu parceiro está no Nv. ${vpetSnapshot.level}).`, 'info');
       return;
     }
+    if (vpetSnapshot.dungeonKeysAvailable < 1) {
+      showToast('🔑 Você precisa de pelo menos 1 Chave de Portal para entrar na sala Co-op!', 'info');
+      return;
+    }
     if (vpetSnapshot.energy < dg.energyCost) {
       showToast(`Energia insuficiente (${vpetSnapshot.energy}/${dg.energyCost})!`, 'info');
       return;
@@ -34418,6 +34650,10 @@ function DigiviceVpetSection({
   const handleHostStartCoopRoom = async (room) => {
     const dg = VPET_DUNGEONS.find((d) => d.id === room.dungeonId);
     if (!dg) return;
+    if (vpetSnapshot.dungeonKeysAvailable < 1) {
+      showToast('🔑 Você não tem Chave de Portal disponível para iniciar esta Dungeon!', 'info');
+      return;
+    }
     const humans = [room.hostFighter, ...(Array.isArray(room.comments) ? room.comments : [])].filter(Boolean);
     const finalParty = buildFullDungeonParty(dg, humans, fillWithGuildAi);
     const seed = Math.floor(Date.now() % 2147483647) || 777;
@@ -34449,15 +34685,21 @@ function DigiviceVpetSection({
         const advMult = 1 + adv.total * 0.15;
         const isCrit = rng() < ((actor.combatCritPct || 10) / 100);
         const randVar = 0.88 + rng() * 0.24;
+        const aSpec = actor.gearSpecials || {};
         const baseDmg = isSpecial ? actor.combatSpecialAtk : actor.combatAtk;
         const rawDmg = Math.round(baseDmg * randVar * advMult * (isCrit ? 1.45 : 1));
-        const finalDmg = Math.max(3, rawDmg - Math.floor((target.def || 0) * (isSpecial ? 0.5 : 1)));
+        const aDefMult = isSpecial ? 0.5 : (1 - (aSpec.physIgnoreDefPct || 0) / 100);
+        const finalDmg = Math.max(3, rawDmg - Math.floor((target.def || 0) * aDefMult));
 
         target.hp = Math.max(0, target.hp - finalDmg);
         target.hit = true;
         actor.anim = 'attack';
         actor.lunge = !isSpecial;
         actor.charge = isSpecial ? 0 : Math.min(2, actor.charge + 1);
+        const aRegenAmt = (aSpec.endTurnHealPct || 0) > 0 && actor.hp > 0 && actor.hp < actor.maxHp
+          ? Math.max(1, Math.round(actor.maxHp * (aSpec.endTurnHealPct / 100)))
+          : 0;
+        if (aRegenAmt > 0) actor.hp = Math.min(actor.maxHp, actor.hp + aRegenAmt);
 
         const nextPartyCursor = prev.partyCursor + 1;
         const remainingEnemies = enemies.filter((e) => e.hp > 0);
@@ -34525,7 +34767,7 @@ function DigiviceVpetSection({
                     nextUnlockedGear.push(itemMeta.id);
                     droppedGearItem = itemMeta;
                   } else {
-                    extraGearCoins = 25;
+                    extraGearCoins = 10;
                   }
                 }
               }
@@ -34802,7 +35044,7 @@ function DigiviceVpetSection({
     const res = applyVpetCareReward(live, now, {
       bonusCoinsBypassCap: 15,
       bondGain: 15,
-      xpGain: 120,
+      xpGain: 65,
       extra: {
         claimedDailyQuests: [...live.claimedDailyQuests, 'bonus_all']
       }
@@ -34903,11 +35145,20 @@ function DigiviceVpetSection({
       showToast('Nenhum ponto de atributo gasto ainda.', 'info');
       return;
     }
+    if (!vpetSnapshot.attrResetReady) {
+      showToast(
+        `⏳ Reset gratuito disponível em ${formatVpetDuration(vpetSnapshot.attrResetCooldownMs)} (ou use um Chip de Reconfiguração na Loja por 150 🪙).`,
+        'info'
+      );
+      return;
+    }
+    const now = Date.now();
     onUpdateVpet((live) => ({
       ...live,
-      allocatedAttrs: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 }
+      allocatedAttrs: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 },
+      lastAttrResetAt: now
     }));
-    showToast(`🔄 Pontos de atributo resetados! Você tem ${vpetSnapshot.totalAttrPointsEarned} ponto(s) livre(s) para redistribuir.`, 'success');
+    showToast(`🔄 Pontos de atributo resetados! Você tem ${vpetSnapshot.totalAttrPointsEarned} ponto(s) livre(s) para redistribuir (próximo reset grátis em 7 dias).`, 'success');
   };
 
   const handleBuyOrEquipGear = (item) => {
@@ -34943,37 +35194,72 @@ function DigiviceVpetSection({
   };
 
   const handleBuyConsumable = (item) => {
-    if (vpetSnapshot.coins < item.price) {
-      showToast(`Faltam ${item.price - vpetSnapshot.coins} Digi-Moedas para comprar "${item.name}".`, 'info');
-      return;
-    }
     const now = Date.now();
     const live = simulateVpetElapsed(vpetSnapshot, now);
-    if (item.id === 'cons_battery') {
+    const boughtToday = Number(live.dailyPurchases?.[item.id]) || 0;
+    if (item.dailyLimit && boughtToday >= item.dailyLimit) {
+      showToast(`Limite diário atingido para "${item.name}" (${boughtToday}/${item.dailyLimit} hoje). Renova à meia-noite!`, 'info');
+      return;
+    }
+    if (item.id === 'reconfig_chip' && live.spentAttrPoints <= 0) {
+      showToast('Você ainda não gastou nenhum Ponto de Atributo para resetar!', 'info');
+      return;
+    }
+    if (live.coins < item.price) {
+      showToast(`Faltam ${item.price - live.coins} Digi-Moedas para comprar "${item.name}".`, 'info');
+      return;
+    }
+    const nextPurchases = item.dailyLimit
+      ? { ...(live.dailyPurchases || {}), [item.id]: boughtToday + 1 }
+      : (live.dailyPurchases || {});
+    const baseAfterPay = {
+      ...live,
+      coins: live.coins - item.price,
+      dailyDate: live.dailyDate,
+      dailyPurchases: nextPurchases
+    };
+
+    if (item.id === 'supreme_meat') {
       onUpdateVpet({
-        ...live,
-        coins: live.coins - item.price,
-        energy: Math.min(100, live.energy + 50),
+        ...baseAfterPay,
+        hunger: 100,
+        happiness: Math.min(100, live.happiness + 20),
         isSleeping: false
       });
-      showToast(`🔋 Bateria Digital usada! +50% Energia restaurada!`, 'success');
-    } else if (item.id === 'cons_super_meat') {
-      const res = applyVpetCareReward({ ...live, coins: live.coins - item.price }, now, {
-        xpGain: 25,
-        bondGain: 5,
-        extra: {
-          hunger: 100,
-          happiness: Math.min(100, live.happiness + 25),
-          isSleeping: false
-        }
+      showToast(`🥩 Carne Suprema usada! Fome 100% e +20% Felicidade.`, 'success');
+    } else if (item.id === 'hygiene_spray_pro') {
+      onUpdateVpet({
+        ...baseAfterPay,
+        hygiene: 100,
+        poopCount: 0,
+        noDirtUntil: now + 12 * 3600000
       });
-      onUpdateVpet(res.patch);
-      showToast(
-        res.leveledUp
-          ? `⬆️ LEVEL UP! Carne Suprema levou ${live.nickname} ao Nível ${res.newLevel} (+${res.grantedXp} XP)!`
-          : `🥩 Carne Suprema devorada! Fome 100%, +25% Felicidade e +${res.grantedXp} XP!`,
-        'success'
-      );
+      showToast(`🧴 Spray Higienizador Pro aplicado! Higiene 100% e protegido contra sujeira por 12h!`, 'success');
+    } else if (item.id === 'digital_battery') {
+      onUpdateVpet({
+        ...baseAfterPay,
+        energy: Math.min(100, live.energy + 40),
+        isSleeping: false
+      });
+      showToast(`🔋 Bateria Digital usada! +40% Energia restaurada (${boughtToday + 1}/${item.dailyLimit} hoje).`, 'success');
+    } else if (item.id === 'sync_ampoule') {
+      onUpdateVpet({
+        ...baseAfterPay,
+        bond: live.bond + 25
+      });
+      showToast(`🧪 Ampola de Sintonia usada! +25 Vínculo com ${live.nickname}!`, 'success');
+    } else if (item.id === 'extra_portal_key') {
+      onUpdateVpet({
+        ...baseAfterPay,
+        extraDungeonKeys: (live.extraDungeonKeys || 0) + 1
+      });
+      showToast(`🔑 Chave de Portal Extra adicionada! Agora você tem ${live.dungeonKeysAvailable + 1} chave(s) disponível(is).`, 'success');
+    } else if (item.id === 'reconfig_chip') {
+      onUpdateVpet({
+        ...baseAfterPay,
+        allocatedAttrs: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 }
+      });
+      showToast(`🔄 Chip de Reconfiguração ativado! ${live.totalAttrPointsEarned} ponto(s) livre(s) prontos para redistribuir.`, 'success');
     }
   };
 
@@ -35016,6 +35302,7 @@ function DigiviceVpetSection({
       if (isSameLineUpgrade) {
         return {
           ...live,
+          seasonResetNoticePending: false,
           starterChosen: true,
           speciesLine: chosenMeta.id,
           nickname: starterNickInput.trim() ? cleanNick : (live.nickname || firstStage.name)
@@ -35023,6 +35310,7 @@ function DigiviceVpetSection({
       }
       return {
         ...live,
+        seasonResetNoticePending: false,
         starterChosen: true,
         speciesLine: chosenMeta.id,
         stageId: firstStage.id,
@@ -35060,16 +35348,41 @@ function DigiviceVpetSection({
     return (
       <div className="space-y-5">
         <div className="relative overflow-hidden rounded-[2rem] border-2 border-cyan-400/50 bg-gradient-to-br from-slate-950 via-cyan-950/40 to-slate-950 p-5 sm:p-8 shadow-2xl space-y-6">
+          {vpetSnapshot.seasonResetNoticePending && !isSwitching && (
+            <div className="rounded-2xl border-2 border-amber-400/70 bg-gradient-to-r from-amber-950/75 via-orange-950/60 to-purple-950/70 p-4 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+              <div className="space-y-1 max-w-3xl">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-400 text-slate-950">
+                    TEMPORADA 2.0 • NOVA ERA
+                  </span>
+                  <span className="text-xs font-black text-amber-200">
+                    Reset Global Aplicado — Todos Começam Juntos do Zero!
+                  </span>
+                </div>
+                <p className="text-xs text-slate-200 leading-relaxed">
+                  A atualização <strong>V-Pet 2.0</strong> chegou com nova curva de XP, atributos rebalanceados, <strong>Chaves de Portal Diárias</strong> nas Dungeons, <strong>4 novos Plug-ins táticos</strong> e Ranking PvP renovado. Escolha seu 1º parceiro abaixo para iniciar sua nova jornada!
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onUpdateVpet((live) => ({ ...live, seasonResetNoticePending: false }))}
+                className="px-3 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-300/60 text-amber-100 text-[11px] font-black shrink-0"
+              >
+                Entendi ✓
+              </button>
+            </div>
+          )}
+
           {/* Topo Retrô PRESS START */}
           <div className="text-center space-y-2 max-w-2xl mx-auto">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/50 text-amber-300 text-[11px] font-black uppercase tracking-widest">
-              <Sparkles className="w-3.5 h-3.5" /> Digivice V-Pet • Press Start
+              <Sparkles className="w-3.5 h-3.5" /> Digivice V-Pet 2.0 • Press Start
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-white">
               {isSwitching ? 'Trocar Parceiro Digital' : 'Escolha seu Parceiro Digital!'}
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Selecione qual dos <strong>3 Digimons iniciais</strong> vai nascer no seu Digivice. Cuide, treine, explore o Digimundo e batalhe na Arena para desbloquear todas as <strong>4 evoluções</strong>!
+              Selecione qual dos <strong>{VPET_STARTER_LIST.length} Digimons iniciais</strong> vai nascer no seu Digivice. Cuide, treine, explore o Digimundo, enfrente <strong>Dungeons Co-op</strong> e dispute o <strong>Ranking PvP</strong>!
             </p>
             {isSwitching && (
               <p className="text-[11px] text-amber-200 bg-amber-950/40 border border-amber-500/40 rounded-xl px-3 py-2 inline-block">
@@ -35362,7 +35675,12 @@ function DigiviceVpetSection({
             </span>
             {vpetSnapshot.inSyncBuff && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">
-                ✨ Em Sintonia (+{vpetSnapshot.xpBonusPct}% XP • +1 Atrib.)
+                ✨ Em Sintonia (+{vpetSnapshot.xpBonusPct}% XP • +1 {vpetSnapshot.primaryStatShort})
+              </span>
+            )}
+            {vpetSnapshot.noDirtActive && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-cyan-500/20 border border-cyan-400/50 text-cyan-200">
+                🧴 Spray Pro ({formatVpetDuration(vpetSnapshot.noDirtRemainingMs)})
               </span>
             )}
           </div>
@@ -35755,10 +36073,18 @@ function DigiviceVpetSection({
                     <button
                       type="button"
                       onClick={handleResetAttrs}
-                      className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300"
-                      title="Resetar pontos distribuídos gratuitamente"
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                        vpetSnapshot.attrResetReady
+                          ? 'bg-slate-950 hover:bg-slate-800 border-slate-700 text-slate-300'
+                          : 'bg-slate-950/60 border-slate-800 text-slate-500'
+                      }`}
+                      title={
+                        vpetSnapshot.attrResetReady
+                          ? 'Resetar pontos distribuídos gratuitamente (1x a cada 7 dias)'
+                          : `Próximo reset grátis em ${formatVpetDuration(vpetSnapshot.attrResetCooldownMs)} (ou use Chip de Reconfiguração na Loja)`
+                      }
                     >
-                      Resetar
+                      {vpetSnapshot.attrResetReady ? 'Resetar' : `⏳ ${formatVpetDuration(vpetSnapshot.attrResetCooldownMs)}`}
                     </button>
                   )}
                 </div>
@@ -35838,7 +36164,7 @@ function DigiviceVpetSection({
                   <Activity className="w-4 h-4 text-cyan-400" /> Status do Parceiro
                 </h3>
                 <span className="text-[11px] font-bold text-amber-300">
-                  Vínculo {vpetSnapshot.bond} • Vitórias {vpetSnapshot.battleWins}
+                  Vínculo {vpetSnapshot.bond} • Cuidados XP: {vpetSnapshot.dailyCareXpCount}/{VPET_CARE_XP_DAILY_CAP}
                 </span>
               </div>
               <div className="space-y-2">
@@ -35929,8 +36255,8 @@ function DigiviceVpetSection({
                 {dailyChestClaimed
                   ? '✓ Baú Bônus Diário Resgatado Hoje!'
                   : allDailyQuestsClaimed
-                    ? '🎁 Abrir Baú Diário Completo (+120 XP • +15 🪙 Extras)'
-                    : '🔒 Complete as 3 Missões para abrir o Baú Bônus (+120 XP • +15 🪙)'}
+                    ? '🎁 Abrir Baú Diário Completo (+65 XP • +15 🪙 Extras)'
+                    : '🔒 Complete as 3 Missões para abrir o Baú Bônus (+65 XP • +15 🪙)'}
               </button>
             </div>
 
@@ -36954,7 +37280,7 @@ function DigiviceVpetSection({
                             </span>
                           )}
                           {dungeonBattle.rewardSummary.duplicateBonusCoins > 0 && (
-                            <span className="ml-2 text-amber-300">(+25 🪙 Chip repetido convertido!)</span>
+                            <span className="ml-2 text-amber-300">(+10 🪙 Chip repetido convertido!)</span>
                           )}
                         </div>
                       </div>
@@ -37100,9 +37426,28 @@ function DigiviceVpetSection({
                         Junte até <strong>3 jogadores reais</strong> na mesma Dungeon para enfrentar 3 ondas + Raid Boss!
                       </p>
                     </div>
-                    <span className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-200">
-                      Seu Nível: Nv.{vpetSnapshot.level} • ⚡ {vpetSnapshot.energy}% • Dungeons Concluídas: {vpetSnapshot.dungeonsCleared || 0}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 ${
+                        vpetSnapshot.dungeonKeysAvailable > 0
+                          ? 'bg-amber-950/45 border-amber-400/60 text-amber-200'
+                          : 'bg-rose-950/45 border-rose-500/50 text-rose-200'
+                      }`}>
+                        🔑 Chaves de Portal: {vpetSnapshot.dungeonKeysAvailable}
+                        {!vpetSnapshot.dailyFreeKeyUsed && <span className="text-[10px] font-bold text-emerald-300">(1 grátis hoje)</span>}
+                      </span>
+                      {vpetSnapshot.dungeonKeysAvailable === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('shop')}
+                          className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 text-amber-200 text-[11px] font-black transition"
+                        >
+                          + Chave Extra na Loja (100 🪙)
+                        </button>
+                      )}
+                      <span className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-cyan-200">
+                        Nv.{vpetSnapshot.level} • ⚡ {vpetSnapshot.energy}% • Concluídas: {vpetSnapshot.dungeonsCleared || 0}
+                      </span>
+                    </div>
                   </div>
 
                   {openLobbyRooms.length === 0 ? (
@@ -37223,17 +37568,19 @@ function DigiviceVpetSection({
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <button
                                   type="button"
+                                  disabled={vpetSnapshot.dungeonKeysAvailable < 1}
                                   onClick={() => handleOpenCoopRoom(dg)}
-                                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:brightness-110 text-white font-black text-xs shadow flex items-center justify-center gap-1.5 transition"
+                                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:brightness-110 disabled:opacity-45 text-white font-black text-xs shadow flex items-center justify-center gap-1.5 transition"
                                 >
-                                  <Users className="w-3.5 h-3.5" /> Criar Sala Co-op (3x)
+                                  <Users className="w-3.5 h-3.5" /> {vpetSnapshot.dungeonKeysAvailable < 1 ? 'Sem Chave 🔑' : 'Criar Sala Co-op (-1 🔑)'}
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={vpetSnapshot.dungeonKeysAvailable < 1}
                                   onClick={() => handleQuickSoloDungeon(dg)}
-                                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-orange-600 to-rose-500 hover:brightness-110 text-white font-black text-xs shadow flex items-center justify-center gap-1.5 transition"
+                                  className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-orange-600 to-rose-500 hover:brightness-110 disabled:opacity-45 text-white font-black text-xs shadow flex items-center justify-center gap-1.5 transition"
                                 >
-                                  <Zap className="w-3.5 h-3.5" /> Entrada Rápida (+IA)
+                                  <Zap className="w-3.5 h-3.5" /> {vpetSnapshot.dungeonKeysAvailable < 1 ? 'Sem Chave 🔑' : 'Entrada Rápida (-1 🔑)'}
                                 </button>
                               </div>
                             )}
@@ -37353,25 +37700,37 @@ function DigiviceVpetSection({
                 Itens de uso imediato para recuperar Energia ou ganhar um empurrãozinho de XP.
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {VPET_CONSUMABLES.map((cItem) => (
-                <div key={cItem.id} className="rounded-2xl border border-slate-800 bg-slate-950/85 p-3.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-2xl shrink-0">{cItem.emoji}</span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-black text-white">{cItem.name}</div>
-                      <p className="text-[11px] text-slate-400 leading-snug">{cItem.desc}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {VPET_CONSUMABLES.map((cItem) => {
+                const boughtToday = Number(vpetSnapshot.dailyPurchases?.[cItem.id]) || 0;
+                const limitHit = Boolean(cItem.dailyLimit && boughtToday >= cItem.dailyLimit);
+                return (
+                  <div key={cItem.id} className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 ${limitHit ? 'border-slate-800 bg-slate-950/55 opacity-65' : 'border-slate-800 bg-slate-950/85'}`}>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="text-2xl shrink-0">{cItem.emoji}</span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-black text-white">{cItem.name}</span>
+                          {cItem.dailyLimit && (
+                            <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${limitHit ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-cyan-300'}`}>
+                              {boughtToday}/{cItem.dailyLimit} hoje
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{cItem.desc}</p>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      disabled={limitHit}
+                      onClick={() => handleBuyConsumable(cItem)}
+                      className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black text-xs shadow transition"
+                    >
+                      {limitHit ? 'Limite Diário Atingido' : `Comprar & Usar • ${cItem.price} 🪙`}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleBuyConsumable(cItem)}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shrink-0 shadow"
-                  >
-                    Usar • {cItem.price} 🪙
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -37414,6 +37773,9 @@ function DigiviceVpetSection({
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-xs font-black text-white">{item.name}</span>
+                                {item.isNew && (
+                                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">NOVO</span>
+                                )}
                                 <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${
                                   item.tier === 'Épico'
                                     ? 'bg-purple-500/25 text-purple-200'
