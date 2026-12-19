@@ -180,10 +180,48 @@ const VPET_STARTER_LINES = {
         attackName: 'Sabre Real', projectile: '⚔️', accent: 'from-rose-500 via-yellow-400 to-cyan-300'
       }
     ]
+  },
+  veemon: {
+    id: 'veemon',
+    name: 'Veemon',
+    tagline: 'Milagre • Livre',
+    type: 'Livre',
+    element: 'Trovão',
+    baseAttrs: { forca: 3, espirito: 2, agilidade: 3, resistencia: 1 },
+    badgeClass: 'from-blue-400 to-cyan-400 text-slate-950',
+    cardBorder: 'border-blue-400/70 bg-gradient-to-b from-blue-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Tipo Livre sem fraqueza de atributo! Ágil e explosivo em FOR/AGI, evoluindo até Imperialdramon Modo Lutador.',
+    stages: [
+      {
+        id: 'veemon', name: 'Veemon', apiName: 'Veemon', stageLabel: 'Novato (Rookie)',
+        type: 'Livre', element: 'Trovão', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Cabeçada V', projectile: '⚡', accent: 'from-blue-400 to-cyan-400'
+      },
+      {
+        id: 'exveemon', name: 'ExVeemon', apiName: 'XV-mon', stageLabel: 'Campeão (Champion)',
+        type: 'Livre', element: 'Trovão', reqLevel: 5, stageAttrBonus: 2, hpBonus: 24, evolveReward: 50,
+        attackName: 'Laser X', projectile: '⚡', accent: 'from-sky-400 to-amber-400'
+      },
+      {
+        id: 'paildramon', name: 'Paildramon', apiName: 'Paildramon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Livre', element: 'Metal', reqLevel: 10, stageAttrBonus: 4, hpBonus: 54, evolveReward: 100,
+        attackName: 'Desperado Blaster', projectile: '💥', accent: 'from-emerald-400 via-blue-500 to-red-500'
+      },
+      {
+        id: 'imperialdramon', name: 'Imperialdramon', apiName: 'Imperialdramon: Fighter Mode', stageLabel: 'Mega (Modo Lutador)',
+        type: 'Livre', element: 'Luz', reqLevel: 15, stageAttrBonus: 6, hpBonus: 92, evolveReward: 200,
+        attackName: 'Laser Positrônico', projectile: '☀️', accent: 'from-blue-400 via-amber-400 to-rose-500'
+      }
+    ]
   }
 };
 
-const VPET_STARTER_LIST = [VPET_STARTER_LINES.agumon, VPET_STARTER_LINES.gabumon, VPET_STARTER_LINES.guilmon];
+const VPET_STARTER_LIST = [
+  VPET_STARTER_LINES.agumon,
+  VPET_STARTER_LINES.gabumon,
+  VPET_STARTER_LINES.guilmon,
+  VPET_STARTER_LINES.veemon
+];
 const VPET_LINE_AGUMON = VPET_STARTER_LINES.agumon.stages;
 
 const getVpetStarterMeta = (speciesLine) =>
@@ -689,7 +727,7 @@ const VPET_DUNGEONS = [
 
 // Cria um Aliado IA da Guilda escalado para o nível da Dungeon (usado apenas se faltar jogador humano para completar os 3)
 const buildScaledDungeonAiAlly = (minLevel = 1, slotIdx = 0) => {
-  const lineKeys = ['agumon', 'gabumon', 'guilmon'];
+  const lineKeys = ['agumon', 'gabumon', 'guilmon', 'veemon'];
   const lineKey = lineKeys[slotIdx % lineKeys.length];
   const meta = VPET_STARTER_LINES[lineKey];
   const stageIdx = minLevel >= 15 ? 3 : minLevel >= 10 ? 2 : minLevel >= 5 ? 1 : 0;
@@ -35041,7 +35079,7 @@ function DigiviceVpetSection({
           </div>
 
           {/* 3 CARDS DOS INICIAIS (AGUMON • GABUMON • GUILMON) */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {VPET_STARTER_LIST.map((line) => {
               const isSelected = selectedStarterId === line.id;
               const rookie = line.stages[0];
