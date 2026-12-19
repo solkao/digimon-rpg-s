@@ -71,6 +71,7 @@ const VPET_INCUBATOR_PRICE = 450;
 const VPET_INCUBATOR_HATCH_MS = 24 * 3600000;
 const VPET_INCUBATOR_WARM_COOLDOWN_MS = 6 * 3600000;
 const VPET_INCUBATOR_WARM_REDUCTION_MS = 2 * 3600000;
+const VPET_STORAGE_MAX = 50; // Capacidade do Digi-Banco / Armazém de Digimons
 
 const VPET_PARTY_SLOT_UNLOCKS = [
   {
@@ -527,7 +528,7 @@ const VPET_STARTER_LINES = {
   }
 };
 
-const VPET_STARTER_LIST = [
+const VPET_CLASSIC_LIST = [
   VPET_STARTER_LINES.agumon,
   VPET_STARTER_LINES.gabumon,
   VPET_STARTER_LINES.guilmon,
@@ -539,6 +540,10 @@ const VPET_EXPANSION_LIST = [
   VPET_STARTER_LINES.demidevimon,
   VPET_STARTER_LINES.salamon,
   VPET_STARTER_LINES.terriermon
+];
+const VPET_STARTER_LIST = [
+  ...VPET_CLASSIC_LIST,
+  ...VPET_EXPANSION_LIST
 ];
 const VPET_LINE_AGUMON = VPET_STARTER_LINES.agumon.stages;
 
@@ -1324,6 +1329,7 @@ const createDefaultVpet = (nowMs = Date.now(), { seasonResetNoticePending = fals
     partyMaxSlots: 1,
     activePartnerIndex: 0,
     party: [firstPartner],
+    storage: [],
     incubatorUnlocked: false,
     incubatorEgg: null,
     // Espelho do parceiro ativo para compatibilidade total
@@ -1380,6 +1386,9 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
   const rawParty = Array.isArray(raw.party) && raw.party.length > 0
     ? raw.party.slice(0, 3).map((p) => normalizeVpetPartner(p, unlockedGear, nowMs))
     : [normalizeVpetPartner(raw, unlockedGear, nowMs)];
+  const rawStorage = Array.isArray(raw.storage)
+    ? raw.storage.slice(0, VPET_STORAGE_MAX).map((p) => normalizeVpetPartner(p, unlockedGear, nowMs))
+    : [];
   const activePartnerIndex = Math.max(0, Math.min(rawParty.length - 1, Math.floor(Number(raw.activePartnerIndex) || 0)));
   const activeP = rawParty[activePartnerIndex] || rawParty[0];
 
@@ -1407,6 +1416,7 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     partyMaxSlots,
     activePartnerIndex,
     party: rawParty,
+    storage: rawStorage,
     incubatorUnlocked: Boolean(raw.incubatorUnlocked),
     incubatorEgg: rawEgg,
     // Espelho consistente do parceiro ativo na raiz
@@ -1732,8 +1742,17 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
       globalLastUpdatedAt: v.lastUpdatedAt
     })
   );
+  const storageSnapshots = (v.storage || []).map((p) =>
+    simulateVpetPartner(p, {
+      isActive: false,
+      nowMs,
+      globalLastUpdatedAt: v.lastUpdatedAt
+    })
+  );
+  const allOwnedPartners = [...partySnapshots, ...storageSnapshots];
   const activePartner = partySnapshots[v.activePartnerIndex] || partySnapshots[0];
-  const maxPartyLevel = partySnapshots.reduce((mx, p) => Math.max(mx, p.level || 0), 0);
+  const maxPartyLevel = allOwnedPartners.reduce((mx, p) => Math.max(mx, p.level || 0), 0);
+  const ownedSpeciesIds = Array.from(new Set(allOwnedPartners.map((p) => p.speciesLine).filter(Boolean)));
 
   const todayKey = getVpetDayKey(nowMs);
   const isSameDay = v.dailyDate === todayKey;
@@ -1813,10 +1832,16 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     // Espelho completo do parceiro ativo na raiz (garante compatibilidade 100% em todos os modos!)
     ...activePartner,
     party: partySnapshots,
+    storage: storageSnapshots,
+    allOwnedPartners,
+    totalDigimonCount: allOwnedPartners.length,
+    ownedSpeciesIds,
     activePartnerIndex: v.activePartnerIndex,
     activePartner,
     maxPartyLevel,
     hasFreePartySlot: partySnapshots.length < v.partyMaxSlots,
+    hasFreeStorageSlot: storageSnapshots.length < VPET_STORAGE_MAX,
+    canAddMoreDigimon: partySnapshots.length < v.partyMaxSlots || storageSnapshots.length < VPET_STORAGE_MAX,
     incubatorUnlocked: v.incubatorUnlocked,
     incubatorEgg: v.incubatorEgg,
     incubatorState,
@@ -1847,14 +1872,19 @@ const mergeVpetStateUpdate = (currentLive, rawNext, nowMs = Date.now()) => {
   const nextCleaned = { ...rawNext };
   delete nextCleaned.__explicitPartyUpdate;
 
-  // Base de todos os parceiros com seus timers/energia em estase já simulados até agora
+  // Base de todos os parceiros (Esquadrão + Digi-Banco) com seus timers/energia em estase já simulados até agora
   const baseParty = (currentLive.party || []).map((p) => extractVpetPartnerPatch(p, p, nowMs));
+  const baseStorage = (currentLive.storage || []).map((p) => extractVpetPartnerPatch(p, p, nowMs));
   let finalParty = baseParty;
+  let finalStorage = baseStorage;
   let finalActiveIdx = Math.max(0, Math.min(baseParty.length - 1, Number(currentLive.activePartnerIndex) || 0));
 
   if (isExplicitParty && Array.isArray(nextCleaned.party) && nextCleaned.party.length > 0) {
-    finalParty = nextCleaned.party.slice(0, 3).map((p) => ({ ...p, lastUpdatedAt: nowMs }));
+    finalParty = nextCleaned.party.slice(0, 3).map((p) => extractVpetPartnerPatch(p, p, nowMs));
     finalActiveIdx = Math.max(0, Math.min(finalParty.length - 1, Number(nextCleaned.activePartnerIndex ?? finalActiveIdx) || 0));
+    if (Array.isArray(nextCleaned.storage)) {
+      finalStorage = nextCleaned.storage.slice(0, VPET_STORAGE_MAX).map((p) => extractVpetPartnerPatch(p, p, nowMs));
+    }
   } else if (baseParty.length > 0) {
     const updatedActive = extractVpetPartnerPatch(nextCleaned, baseParty[finalActiveIdx], nowMs);
     finalParty = baseParty.map((p, idx) => (idx === finalActiveIdx ? updatedActive : p));
@@ -1866,6 +1896,7 @@ const mergeVpetStateUpdate = (currentLive, rawNext, nowMs = Date.now()) => {
     ...nextCleaned,
     ...activeMirror,
     party: finalParty,
+    storage: finalStorage,
     activePartnerIndex: finalActiveIdx,
     id: VPET_DOC_ID,
     recordKind: 'digivice_vpet',
@@ -10936,7 +10967,7 @@ export default function App() {
     if (!snap.starterChosen) return false;
     let pvpCandidate = snap;
     if (snap.isBaby2) {
-      const nonBaby = (snap.party || []).filter((p) => !p.isBaby2).sort((a, b) => (b.powerScore || 0) - (a.powerScore || 0))[0];
+      const nonBaby = [...(snap.party || []), ...(snap.storage || [])].filter((p) => !p.isBaby2).sort((a, b) => (b.powerScore || 0) - (a.powerScore || 0))[0];
       if (!nonBaby) return false;
       pvpCandidate = { ...snap, ...nonBaby };
     }
@@ -35751,15 +35782,12 @@ function DigiviceVpetSection({
       showToast('Já existe um Digi-Ovo chocando na sua Chocadeira! Choque-o primeiro.', 'info');
       return;
     }
-    if (!vpetSnapshot.hasFreePartySlot) {
-      showToast(`Sem slot livre no esquadrão (${vpetSnapshot.party.length}/${vpetSnapshot.partyMaxSlots})! Libere um novo Slot na Loja primeiro.`, 'info');
+    if (!vpetSnapshot.canAddMoreDigimon) {
+      showToast(`Limite máximo do Digi-Banco (${VPET_STORAGE_MAX} Digimons) atingido!`, 'info');
       return;
     }
     const meta = VPET_STARTER_LINES[speciesId];
-    if (!meta) {
-      showToast('Esta linha da Expansão será liberada na Etapa 3!', 'info');
-      return;
-    }
+    if (!meta) return;
     if (vpetSnapshot.coins < offer.price) {
       showToast(`Faltam ${offer.price - vpetSnapshot.coins} Digi-Moedas para comprar o Digi-Ovo de ${meta.name}.`, 'info');
       return;
@@ -35779,7 +35807,12 @@ function DigiviceVpetSection({
     }));
     setEggPickerOfferId(null);
     setSubTab('care');
-    showToast(`🥚 Digi-Ovo de ${meta.name} colocado na Chocadeira! Nascerá como Bebê II em 24h (aqueça a cada 6h para reduzir -2h).`, 'success');
+    showToast(
+      vpetSnapshot.hasFreePartySlot
+        ? `🥚 Digi-Ovo de ${meta.name} colocado na Chocadeira! Nascerá como Bebê II em 24h (aqueça a cada 6h para -2h).`
+        : `🥚 Digi-Ovo de ${meta.name} na Chocadeira! Como seu time está cheio, ao chocar ele irá automaticamente para o Digi-Banco.`,
+      'success'
+    );
   };
 
   const handleWarmEgg = () => {
@@ -35816,26 +35849,153 @@ function DigiviceVpetSection({
       showToast('Este Digi-Ovo ainda está incubando!', 'info');
       return;
     }
-    if (!vpetSnapshot.hasFreePartySlot) {
-      showToast('Libere um slot no seu esquadrão antes de chocar este ovo!', 'info');
+    if (!vpetSnapshot.canAddMoreDigimon) {
+      showToast(`Seu Digi-Banco atingiu o limite máximo de ${VPET_STORAGE_MAX} Digimons!`, 'info');
       return;
     }
     const now = Date.now();
     const newPartner = createDefaultVpetPartner(inc.egg.speciesLine, now, { startAsBaby2: true });
+    const goesToParty = vpetSnapshot.hasFreePartySlot;
     onUpdateVpet((live) => {
-      const nextParty = [...(live.party || []), newPartner].slice(0, live.partyMaxSlots);
+      if ((live.party || []).length < live.partyMaxSlots) {
+        const nextParty = [...(live.party || []), newPartner].slice(0, live.partyMaxSlots);
+        return {
+          ...live,
+          __explicitPartyUpdate: true,
+          party: nextParty,
+          storage: live.storage || [],
+          activePartnerIndex: nextParty.length - 1,
+          incubatorEgg: null
+        };
+      }
+      const nextStorage = [...(live.storage || []), newPartner].slice(0, VPET_STORAGE_MAX);
+      return {
+        ...live,
+        __explicitPartyUpdate: true,
+        party: live.party || [],
+        storage: nextStorage,
+        activePartnerIndex: live.activePartnerIndex || 0,
+        incubatorEgg: null
+      };
+    });
+    if (goesToParty) {
+      setNickInput(newPartner.nickname);
+      setWalkX(50);
+      setSubTab('care');
+      showToast(`🐣 NASCEU! ${newPartner.nickname} (Bebê II) entrou para o seu esquadrão! Cuide dele por 72h + 6 cuidados para evoluir para Novato.`, 'success');
+    } else {
+      setSubTab('storage');
+      showToast(`🐣 NASCEU! ${newPartner.nickname} (Bebê II) foi guardado no seu Digi-Banco (esquadrão cheio). Troque quando quiser!`, 'success');
+    }
+  };
+
+  // --- DIGI-BANCO / ARMAZÉM DE DIGIMONS (GUARDAR, RETIRAR E TROCAR COM O TIME) ---
+  const handleStorePartner = (partyIdx) => {
+    if (isTrainingActive || isEvolvingAnim || battleState || pvpBattle || dungeonBattle) {
+      showToast('Termine a ação ou batalha atual antes de mover parceiros no Digi-Banco!', 'info');
+      return;
+    }
+    const partyList = vpetSnapshot.party || [];
+    if (partyList.length <= 1) {
+      showToast('Você precisa manter pelo menos 1 parceiro no Esquadrão Ativo! Use "Trocar com Slot" para alternar.', 'info');
+      return;
+    }
+    const targetP = partyList[partyIdx];
+    if (!targetP) return;
+    if (targetP.expeditionState?.active) {
+      showToast(`${targetP.nickname} está em expedição! Aguarde ou resgate antes de guardar no Digi-Banco.`, 'info');
+      return;
+    }
+    if (!vpetSnapshot.hasFreeStorageSlot) {
+      showToast(`Seu Digi-Banco está lotado (${VPET_STORAGE_MAX}/${VPET_STORAGE_MAX})!`, 'info');
+      return;
+    }
+    const remainingAfterStore = partyList.filter((_, idx) => idx !== partyIdx);
+    let predictedNextIdx = vpetSnapshot.activePartnerIndex || 0;
+    if (partyIdx < predictedNextIdx) predictedNextIdx = Math.max(0, predictedNextIdx - 1);
+    else if (predictedNextIdx >= remainingAfterStore.length) predictedNextIdx = Math.max(0, remainingAfterStore.length - 1);
+    const nextActiveAfterStore = remainingAfterStore[predictedNextIdx];
+
+    onUpdateVpet((live) => {
+      const moved = live.party[partyIdx];
+      const nextParty = live.party.filter((_, idx) => idx !== partyIdx);
+      const nextStorage = [...(live.storage || []), moved].slice(0, VPET_STORAGE_MAX);
+      let nextActiveIdx = live.activePartnerIndex || 0;
+      if (partyIdx < nextActiveIdx) nextActiveIdx = Math.max(0, nextActiveIdx - 1);
+      else if (nextActiveIdx >= nextParty.length) nextActiveIdx = Math.max(0, nextParty.length - 1);
       return {
         ...live,
         __explicitPartyUpdate: true,
         party: nextParty,
-        activePartnerIndex: nextParty.length - 1,
-        incubatorEgg: null
+        storage: nextStorage,
+        activePartnerIndex: nextActiveIdx
       };
     });
-    setNickInput(newPartner.nickname);
+    if (nextActiveAfterStore) {
+      setNickInput(nextActiveAfterStore.nickname || nextActiveAfterStore.stage.name);
+      setWalkX(50);
+    }
+    showToast(`📦 ${targetP.nickname} foi guardado no Digi-Banco em Modo Estase Total (+6 ⚡/h, sem decaimento)!`, 'success');
+  };
+
+  const handleWithdrawPartner = (storageIdx) => {
+    if (isTrainingActive || isEvolvingAnim || battleState || pvpBattle || dungeonBattle) {
+      showToast('Termine a ação ou batalha atual antes de mover parceiros no Digi-Banco!', 'info');
+      return;
+    }
+    if (!vpetSnapshot.hasFreePartySlot) {
+      showToast('Seu esquadrão está cheio! Use um dos botões de "Trocar com Slot" ou guarde um parceiro primeiro.', 'info');
+      return;
+    }
+    const targetS = (vpetSnapshot.storage || [])[storageIdx];
+    if (!targetS) return;
+    onUpdateVpet((live) => {
+      const pulled = (live.storage || [])[storageIdx];
+      const nextStorage = (live.storage || []).filter((_, idx) => idx !== storageIdx);
+      const nextParty = [...(live.party || []), pulled].slice(0, live.partyMaxSlots);
+      return {
+        ...live,
+        __explicitPartyUpdate: true,
+        party: nextParty,
+        storage: nextStorage,
+        activePartnerIndex: nextParty.length - 1
+      };
+    });
+    setNickInput(targetS.nickname || targetS.stage.name);
     setWalkX(50);
-    setSubTab('care');
-    showToast(`🐣 NASCEU! ${newPartner.nickname} (Bebê II) entrou para o seu esquadrão! Cuide dele por 72h + 6 cuidados para evoluir para Novato.`, 'success');
+    showToast(`✨ ${targetS.nickname} saiu do Digi-Banco e entrou no seu Esquadrão Ativo!`, 'success');
+  };
+
+  const handleSwapWithParty = (storageIdx, partyIdx) => {
+    if (isTrainingActive || isEvolvingAnim || battleState || pvpBattle || dungeonBattle) {
+      showToast('Termine a ação ou batalha atual antes de trocar parceiros com o Digi-Banco!', 'info');
+      return;
+    }
+    const storedP = (vpetSnapshot.storage || [])[storageIdx];
+    const partyP = (vpetSnapshot.party || [])[partyIdx];
+    if (!storedP || !partyP) return;
+    if (partyP.expeditionState?.active) {
+      showToast(`${partyP.nickname} está em expedição! Aguarde ou resgate antes de colocá-lo no Digi-Banco.`, 'info');
+      return;
+    }
+    onUpdateVpet((live) => {
+      const nextParty = [...(live.party || [])];
+      const nextStorage = [...(live.storage || [])];
+      const oldPartyMember = nextParty[partyIdx];
+      const pulledMember = nextStorage[storageIdx];
+      nextParty[partyIdx] = pulledMember;
+      nextStorage[storageIdx] = oldPartyMember;
+      return {
+        ...live,
+        __explicitPartyUpdate: true,
+        party: nextParty,
+        storage: nextStorage,
+        activePartnerIndex: partyIdx
+      };
+    });
+    setNickInput(storedP.nickname || storedP.stage.name);
+    setWalkX(50);
+    showToast(`🔄 ${storedP.nickname} entrou no Slot ${partyIdx + 1} e ${partyP.nickname} foi guardado no Digi-Banco!`, 'success');
   };
 
   const handleBuyOrEquipShell = (shell) => {
@@ -36047,6 +36207,12 @@ function DigiviceVpetSection({
   // Confirma a escolha do Digimon inicial na Tela de Start (ou troca de parceiro)
   const handleConfirmStarter = () => {
     const chosenMeta = getVpetStarterMeta(selectedStarterId);
+    if (vpetSnapshot.starterChosen && showStarterScreen) {
+      const ok = window.confirm(
+        `Substituir ${vpetSnapshot.nickname} (Slot ${(vpetSnapshot.activePartnerIndex || 0) + 1}) por um novo ${chosenMeta.name} (Bebê II)?\n\nDica: para colecionar todos sem perder este Digimon, cancele e compre o Digi-Ovo na Loja — seus extras ficam salvos no Digi-Banco!`
+      );
+      if (!ok) return;
+    }
     const babyStage = chosenMeta.stages.find((s) => s.tier === 'baby2') || chosenMeta.stages[0];
     const cleanNick = starterNickInput.trim().slice(0, 22) || babyStage.name;
     const now = Date.now();
@@ -36122,17 +36288,18 @@ function DigiviceVpetSection({
             </p>
             {isSwitching && (
               <p className="text-[11px] text-amber-200 bg-amber-950/40 border border-amber-500/40 rounded-xl px-3 py-2 inline-block">
-                Suas <strong>{vpetSnapshot.coins} Digi-Moedas</strong>, <strong>Plug-ins/Chips</strong>, <strong>Carcaças</strong> e <strong>Molduras do VTT</strong> são preservadas — apenas o nível e evolução reiniciam para o novo parceiro.
+                Atenção: isso substitui o parceiro do slot atual (reiniciando o nível dele). <strong>Dica:</strong> para colecionar todos os Digimons sem perder progresso, compre novos Digi-Ovos na <strong>Loja</strong> e guarde extras no <strong>Digi-Banco</strong>!
               </p>
             )}
           </div>
 
-          {/* 3 CARDS DOS INICIAIS (AGUMON • GABUMON • GUILMON) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* TODAS AS 9 LINHAS DISPONÍVEIS PARA COMEÇAR (CLÁSSICOS + EXPANSÃO 2.0) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {VPET_STARTER_LIST.map((line) => {
               const isSelected = selectedStarterId === line.id;
               const baby2 = line.stages.find((s) => s.tier === 'baby2') || line.stages[0];
               const rookie = line.stages.find((s) => s.tier === 'rookie') || line.stages[0];
+              const hasBranch = Array.isArray(line.megaChoices) && line.megaChoices.length > 1;
               return (
                 <button
                   key={line.id}
@@ -36141,19 +36308,26 @@ function DigiviceVpetSection({
                   className={`text-left rounded-3xl border-2 p-4 sm:p-5 flex flex-col justify-between gap-4 transition-all ${
                     isSelected
                       ? `${line.cardBorder} ring-2 ring-amber-400 scale-[1.02] shadow-2xl`
-                      : 'border-slate-800 bg-slate-900/75 hover:border-slate-600 opacity-85 hover:opacity-100'
+                      : 'border-slate-800 bg-slate-900/75 hover:border-slate-600 opacity-90 hover:opacity-100'
                   }`}
                 >
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-gradient-to-r ${line.badgeClass}`}>
                         {line.tagline}
                       </span>
-                      {isSelected && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">
-                          ✓ Selecionado
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {hasBranch && (
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-purple-500/25 border border-purple-400/60 text-purple-200">
+                            🔀 2 Megas
+                          </span>
+                        )}
+                        {isSelected && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">
+                            ✓ Selecionado
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Palco LCD com sprite animado ao vivo */}
@@ -36174,6 +36348,11 @@ function DigiviceVpetSection({
                       <span className="absolute bottom-1.5 left-2 z-20 px-2 py-0.5 rounded-full bg-slate-950/85 border border-cyan-400/40 text-[9px] font-black text-cyan-200">
                         🥚 Nasce: {baby2.name} (Bebê II)
                       </span>
+                      {line.tier === 'expansion' && (
+                        <span className="absolute top-1.5 right-2 z-20 px-2 py-0.5 rounded-full bg-purple-950/85 border border-purple-400/55 text-[9px] font-black text-purple-200">
+                          ✨ Novo 2.0
+                        </span>
+                      )}
                     </div>
 
                     <div>
@@ -36200,45 +36379,19 @@ function DigiviceVpetSection({
                           <span className="px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-700/80">
                             {st.name}
                           </span>
-                          {idx < line.stages.length - 1 && <span className="text-slate-500">→</span>}
+                          {(idx < line.stages.length - 1 || hasBranch) && <span className="text-slate-500">→</span>}
                         </React.Fragment>
                       ))}
+                      {hasBranch && (
+                        <span className="px-1.5 py-0.5 rounded bg-purple-950/80 border border-purple-400/55 text-purple-200">
+                          {line.megaChoices.map((m) => m.name).join(' / ')}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </button>
               );
             })}
-          </div>
-
-          {/* PREVIEW DAS 5 LINHAS DA EXPANSÃO 2.0 (VIA CHOCADEIRA PORTÁTIL) */}
-          <div className="rounded-2xl border border-purple-400/35 bg-purple-950/20 p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-black uppercase text-purple-200 flex items-center gap-1.5">
-                🥚 Novas Linhas da Expansão 2.0 (Desbloqueáveis via Chocadeira & Digi-Ovo Expansão)
-              </span>
-              <span className="text-[10px] font-bold text-amber-300">
-                Dorumon e Salamon possuem Mega Ramificada no Nv. 15!
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {VPET_EXPANSION_LIST.map((expLine) => {
-                const expRookie = expLine.stages.find((s) => s.tier === 'rookie') || expLine.stages[0];
-                return (
-                  <div key={expLine.id} className="rounded-xl border border-purple-500/25 bg-slate-950/75 p-2 flex items-center gap-2">
-                    <VpetSpriteImage stage={expRookie} className="w-9 h-9 object-contain shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-black text-white truncate">{expLine.name}</div>
-                      <div className="text-[9px] text-purple-200 truncate">{expLine.type} • {expLine.element}</div>
-                      {Array.isArray(expLine.megaChoices) && (
-                        <div className="text-[8px] font-black text-amber-300 truncate">
-                          🔀 {expLine.megaChoices.map((m) => m.name).join(' / ')}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
 
           {/* APELIDO OPCIONAL + BOTÃO START */}
@@ -36334,7 +36487,7 @@ function DigiviceVpetSection({
               Regras Digimon RPG S (Nv. 5 / 10 / 15)
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-950 border border-slate-700 text-slate-300">
-              Time {vpetSnapshot.party.length}/{vpetSnapshot.partyMaxSlots} • {user ? 'Salvo na Nuvem' : 'Modo Local'}
+              Time {vpetSnapshot.party.length}/{vpetSnapshot.partyMaxSlots} • Banco {vpetSnapshot.storage.length}/{VPET_STORAGE_MAX} • {user ? 'Salvo na Nuvem' : 'Modo Local'}
             </span>
           </div>
           <h2 className="text-lg sm:text-xl font-black text-white">
@@ -36403,6 +36556,23 @@ function DigiviceVpetSection({
               <MapIcon className="w-3.5 h-3.5" /> Expedições
               {vpetSnapshot.expeditionState?.ready && (
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('storage')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
+                subTab === 'storage' ? 'bg-sky-500/25 text-sky-100 border border-sky-400/55' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5" /> Digi-Banco
+              {(vpetSnapshot.storage?.length || 0) > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-sky-400 text-slate-950 text-[9px] font-black leading-tight">
+                  {vpetSnapshot.storage.length}
+                </span>
+              )}
+              {(vpetSnapshot.storage || []).some((sp) => sp.canEvolve) && (
+                <span title="Digimon pronto para evoluir no Digi-Banco!" className="text-[10px] leading-none">✨</span>
               )}
             </button>
             <button
@@ -36514,11 +36684,20 @@ function DigiviceVpetSection({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-black uppercase text-cyan-200 flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-cyan-400" />
-              Esquadrão Digital ({vpetSnapshot.party.length}/{vpetSnapshot.partyMaxSlots} slots liberados)
+              Esquadrão Ativo ({vpetSnapshot.party.length}/{vpetSnapshot.partyMaxSlots}) • Coleção {vpetSnapshot.ownedSpeciesIds.length}/{VPET_STARTER_LIST.length}
             </div>
-            <span className="text-[10px] text-slate-400 font-bold">
-              Inativos ficam em ❄️ Modo Estase (+6 ⚡/h, sem fome/sujeira, timer Bebê II continua!)
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10px] text-slate-400 font-bold hidden sm:inline">
+                Inativos & Banco ficam em ❄️ Estase (+6 ⚡/h)
+              </span>
+              <button
+                type="button"
+                onClick={() => setSubTab('storage')}
+                className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 text-[10px] font-black flex items-center gap-1 transition"
+              >
+                <Database className="w-3 h-3" /> Digi-Banco ({vpetSnapshot.storage.length})
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {[0, 1, 2].map((slotIdx) => {
@@ -36571,17 +36750,20 @@ function DigiviceVpetSection({
                 );
               }
               if (isSlotUnlocked) {
+                const hasStored = (vpetSnapshot.storage?.length || 0) > 0;
                 return (
                   <button
                     key={slotIdx}
                     type="button"
-                    onClick={() => setSubTab('shop')}
+                    onClick={() => setSubTab(hasStored ? 'storage' : 'shop')}
                     className="rounded-xl border border-dashed border-emerald-500/45 bg-emerald-950/15 hover:bg-emerald-950/30 p-2.5 flex items-center justify-center gap-2 text-center transition"
                   >
-                    <span className="text-xl">🥚</span>
+                    <span className="text-xl">{hasStored ? '📦' : '🥚'}</span>
                     <div className="text-left">
                       <div className="text-[11px] font-black text-emerald-200">Slot {slotIdx + 1} Livre!</div>
-                      <div className="text-[9px] text-slate-400">Compre um Digi-Ovo na Loja</div>
+                      <div className="text-[9px] text-slate-400">
+                        {hasStored ? 'Retirar do Digi-Banco' : 'Compre um Digi-Ovo na Loja'}
+                      </div>
                     </div>
                   </button>
                 );
@@ -36651,7 +36833,9 @@ function DigiviceVpetSection({
                     onClick={handleHatchEgg}
                     className="w-full py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-amber-400 hover:brightness-110 text-slate-950 font-black text-xs shadow animate-pulse"
                   >
-                    🐣 Chocar {vpetSnapshot.incubatorState.babyStage.name} Agora!
+                    {vpetSnapshot.hasFreePartySlot
+                      ? `🐣 Chocar ${vpetSnapshot.incubatorState.babyStage.name} Agora!`
+                      : `🐣 Chocar ${vpetSnapshot.incubatorState.babyStage.name} (irá p/ Digi-Banco)!`}
                   </button>
                 ) : (
                   <button
@@ -38744,6 +38928,239 @@ function DigiviceVpetSection({
       )}
 
       {/* =================================================================== */}
+      {/* SUB-ABA: DIGI-BANCO (ARMAZÉM DE DIGIMONS & COLEÇÃO)                 */}
+      {/* =================================================================== */}
+      {subTab === 'storage' && (
+        <div className="space-y-5">
+          {/* RESUMO DA COLEÇÃO (DIGIDEX) */}
+          <section className="bg-slate-900/90 border border-sky-500/35 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                  <Database className="w-4 h-4 text-sky-400" /> Digi-Banco & Coleção Digital
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Guarde quantos Digimons quiser no <strong>Digi-Banco</strong> (até {VPET_STORAGE_MAX}) e mantenha até <strong>{vpetSnapshot.partyMaxSlots} no Esquadrão Ativo</strong> (máx. 3). Tudo fica salvo em ❄️ Estase Total (+6 ⚡/h, sem fome/sujeira e maturação Bebê II ativa!).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-xl bg-slate-950 border border-sky-400/40 text-xs font-black text-sky-200">
+                  Coleção: {vpetSnapshot.ownedSpeciesIds.length}/{VPET_STARTER_LIST.length} espécies
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('shop')}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition shadow"
+                >
+                  🥚 Comprar Ovos
+                </button>
+              </div>
+            </div>
+
+            {/* Digidex Miniaturas das 9 Espécies */}
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2">
+              {VPET_STARTER_LIST.map((line) => {
+                const owned = vpetSnapshot.ownedSpeciesIds.includes(line.id);
+                const rookie = line.stages.find((s) => s.tier === 'rookie') || line.stages[0];
+                return (
+                  <div
+                    key={line.id}
+                    className={`rounded-xl border p-2 text-center space-y-1 transition ${
+                      owned
+                        ? 'bg-sky-950/35 border-sky-400/55 text-white'
+                        : 'bg-slate-950/60 border-slate-800 text-slate-500 opacity-65'
+                    }`}
+                  >
+                    <div className="h-9 flex items-center justify-center">
+                      <div className={owned ? '' : 'brightness-0 opacity-60'}>
+                        <VpetSpriteImage stage={rookie} className="w-8 h-8 object-contain" />
+                      </div>
+                    </div>
+                    <div className="text-[10px] font-black truncate">{line.name}</div>
+                    <div className="text-[8px] font-bold text-cyan-300">
+                      {owned ? '✓ Na conta' : 'Faltando'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* ESQUADRÃO ATIVO (ATÉ 3 PARCEIROS) */}
+          <section className="bg-slate-900/85 border border-cyan-500/30 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs sm:text-sm font-black uppercase text-cyan-200 flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-cyan-400" /> Esquadrão Ativo ({vpetSnapshot.party.length}/{vpetSnapshot.partyMaxSlots} slots liberados • máx. 3)
+              </h4>
+              <span className="text-[11px] text-slate-400 font-bold">
+                Você pode guardar qualquer parceiro reserva no Digi-Banco para abrir espaço no time.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {vpetSnapshot.party.map((p, pIdx) => {
+                const isCurrent = pIdx === vpetSnapshot.activePartnerIndex;
+                return (
+                  <div
+                    key={p.uid || pIdx}
+                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 ${
+                      isCurrent
+                        ? 'bg-cyan-950/40 border-cyan-400/75 shadow-lg'
+                        : 'bg-slate-950/85 border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 h-14 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0 overflow-hidden">
+                        <VpetSpriteImage
+                          stage={p.stage}
+                          animState={isCurrent ? 'happy' : 'idle'}
+                          className={p.isBaby2 ? 'w-10 h-10 object-contain' : 'w-12 h-12 object-contain'}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-black text-white truncate">{p.nickname}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-black ${
+                            isCurrent ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 text-cyan-200'
+                          }`}>
+                            Slot {pIdx + 1}{isCurrent ? ' • Ativo' : ''}
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-bold text-slate-300 truncate mt-0.5">
+                          {p.stage.name} • {p.stage.type}/{p.stage.element}
+                        </div>
+                        <div className="text-[10px] font-bold text-amber-300 mt-0.5">
+                          {p.isBaby2
+                            ? `🍼 Bebê II • ${p.baby2Progress.overallPct}% (${p.baby2Progress.careCount}/6 cuidados)`
+                            : `Nv.${p.level} • Poder ${p.powerScore} • ⚡${p.energy}%`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {!isCurrent && (
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchPartner(pIdx)}
+                          className="flex-1 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-black transition"
+                        >
+                          Ativar no Digivice
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={vpetSnapshot.party.length <= 1 || Boolean(p.expeditionState?.active)}
+                        onClick={() => handleStorePartner(pIdx)}
+                        className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 text-[11px] font-black transition"
+                      >
+                        {p.expeditionState?.active ? 'Em Expedição' : '📦 Guardar no Banco'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* ARMAZÉM / DIGI-BANCO */}
+          <section className="bg-slate-900/85 border border-sky-500/30 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs sm:text-sm font-black uppercase text-sky-200 flex items-center gap-1.5">
+                📦 Digimons Guardados no Digi-Banco ({vpetSnapshot.storage.length}/{VPET_STORAGE_MAX})
+              </h4>
+              <span className="text-[11px] text-slate-400 font-bold">
+                Todos os atributos, nível, evolução e chips equipados são preservados!
+              </span>
+            </div>
+
+            {vpetSnapshot.storage.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-950/60 p-8 text-center space-y-2">
+                <div className="text-3xl">📦</div>
+                <div className="text-sm font-black text-white">Seu Digi-Banco está vazio</div>
+                <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                  Compre novos <strong>Digi-Ovos na Loja</strong> para colecionar todos os Digimons (inclusive futuras novidades!) sem nunca precisar resetar sua conta. Quando seu esquadrão estiver cheio, os novos parceiros chocados vêm direto para cá!
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('shop')}
+                  className="mt-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow"
+                >
+                  Ir para a Loja de Digi-Ovos
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {vpetSnapshot.storage.map((sp, sIdx) => (
+                  <div
+                    key={sp.uid || sIdx}
+                    className="rounded-2xl border border-slate-800 hover:border-sky-400/55 bg-slate-950/85 p-3.5 flex flex-col justify-between gap-3 transition"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 h-14 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0 overflow-hidden">
+                        <VpetSpriteImage
+                          stage={sp.stage}
+                          animState="idle"
+                          className={sp.isBaby2 ? 'w-10 h-10 object-contain' : 'w-12 h-12 object-contain'}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-black text-white truncate">{sp.nickname}</span>
+                          {sp.canEvolve && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black">
+                              ✨ Evoluir!
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] font-bold text-slate-300 truncate mt-0.5">
+                          {sp.stage.name} ({sp.stage.stageLabel}) • {sp.stage.type}/{sp.stage.element}
+                        </div>
+                        <div className="text-[10px] font-bold text-sky-300 mt-0.5">
+                          {sp.isBaby2
+                            ? `🍼 Bebê II • ${sp.baby2Progress.overallPct}% (${Math.min(72, Math.floor(sp.baby2Progress.hoursElapsed))}h/72h • ${sp.baby2Progress.careCount}/6)`
+                            : `Nv.${sp.level} • Poder ${sp.powerScore} • ⚡${sp.energy}% • 🏆 ${sp.battleWins}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    {vpetSnapshot.hasFreePartySlot ? (
+                      <button
+                        type="button"
+                        onClick={() => handleWithdrawPartner(sIdx)}
+                        className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition shadow"
+                      >
+                        ⬆️ Colocar no Esquadrão Ativo
+                      </button>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="text-[9px] font-black uppercase text-slate-400">
+                          🔄 Trocar com um Slot do Esquadrão:
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {vpetSnapshot.party.map((partyMember, pIdx) => (
+                            <button
+                              key={partyMember.uid || pIdx}
+                              type="button"
+                              disabled={Boolean(partyMember.expeditionState?.active)}
+                              onClick={() => handleSwapWithParty(sIdx, pIdx)}
+                              className="flex-1 min-w-[85px] py-1.5 px-2 rounded-lg bg-sky-600/25 hover:bg-sky-500/40 disabled:opacity-40 border border-sky-400/50 text-sky-100 text-[10px] font-black truncate transition"
+                              title={`Colocar ${sp.nickname} no Slot ${pIdx + 1} e guardar ${partyMember.nickname}`}
+                            >
+                              Slot {pIdx + 1}: {partyMember.nickname}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* =================================================================== */}
       {/* SUB-ABA 4: LOJA DIGITAL (PLUG-INS RPG + CONSUMÍVEIS + COSMÉTICOS)   */}
       {/* =================================================================== */}
       {subTab === 'shop' && (
@@ -38760,7 +39177,7 @@ function DigiviceVpetSection({
                 </p>
               </div>
               <span className="px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-black text-cyan-200">
-                Slots: {vpetSnapshot.party.length}/{vpetSnapshot.partyMaxSlots} • Maior Nv.: {vpetSnapshot.maxPartyLevel}
+                Time: {vpetSnapshot.party.length}/{vpetSnapshot.partyMaxSlots} • Banco: {vpetSnapshot.storage.length}/{VPET_STORAGE_MAX} • Maior Nv.: {vpetSnapshot.maxPartyLevel}
               </span>
             </div>
 
@@ -38839,7 +39256,7 @@ function DigiviceVpetSection({
               {VPET_EGG_OFFERS.map((offer) => {
                 const isOpen = eggPickerOfferId === offer.id;
                 const availableSpecies = offer.speciesPool.filter((spId) => Boolean(VPET_STARTER_LINES[spId]));
-                const canOpen = vpetSnapshot.incubatorUnlocked && !vpetSnapshot.incubatorEgg && vpetSnapshot.hasFreePartySlot && availableSpecies.length > 0;
+                const canOpen = vpetSnapshot.incubatorUnlocked && !vpetSnapshot.incubatorEgg && vpetSnapshot.canAddMoreDigimon && availableSpecies.length > 0;
                 return (
                   <div key={offer.id} className="rounded-2xl border border-slate-800 bg-slate-950/90 p-3.5 space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -38877,11 +39294,13 @@ function DigiviceVpetSection({
                           ? '🔒 Desbloqueie a Chocadeira Portátil (450 🪙)'
                           : vpetSnapshot.incubatorEgg
                             ? '⏳ Chocadeira Ocupada (chocar ovo atual primeiro)'
-                            : !vpetSnapshot.hasFreePartySlot
-                              ? '🔒 Sem Slot Livre no Time (expanda acima)'
+                            : !vpetSnapshot.canAddMoreDigimon
+                              ? `🔒 Digi-Banco Lotado (${VPET_STORAGE_MAX}/${VPET_STORAGE_MAX})`
                               : isOpen
                                 ? 'Fechar Escolha de Espécie ▲'
-                                : `🥚 Escolher Espécie & Incubar • ${offer.price} 🪙`}
+                                : vpetSnapshot.hasFreePartySlot
+                                  ? `🥚 Escolher Espécie & Incubar • ${offer.price} 🪙`
+                                  : `🥚 Escolher & Incubar (irá p/ Digi-Banco) • ${offer.price} 🪙`}
                       </button>
                     )}
 
@@ -38891,17 +39310,25 @@ function DigiviceVpetSection({
                           const meta = VPET_STARTER_LINES[spId];
                           const rookieSt = meta.stages.find((s) => s.tier === 'rookie') || meta.stages[0];
                           const babySt = meta.stages.find((s) => s.tier === 'baby2') || meta.stages[0];
+                          const alreadyOwned = vpetSnapshot.ownedSpeciesIds.includes(spId);
                           return (
                             <button
                               key={spId}
                               type="button"
                               onClick={() => handleBuyEgg(offer, spId)}
-                              className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-amber-400 flex items-center gap-2 text-left transition"
+                              className={`p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border flex items-center gap-2 text-left transition ${
+                                alreadyOwned ? 'border-emerald-500/40 hover:border-amber-400' : 'border-slate-700 hover:border-amber-400'
+                              }`}
                             >
                               <VpetSpriteImage stage={rookieSt} className="w-10 h-10 object-contain shrink-0" />
                               <div className="min-w-0">
-                                <div className="text-xs font-black text-white truncate flex items-center gap-1">
+                                <div className="text-xs font-black text-white truncate flex items-center gap-1 flex-wrap">
                                   <span className="truncate">{meta.name}</span>
+                                  {alreadyOwned && (
+                                    <span className="text-[8px] font-black px-1 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 shrink-0">
+                                      ✓ Possui
+                                    </span>
+                                  )}
                                   {Array.isArray(meta.megaChoices) && (
                                     <span className="text-[8px] font-black px-1 py-0.5 rounded bg-purple-500/30 border border-purple-400/60 text-purple-200 shrink-0">
                                       🔀 2 Megas
