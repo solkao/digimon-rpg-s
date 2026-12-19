@@ -297,6 +297,233 @@ const VPET_STARTER_LINES = {
         attackName: 'Laser Positrônico', projectile: '☀️', accent: 'from-blue-400 via-amber-400 to-rose-500'
       }
     ]
+  },
+  // --- 5 NOVAS LINHAS DA EXPANSÃO 2.0 (VIA CHOCADEIRA / DIGI-OVO EXPANSÃO) ---
+  dorumon: {
+    id: 'dorumon',
+    tier: 'expansion',
+    name: 'Dorumon',
+    tagline: 'Destino X • Data',
+    type: 'Data',
+    element: 'Metal',
+    primaryStat: 'forca',
+    baseAttrs: { forca: 3, espirito: 2, agilidade: 2, resistencia: 2 },
+    badgeClass: 'from-purple-400 to-fuchsia-500 text-slate-950',
+    cardBorder: 'border-purple-400/70 bg-gradient-to-b from-purple-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Protótipo do Anticorpo X com Mega Ramificada no Nv. 15: escolha entre a fúria metálica de Dorugoramon ou o Cavaleiro Real Alphamon!',
+    stages: [
+      {
+        id: 'dorimon', tier: 'baby2', spriteSizePx: 72, name: 'Dorimon', apiName: 'Dorimon', stageLabel: 'Bebê II',
+        type: 'Data', element: 'Metal', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Gota Metálica', projectile: '🔩', accent: 'from-purple-300 to-slate-400'
+      },
+      {
+        id: 'dorumon', tier: 'rookie', spriteSizePx: 96, name: 'Dorumon', apiName: 'Dorumon', stageLabel: 'Novato (Rookie)',
+        type: 'Data', element: 'Metal', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Canhão de Metal', projectile: '⚙️', accent: 'from-purple-400 to-indigo-500'
+      },
+      {
+        id: 'dorugamon', tier: 'champion', spriteSizePx: 96, name: 'Dorugamon', apiName: 'Dorugamon', stageLabel: 'Campeão (Champion)',
+        type: 'Data', element: 'Metal', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Esfera de Poder', projectile: '💥', accent: 'from-violet-500 to-slate-400'
+      },
+      {
+        id: 'dorugreymon', tier: 'ultimate', spriteSizePx: 112, name: 'DoruGreymon', apiName: 'DoruGreymon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Data', element: 'Metal', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Meteoro Metálico', projectile: '☄️', accent: 'from-rose-500 via-purple-500 to-slate-300'
+      }
+    ],
+    megaChoices: [
+      {
+        id: 'dorugoramon', tier: 'mega', spriteSizePx: 128, name: 'Dorugoramon', apiName: 'Dorugoramon', stageLabel: 'Mega (Fera Dracônica)',
+        badge: 'Fera Dracônica',
+        type: 'Data', element: 'Metal', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        bonusAttrs: { forca: 1, espirito: 1 },
+        attackName: 'Metal Bravo', projectile: '🔥', accent: 'from-slate-300 via-purple-500 to-rose-500',
+        desc: 'Dragão metálico implacável focado em dano bruto (+1 FOR e +1 ESP adicionais).'
+      },
+      {
+        id: 'alphamon', tier: 'mega', spriteSizePx: 128, name: 'Alphamon', apiName: 'Alphamon', stageLabel: 'Mega (Cavaleiro Real)',
+        badge: 'Cavaleiro Real',
+        type: 'Vacina', element: 'Luz', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        bonusAttrs: { espirito: 1, resistencia: 1 },
+        attackName: 'Digitalização da Alma', projectile: '⚔️', accent: 'from-yellow-300 via-amber-500 to-slate-900',
+        desc: 'Líder lendário dos Cavaleiros Reais de tipo Vacina/Luz (+1 ESP e +1 RES adicionais).'
+      }
+    ]
+  },
+  patamon: {
+    id: 'patamon',
+    tier: 'expansion',
+    name: 'Patamon',
+    tagline: 'Esperança • Vacina',
+    type: 'Vacina',
+    element: 'Vento',
+    primaryStat: 'espirito',
+    baseAttrs: { forca: 1, espirito: 3, agilidade: 3, resistencia: 2 },
+    badgeClass: 'from-amber-300 to-yellow-400 text-slate-950',
+    cardBorder: 'border-amber-300/70 bg-gradient-to-b from-amber-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Linhagem celestial de altíssimo Espírito e Agilidade. Nasce como Tokomon e ascende até o Arcanjo Seraphimon!',
+    stages: [
+      {
+        id: 'tokomon', tier: 'baby2', spriteSizePx: 72, name: 'Tokomon', apiName: 'Tokomon', stageLabel: 'Bebê II',
+        type: 'Vacina', element: 'Vento', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Mordida de Bolha', projectile: '🫧', accent: 'from-slate-200 to-amber-300'
+      },
+      {
+        id: 'patamon', tier: 'rookie', spriteSizePx: 96, name: 'Patamon', apiName: 'Patamon', stageLabel: 'Novato (Rookie)',
+        type: 'Vacina', element: 'Vento', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Disparo de Ar', projectile: '💨', accent: 'from-amber-400 to-orange-400'
+      },
+      {
+        id: 'angemon', tier: 'champion', spriteSizePx: 96, name: 'Angemon', apiName: 'Angemon', stageLabel: 'Campeão (Champion)',
+        type: 'Vacina', element: 'Luz', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Mão do Destino', projectile: '✨', accent: 'from-yellow-300 to-sky-400'
+      },
+      {
+        id: 'magnaangemon', tier: 'ultimate', spriteSizePx: 112, name: 'MagnaAngemon', apiName: 'HolyAngemon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Vacina', element: 'Luz', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Portão do Destino', projectile: '🌟', accent: 'from-purple-400 via-yellow-300 to-cyan-300'
+      },
+      {
+        id: 'seraphimon', tier: 'mega', spriteSizePx: 128, name: 'Seraphimon', apiName: 'Seraphimon', stageLabel: 'Mega (Arcanjo)',
+        type: 'Vacina', element: 'Luz', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        attackName: 'Sete Céus', projectile: '☀️', accent: 'from-sky-300 via-yellow-300 to-amber-500'
+      }
+    ]
+  },
+  demidevimon: {
+    id: 'demidevimon',
+    tier: 'expansion',
+    name: 'DemiDevimon',
+    tagline: 'Sombra • Vírus',
+    type: 'Vírus',
+    element: 'Trevas',
+    primaryStat: 'espirito',
+    baseAttrs: { forca: 2, espirito: 3, agilidade: 3, resistencia: 1 },
+    badgeClass: 'from-indigo-500 to-purple-700 text-white',
+    cardBorder: 'border-indigo-500/70 bg-gradient-to-b from-indigo-950/60 via-slate-900/95 to-slate-950',
+    desc: 'Assassino sombrio veloz com alto Espírito. Nasce como Pagumon e desperta o pesadelo de Myotismon até VenomMyotismon!',
+    stages: [
+      {
+        id: 'pagumon', tier: 'baby2', spriteSizePx: 72, name: 'Pagumon', apiName: 'Pagumon', stageLabel: 'Bebê II',
+        type: 'Vírus', element: 'Trevas', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Bolha Venenosa', projectile: '🟣', accent: 'from-purple-500 to-slate-700'
+      },
+      {
+        id: 'demidevimon', tier: 'rookie', spriteSizePx: 96, name: 'DemiDevimon', apiName: 'PicoDevimon', stageLabel: 'Novato (Rookie)',
+        type: 'Vírus', element: 'Trevas', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Dardo Sombrio', projectile: '🦇', accent: 'from-indigo-500 to-purple-700'
+      },
+      {
+        id: 'devimon', tier: 'champion', spriteSizePx: 96, name: 'Devimon', apiName: 'Devimon', stageLabel: 'Campeão (Champion)',
+        type: 'Vírus', element: 'Trevas', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Garra da Morte', projectile: '🌑', accent: 'from-slate-700 via-purple-700 to-rose-600'
+      },
+      {
+        id: 'myotismon', tier: 'ultimate', spriteSizePx: 112, name: 'Myotismon', apiName: 'Vamdemon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Vírus', element: 'Trevas', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Chicote Sangrento', projectile: '🩸', accent: 'from-rose-600 via-indigo-700 to-slate-900'
+      },
+      {
+        id: 'venommyotismon', tier: 'mega', spriteSizePx: 128, name: 'VenomMyotismon', apiName: 'VenomVamdemon', stageLabel: 'Mega (Lorde Sombrio)',
+        type: 'Vírus', element: 'Trevas', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        attackName: 'Infusão Venenosa', projectile: '☠️', accent: 'from-rose-500 via-purple-700 to-slate-950'
+      }
+    ]
+  },
+  salamon: {
+    id: 'salamon',
+    tier: 'expansion',
+    name: 'Salamon',
+    tagline: 'Luz • Vacina',
+    type: 'Vacina',
+    element: 'Luz',
+    primaryStat: 'espirito',
+    baseAttrs: { forca: 1, espirito: 3, agilidade: 2, resistencia: 3 },
+    badgeClass: 'from-pink-300 to-amber-300 text-slate-950',
+    cardBorder: 'border-pink-400/70 bg-gradient-to-b from-pink-950/50 via-slate-900/95 to-slate-950',
+    desc: 'Protetora sagrada de alto Espírito e Resistência com Mega Ramificada no Nv. 15: escolha entre Ophanimon ou Magnadramon!',
+    stages: [
+      {
+        id: 'nyaromon', tier: 'baby2', spriteSizePx: 72, name: 'Nyaromon', apiName: 'Nyaromon', stageLabel: 'Bebê II',
+        type: 'Vacina', element: 'Luz', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Chicote de Cauda', projectile: '✨', accent: 'from-yellow-200 to-pink-300'
+      },
+      {
+        id: 'salamon', tier: 'rookie', spriteSizePx: 96, name: 'Salamon', apiName: 'Plotmon', stageLabel: 'Novato (Rookie)',
+        type: 'Vacina', element: 'Luz', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Uivo de Filhote', projectile: '🌟', accent: 'from-amber-200 to-pink-300'
+      },
+      {
+        id: 'gatomon', tier: 'champion', spriteSizePx: 96, name: 'Gatomon', apiName: 'Tailmon', stageLabel: 'Campeão (Champion)',
+        type: 'Vacina', element: 'Luz', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Golpe Relâmpago', projectile: '⚡', accent: 'from-slate-100 via-yellow-300 to-pink-400'
+      },
+      {
+        id: 'angewomon', tier: 'ultimate', spriteSizePx: 112, name: 'Angewomon', apiName: 'Angewomon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Vacina', element: 'Luz', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Flecha Celestial', projectile: '🏹', accent: 'from-pink-400 via-yellow-200 to-cyan-200'
+      }
+    ],
+    megaChoices: [
+      {
+        id: 'ophanimon', tier: 'mega', spriteSizePx: 128, name: 'Ophanimon', apiName: 'Ofanimon', stageLabel: 'Mega (Arcanjo Celestial)',
+        badge: 'Arcanjo Celestial',
+        type: 'Vacina', element: 'Luz', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        bonusAttrs: { espirito: 1, agilidade: 1 },
+        attackName: 'Dardo do Éden', projectile: '⚔️', accent: 'from-emerald-300 via-yellow-300 to-cyan-300',
+        desc: 'Arcanjo radiante da Luz com velocidade e especiais devastadores (+1 ESP e +1 AGI adicionais).'
+      },
+      {
+        id: 'holydramon', tier: 'mega', spriteSizePx: 128, name: 'Magnadramon', apiName: 'Holydramon', stageLabel: 'Mega (Dragão Sagrado)',
+        badge: 'Dragão Sagrado',
+        type: 'Vacina', element: 'Fogo', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        bonusAttrs: { resistencia: 2 },
+        attackName: 'Chama Sagrada', projectile: '🔥', accent: 'from-pink-400 via-amber-400 to-rose-500',
+        desc: 'Dragão Sagrado flamejante de defesa colossal (+2 RES adicionais para tanques).'
+      }
+    ]
+  },
+  terriermon: {
+    id: 'terriermon',
+    tier: 'expansion',
+    name: 'Terriermon',
+    tagline: 'Determinação • Vacina',
+    type: 'Vacina',
+    element: 'Vento',
+    primaryStat: 'resistencia',
+    baseAttrs: { forca: 2, espirito: 2, agilidade: 2, resistencia: 3 },
+    badgeClass: 'from-emerald-400 to-teal-500 text-slate-950',
+    cardBorder: 'border-emerald-400/70 bg-gradient-to-b from-emerald-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Artificieiro blindado de alta Resistência. Nasce como Gummymon e evolui com arsenal pesado até MegaGargomon!',
+    stages: [
+      {
+        id: 'gummymon', tier: 'baby2', spriteSizePx: 72, name: 'Gummymon', apiName: 'Gummymon', stageLabel: 'Bebê II',
+        type: 'Vacina', element: 'Vento', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Bolha Dupla', projectile: '🫧', accent: 'from-lime-300 to-emerald-400'
+      },
+      {
+        id: 'terriermon', tier: 'rookie', spriteSizePx: 96, name: 'Terriermon', apiName: 'Terriermon', stageLabel: 'Novato (Rookie)',
+        type: 'Vacina', element: 'Vento', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Fogo Flamejante', projectile: '🌪️', accent: 'from-emerald-300 to-teal-500'
+      },
+      {
+        id: 'gargomon', tier: 'champion', spriteSizePx: 96, name: 'Gargomon', apiName: 'Galgomon', stageLabel: 'Campeão (Champion)',
+        type: 'Vacina', element: 'Metal', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Rajada Gargo', projectile: '💥', accent: 'from-emerald-400 to-slate-400'
+      },
+      {
+        id: 'rapidmon', tier: 'ultimate', spriteSizePx: 112, name: 'Rapidmon', apiName: 'Rapidmon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Vacina', element: 'Metal', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Triângulo Dourado', projectile: '🔺', accent: 'from-emerald-400 via-yellow-300 to-cyan-400'
+      },
+      {
+        id: 'megagargomon', tier: 'mega', spriteSizePx: 128, name: 'MegaGargomon', apiName: 'SaintGalgomon', stageLabel: 'Mega (Fortaleza)',
+        type: 'Vacina', element: 'Metal', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        attackName: 'Míssil Gigante', projectile: '🚀', accent: 'from-emerald-400 via-amber-400 to-rose-500'
+      }
+    ]
   }
 };
 
@@ -306,13 +533,31 @@ const VPET_STARTER_LIST = [
   VPET_STARTER_LINES.guilmon,
   VPET_STARTER_LINES.veemon
 ];
+const VPET_EXPANSION_LIST = [
+  VPET_STARTER_LINES.dorumon,
+  VPET_STARTER_LINES.patamon,
+  VPET_STARTER_LINES.demidevimon,
+  VPET_STARTER_LINES.salamon,
+  VPET_STARTER_LINES.terriermon
+];
 const VPET_LINE_AGUMON = VPET_STARTER_LINES.agumon.stages;
 
 const getVpetStarterMeta = (speciesLine) =>
   VPET_STARTER_LINES[speciesLine] || VPET_STARTER_LINES.agumon;
 
-const getVpetLine = (speciesLine) =>
-  getVpetStarterMeta(speciesLine).stages;
+const getVpetAllLineStages = (speciesLine) => {
+  const meta = getVpetStarterMeta(speciesLine);
+  return [...meta.stages, ...(Array.isArray(meta.megaChoices) ? meta.megaChoices : [])];
+};
+
+const getVpetLine = (speciesLine, selectedMegaId = '') => {
+  const meta = getVpetStarterMeta(speciesLine);
+  if (Array.isArray(meta.megaChoices) && meta.megaChoices.length > 0) {
+    const picked = meta.megaChoices.find((m) => m.id === selectedMegaId) || meta.megaChoices[0];
+    return [...meta.stages, picked];
+  }
+  return meta.stages;
+};
 
 const scaleVpetPveEnemy = (e) => ({
   ...e,
@@ -1000,8 +1245,14 @@ const normalizeVpetPartner = (rawP, unlockedGear = [], nowMs = Date.now()) => {
   const speciesLine = VPET_STARTER_LINES[rawP?.speciesLine] ? rawP.speciesLine : 'agumon';
   const baseP = createDefaultVpetPartner(speciesLine, nowMs, { startAsBaby2: true });
   if (!rawP || typeof rawP !== 'object') return baseP;
-  const lineStages = getVpetLine(speciesLine);
-  const validStage = lineStages.some((s) => s.id === rawP.stageId) ? rawP.stageId : lineStages[0].id;
+  const metaLine = getVpetStarterMeta(speciesLine);
+  const allLineStages = getVpetAllLineStages(speciesLine);
+  const validStage = allLineStages.some((s) => s.id === rawP.stageId) ? rawP.stageId : allLineStages[0].id;
+  const megaChoiceMatch = Array.isArray(metaLine.megaChoices)
+    ? metaLine.megaChoices.find((m) => m.id === validStage || m.id === rawP.selectedMegaId)
+    : null;
+  const resolvedSelectedMegaId = megaChoiceMatch ? megaChoiceMatch.id : '';
+  const lineStages = allLineStages;
   const rawEq = rawP.equippedGear && typeof rawP.equippedGear === 'object' ? rawP.equippedGear : {};
   const equippedGear = {
     attack: unlockedGear.includes(rawEq.attack) ? rawEq.attack : '',
@@ -1047,7 +1298,7 @@ const normalizeVpetPartner = (rawP, unlockedGear = [], nowMs = Date.now()) => {
     lastPetAt: Number(rawP.lastPetAt) || 0,
     hatchedAt: Number(rawP.hatchedAt) || nowMs,
     lastUpdatedAt: Number(rawP.lastUpdatedAt) || nowMs,
-    selectedMegaId: String(rawP.selectedMegaId || '')
+    selectedMegaId: resolvedSelectedMegaId
   };
 };
 
@@ -1235,10 +1486,25 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
   energy = Math.round(energy);
 
   const starterMeta = getVpetStarterMeta(p.speciesLine);
-  const lineStages = starterMeta.stages;
-  const stageIdx = Math.max(0, lineStages.findIndex((s) => s.id === p.stageId));
-  const stage = lineStages[stageIdx] || lineStages[0];
-  const nextStage = lineStages[stageIdx + 1] || null;
+  const megaChoices = Array.isArray(starterMeta.megaChoices) && starterMeta.megaChoices.length > 1
+    ? starterMeta.megaChoices
+    : null;
+  const allStages = getVpetAllLineStages(p.speciesLine);
+  const stage = allStages.find((s) => s.id === p.stageId) || starterMeta.stages[0];
+  const isAtMega = stage.tier === 'mega';
+  const chosenMega = megaChoices
+    ? (megaChoices.find((m) => m.id === (isAtMega ? stage.id : p.selectedMegaId)) || null)
+    : null;
+  const lineStages = megaChoices
+    ? [...starterMeta.stages, chosenMega || megaChoices[0]]
+    : starterMeta.stages;
+  const stageIdx = isAtMega
+    ? (lineStages.length - 1)
+    : Math.max(0, starterMeta.stages.findIndex((s) => s.id === stage.id));
+  const nextMegaChoices = (stage.tier === 'ultimate' && megaChoices) ? megaChoices : null;
+  const nextStage = isAtMega
+    ? null
+    : (nextMegaChoices ? nextMegaChoices[0] : (starterMeta.stages[stageIdx + 1] || null));
   const isBaby2 = stage.tier === 'baby2';
   const ageHours = Math.max(0, (nowMs - (Number(p.hatchedAt) || nowMs)) / 3600000);
 
@@ -1346,11 +1612,12 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
   const syncAgi = inSyncBuff && primaryStatKey === 'agilidade' ? 1 : 0;
   const syncRes = inSyncBuff && primaryStatKey === 'resistencia' ? 1 : 0;
   const baseA = starterMeta.baseAttrs || { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 };
+  const brA = stage.bonusAttrs || {};
   const rpgAttrs = {
-    forca: (baseA.forca || 2) + stBonus + (p.allocatedAttrs?.forca || 0) + gearBonuses.forca + syncFor,
-    espirito: (baseA.espirito || 2) + stBonus + (p.allocatedAttrs?.espirito || 0) + gearBonuses.espirito + syncEsp,
-    agilidade: (baseA.agilidade || 2) + stBonus + (p.allocatedAttrs?.agilidade || 0) + gearBonuses.agilidade + syncAgi,
-    resistencia: (baseA.resistencia || 2) + stBonus + (p.allocatedAttrs?.resistencia || 0) + gearBonuses.resistencia + syncRes
+    forca: (baseA.forca || 2) + stBonus + (brA.forca || 0) + (p.allocatedAttrs?.forca || 0) + gearBonuses.forca + syncFor,
+    espirito: (baseA.espirito || 2) + stBonus + (brA.espirito || 0) + (p.allocatedAttrs?.espirito || 0) + gearBonuses.espirito + syncEsp,
+    agilidade: (baseA.agilidade || 2) + stBonus + (brA.agilidade || 0) + (p.allocatedAttrs?.agilidade || 0) + gearBonuses.agilidade + syncAgi,
+    resistencia: (baseA.resistencia || 2) + stBonus + (brA.resistencia || 0) + (p.allocatedAttrs?.resistencia || 0) + gearBonuses.resistencia + syncRes
   };
 
   const effLvlForHp = Math.max(1, level);
@@ -1416,6 +1683,9 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
     primaryStatKey,
     primaryStatShort,
     lineStages,
+    megaChoices,
+    nextMegaChoices,
+    hasBranchedMega: Boolean(megaChoices),
     stage,
     stageIdx,
     nextStage,
@@ -33758,6 +34028,7 @@ function DigiviceVpetSection({
   const [showStarterScreen, setShowStarterScreen] = useState(false);
   const [selectedStarterId, setSelectedStarterId] = useState(vpetSnapshot.speciesLine || 'agumon');
   const [eggPickerOfferId, setEggPickerOfferId] = useState(null);
+  const [megaChoiceModalOpen, setMegaChoiceModalOpen] = useState(false);
   const [starterNickInput, setStarterNickInput] = useState('');
   const [editingNick, setEditingNick] = useState(false);
   const [nickInput, setNickInput] = useState(vpetSnapshot.nickname || 'Agumon');
@@ -34088,7 +34359,8 @@ function DigiviceVpetSection({
     } else {
       // Invasor Selvagem com recompensa bônus!
       onUpdateVpet((cur) => ({ ...cur, lastSignalClaimAt: now }));
-      const matchingPool = VPET_ARENA_OPPONENTS.filter((o) => o.tier <= live.stageIdx);
+      const combatTier = Math.max(0, (live.stageIdx || 1) - 1);
+      const matchingPool = VPET_ARENA_OPPONENTS.filter((o) => o.tier <= combatTier);
       const invader = matchingPool[Math.floor(Math.random() * matchingPool.length)] || VPET_ARENA_OPPONENTS[0];
       setSubTab('arena');
       startArenaBattle(invader, true);
@@ -35370,10 +35642,16 @@ function DigiviceVpetSection({
     );
   };
 
-  const handleDigivolve = () => {
+  const handleDigivolve = (chosenMegaStage = null) => {
     if (!vpetSnapshot.canEvolve || !vpetSnapshot.nextStage || isEvolvingAnim) return;
-    const next = vpetSnapshot.nextStage;
+    // Se estiver no estágio Perfeito de uma linha com Mega Ramificada (Dorumon / Salamon), abre o Modal de Escolha!
+    if (!chosenMegaStage && vpetSnapshot.nextMegaChoices && vpetSnapshot.nextMegaChoices.length > 1) {
+      setMegaChoiceModalOpen(true);
+      return;
+    }
+    const next = chosenMegaStage || vpetSnapshot.nextStage;
     const prevStageName = vpetSnapshot.stage.name;
+    setMegaChoiceModalOpen(false);
     setIsEvolvingAnim(true);
     setWalkX(50);
     setFacing('right');
@@ -35385,6 +35663,7 @@ function DigiviceVpetSection({
         return {
           ...live,
           stageId: next.id,
+          selectedMegaId: next.tier === 'mega' ? next.id : (live.selectedMegaId || ''),
           nickname: keepCustomNick ? live.nickname : next.name,
           coins: live.coins + (next.evolveReward || 0),
           energy: 100,
@@ -35931,6 +36210,37 @@ function DigiviceVpetSection({
             })}
           </div>
 
+          {/* PREVIEW DAS 5 LINHAS DA EXPANSÃO 2.0 (VIA CHOCADEIRA PORTÁTIL) */}
+          <div className="rounded-2xl border border-purple-400/35 bg-purple-950/20 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-black uppercase text-purple-200 flex items-center gap-1.5">
+                🥚 Novas Linhas da Expansão 2.0 (Desbloqueáveis via Chocadeira & Digi-Ovo Expansão)
+              </span>
+              <span className="text-[10px] font-bold text-amber-300">
+                Dorumon e Salamon possuem Mega Ramificada no Nv. 15!
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {VPET_EXPANSION_LIST.map((expLine) => {
+                const expRookie = expLine.stages.find((s) => s.tier === 'rookie') || expLine.stages[0];
+                return (
+                  <div key={expLine.id} className="rounded-xl border border-purple-500/25 bg-slate-950/75 p-2 flex items-center gap-2">
+                    <VpetSpriteImage stage={expRookie} className="w-9 h-9 object-contain shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-black text-white truncate">{expLine.name}</div>
+                      <div className="text-[9px] text-purple-200 truncate">{expLine.type} • {expLine.element}</div>
+                      {Array.isArray(expLine.megaChoices) && (
+                        <div className="text-[8px] font-black text-amber-300 truncate">
+                          🔀 {expLine.megaChoices.map((m) => m.name).join(' / ')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* APELIDO OPCIONAL + BOTÃO START */}
           <div className="max-w-lg mx-auto space-y-3 pt-2">
             <div className="space-y-1">
@@ -36185,9 +36495,11 @@ function DigiviceVpetSection({
             <span>
               {vpetSnapshot.isBaby2 && vpetSnapshot.nextStage
                 ? `🍼 Maturação Bebê II → ${vpetSnapshot.nextStage.name} (Nv. 1): ${evo.remainingText}`
-                : vpetSnapshot.nextStage
-                  ? `Próxima Digievolução: ${vpetSnapshot.nextStage.name} (${vpetSnapshot.nextStage.stageLabel}) no Nível ${vpetSnapshot.nextStage.reqLevel} — ${evo.remainingText}`
-                  : `🏆 Estágio Máximo Alcançado: ${vpetSnapshot.stage.name}!`}
+                : vpetSnapshot.nextMegaChoices
+                  ? `🔀 Mega Ramificada no Nível 15: ${vpetSnapshot.nextMegaChoices.map((m) => m.name).join(' ou ')} — ${evo.remainingText}`
+                  : vpetSnapshot.nextStage
+                    ? `Próxima Digievolução: ${vpetSnapshot.nextStage.name} (${vpetSnapshot.nextStage.stageLabel}) no Nível ${vpetSnapshot.nextStage.reqLevel} — ${evo.remainingText}`
+                    : `🏆 Estágio Máximo Alcançado: ${vpetSnapshot.stage.name}!`}
             </span>
             <span className="text-amber-300">
               Poder Total: {vpetSnapshot.powerScore} • Vitórias: {vpetSnapshot.battleWins}
@@ -36630,11 +36942,17 @@ function DigiviceVpetSection({
                 <button
                   type="button"
                   disabled={isEvolvingAnim}
-                  onClick={handleDigivolve}
+                  onClick={() => handleDigivolve()}
                   className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-base shadow-xl shadow-orange-950/60 flex items-center justify-center gap-2 animate-pulse"
                 >
                   <Sparkles className="w-5 h-5" />
-                  <span>DIGIEVOLUIR PARA {vpetSnapshot.nextStage.name.toUpperCase()}! (+{vpetSnapshot.nextStage.evolveReward} 🪙)</span>
+                  <span>
+                    {vpetSnapshot.nextMegaChoices
+                      ? `🔀 ESCOLHER MEGA: ${vpetSnapshot.nextMegaChoices.map((m) => m.name.toUpperCase()).join(' OU ')}! (+200 🪙)`
+                      : vpetSnapshot.nextStage.evolveReward > 0
+                        ? `DIGIEVOLUIR PARA ${vpetSnapshot.nextStage.name.toUpperCase()}! (+${vpetSnapshot.nextStage.evolveReward} 🪙)`
+                        : `DIGIEVOLUIR PARA ${vpetSnapshot.nextStage.name.toUpperCase()} (NOVATO)!`}
+                  </span>
                 </button>
               )}
 
@@ -36916,6 +37234,7 @@ function DigiviceVpetSection({
                 {(vpetSnapshot.lineStages || VPET_LINE_AGUMON).map((st, idx) => {
                   const unlocked = idx <= vpetSnapshot.stageIdx;
                   const isCurrent = idx === vpetSnapshot.stageIdx;
+                  const isUnchosenBranchSlot = Boolean(st.tier === 'mega' && vpetSnapshot.megaChoices && !unlocked);
                   return (
                     <div
                       key={st.id}
@@ -36924,16 +37243,30 @@ function DigiviceVpetSection({
                           ? 'bg-orange-500/15 border-orange-400 text-white'
                           : unlocked
                             ? 'bg-slate-950/90 border-cyan-500/35 text-cyan-200'
-                            : 'bg-slate-950/50 border-slate-800 text-slate-500 opacity-65'
+                            : isUnchosenBranchSlot
+                              ? 'bg-purple-950/30 border-purple-400/45 text-purple-200'
+                              : 'bg-slate-950/50 border-slate-800 text-slate-500 opacity-65'
                       }`}
                     >
                       <div className="h-10 flex items-center justify-center">
-                        <div className={unlocked ? '' : 'brightness-0 opacity-60'}>
-                          <VpetSpriteImage stage={st} className="w-9 h-9 object-contain" />
-                        </div>
+                        {isUnchosenBranchSlot ? (
+                          <div className="flex items-center -space-x-2 brightness-0 opacity-75">
+                            {vpetSnapshot.megaChoices.map((mc) => (
+                              <VpetSpriteImage key={mc.id} stage={mc} className="w-7 h-7 object-contain" />
+                            ))}
+                          </div>
+                        ) : (
+                          <div className={unlocked ? '' : 'brightness-0 opacity-60'}>
+                            <VpetSpriteImage stage={st} className="w-9 h-9 object-contain" />
+                          </div>
+                        )}
                       </div>
-                      <div className="text-[10px] font-black truncate">{unlocked ? st.name : '???'}</div>
-                      <div className="text-[9px] text-slate-400">{st.tier === 'baby2' ? 'Bebê II' : `Nv. ${st.reqLevel || 1}`}</div>
+                      <div className="text-[10px] font-black truncate">
+                        {unlocked ? st.name : isUnchosenBranchSlot ? '🔀 2 Megas' : '???'}
+                      </div>
+                      <div className="text-[9px] text-slate-400">
+                        {st.tier === 'baby2' ? 'Bebê II' : isUnchosenBranchSlot ? 'Escolha Nv. 15' : `Nv. ${st.reqLevel || 1}`}
+                      </div>
                     </div>
                   );
                 })}
@@ -38567,9 +38900,21 @@ function DigiviceVpetSection({
                             >
                               <VpetSpriteImage stage={rookieSt} className="w-10 h-10 object-contain shrink-0" />
                               <div className="min-w-0">
-                                <div className="text-xs font-black text-white truncate">{meta.name}</div>
+                                <div className="text-xs font-black text-white truncate flex items-center gap-1">
+                                  <span className="truncate">{meta.name}</span>
+                                  {Array.isArray(meta.megaChoices) && (
+                                    <span className="text-[8px] font-black px-1 py-0.5 rounded bg-purple-500/30 border border-purple-400/60 text-purple-200 shrink-0">
+                                      🔀 2 Megas
+                                    </span>
+                                  )}
+                                </div>
                                 <div className="text-[9px] text-cyan-300 truncate">{meta.type} • {meta.element}</div>
-                                <div className="text-[9px] text-amber-300 truncate">Bebê: {babySt.name}</div>
+                                <div className="text-[9px] text-amber-300 truncate">
+                                  Bebê: {babySt.name}
+                                  {Array.isArray(meta.megaChoices)
+                                    ? ` • ${meta.megaChoices.map((m) => m.name).join('/')}`
+                                    : ''}
+                                </div>
                               </div>
                             </button>
                           );
@@ -38801,6 +39146,102 @@ function DigiviceVpetSection({
               })}
             </div>
           </section>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL DE ESCOLHA DE MEGA RAMIFICADA (DORUMON / SALAMON • NV. 15)    */}
+      {/* =================================================================== */}
+      {megaChoiceModalOpen && vpetSnapshot.nextMegaChoices && vpetSnapshot.nextMegaChoices.length > 1 && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setMegaChoiceModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-3xl border-2 border-amber-400/70 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-5 sm:p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-400/20 border border-amber-400/60 text-amber-200">
+                  <Sparkles className="w-3 h-3" /> Mega Evolução Ramificada • Nv. 15
+                </span>
+                <h3 className="text-lg sm:text-xl font-black text-white">
+                  Escolha o Destino Mega de {vpetSnapshot.nickname}!
+                </h3>
+                <p className="text-xs text-slate-300">
+                  Cada forma Mega concede um <strong>bônus de atributos exclusivo</strong>, golpe assinatura próprio e <strong>+200 Digi-Moedas</strong>. Esta escolha é permanente para este parceiro.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMegaChoiceModalOpen(false)}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"
+                title="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {vpetSnapshot.nextMegaChoices.map((choice) => {
+                const bonusTags = Object.entries(choice.bonusAttrs || {})
+                  .filter(([, val]) => Number(val) > 0)
+                  .map(([k, val]) => `+${val} ${VPET_PRIMARY_STAT_LABELS[k] || k.toUpperCase()}`);
+                return (
+                  <div
+                    key={choice.id}
+                    className="rounded-2xl border-2 border-slate-700 hover:border-amber-400/80 bg-slate-900/90 p-4 flex flex-col justify-between gap-4 transition shadow-lg"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r ${choice.accent} text-slate-950`}>
+                          {choice.badge || 'Mega'}
+                        </span>
+                        <span className="text-[10px] font-black text-cyan-200">
+                          {choice.type} • {choice.element}
+                        </span>
+                      </div>
+
+                      <div className="relative h-32 rounded-2xl border border-cyan-500/35 bg-gradient-to-b from-[#11262b] via-[#153137] to-[#0d2024] flex items-center justify-center overflow-hidden">
+                        <VpetSceneBackground kind="home" />
+                        <VpetSpriteImage
+                          stage={choice}
+                          animState="happy"
+                          className="relative z-10 w-28 h-28 object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.75)]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <h4 className="text-base font-black text-white">{choice.name}</h4>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">{choice.desc}</p>
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-950 border border-orange-500/40 text-orange-200 text-[10px] font-black">
+                            {choice.projectile} {choice.attackName}
+                          </span>
+                          {bonusTags.map((tag) => (
+                            <span key={tag} className="px-2 py-0.5 rounded-lg bg-emerald-950/60 border border-emerald-400/50 text-emerald-200 text-[10px] font-black">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isEvolvingAnim}
+                      onClick={() => handleDigivolve(choice)}
+                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition flex items-center justify-center gap-1.5"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>Evoluir para {choice.name} (+200 🪙)</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
     </div>
