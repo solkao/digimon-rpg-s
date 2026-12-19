@@ -52,6 +52,7 @@ const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
 const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
 const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
 const VPET_SEASON_VERSION = 'vpet_s2_2027_reset';
+const VPET_CONTENT_PATCH = '2.1.0';
 const LOCAL_VPET_KEY = 'digimon_rpg_s_vpet_v1';
 const LOCAL_VPET_MINI_KEY = 'digimon_rpg_s_vpet_mini_collapsed_v1';
 const LOCAL_VPET_PVP_KEY = 'digimon_rpg_s_vpet_pvp_roster_v1';
@@ -594,6 +595,141 @@ const VPET_DAILY_QUESTS = [
   { id: 'battle', title: 'Combate Digital', target: 1, field: 'dailyBattleWins', xp: 40, coins: 15, bond: 15, desc: 'Vença 1 batalha na Arena Digital hoje.' }
 ];
 
+// Fix Bebê II (2.1): substitui "Vencer 1 combate" enquanto o jogador ainda não tem nenhum Novato+
+const VPET_BABY2_REPLACEMENT_QUEST = {
+  id: 'train_light_2',
+  title: 'Treino de Filhote',
+  target: 2,
+  field: 'dailyTrainCount',
+  xp: 35,
+  coins: 15,
+  bond: 15,
+  desc: 'Fazer 2 treinos leves hoje (ativo enquanto você ainda não tem um Novato+).'
+};
+
+// Sistema Realista de Nutrição & Despensa (Atualização 2.1)
+const VPET_FOODS = [
+  {
+    id: 'emergency_ration',
+    name: 'Ração de Emergência',
+    icon: '/vpet/food_emergency.png',
+    emojiFallback: '🥣',
+    price: 0,
+    purchasable: false,
+    hungerAdd: 12,
+    happinessAdd: 0,
+    bondAdd: 0,
+    energyAdd: 0,
+    buff: null,
+    favoriteElements: [],
+    desc: 'Salva seu Digimon da fome extrema quando sua despensa está vazia e você tem menos de 10 🪙. Não dá XP nem felicidade.'
+  },
+  {
+    id: 'common_meat',
+    name: 'Carne Comum',
+    icon: '/vpet/food_common_meat.png',
+    emojiFallback: '🍖',
+    price: 10,
+    purchasable: true,
+    hungerAdd: 25,
+    happinessAdd: 4,
+    bondAdd: 2,
+    energyAdd: 0,
+    buff: null,
+    favoriteElements: ['Fogo', 'Terra'],
+    desc: 'O clássico osso de carne digital do dia a dia (+25% Fome, +4% Felicidade, +2 Vínculo).'
+  },
+  {
+    id: 'digimelon',
+    name: 'Fruta Digi-Melão',
+    icon: '/vpet/food_digimelon.png',
+    emojiFallback: '🍈',
+    price: 18,
+    purchasable: true,
+    hungerAdd: 35,
+    happinessAdd: 12,
+    bondAdd: 4,
+    energyAdd: 10,
+    buff: null,
+    favoriteElements: ['Vento', 'Madeira', 'Luz'],
+    desc: 'Fruta doce e refrescante: +35% Fome, +12% Felicidade, +4 Vínculo e +10% Energia!'
+  },
+  {
+    id: 'grilled_fish',
+    name: 'Peixe Digital Grelhado',
+    icon: '/vpet/food_grilled_fish.png',
+    emojiFallback: '🐟',
+    price: 28,
+    purchasable: true,
+    hungerAdd: 55,
+    happinessAdd: 15,
+    bondAdd: 5,
+    energyAdd: 0,
+    buff: {
+      type: 'satiated_slow_hunger',
+      hungerDecayMultiplier: 0.7,
+      durationHours: 4,
+      label: 'Saciado (-30% perda de Fome por 4h)'
+    },
+    favoriteElements: ['Água', 'Gelo', 'Trovão'],
+    desc: 'Refeição nutritiva (+55% Fome, +15% Felicidade) que reduz em 30% a perda de Fome por 4 horas!'
+  },
+  {
+    id: 'supreme_meat',
+    name: 'Carne Suprema',
+    icon: '/vpet/food_supreme_meat.png',
+    emojiFallback: '🥩',
+    price: 40,
+    purchasable: true,
+    hungerSet: 100,
+    hungerAdd: 100,
+    happinessAdd: 25,
+    bondAdd: 8,
+    energyAdd: 0,
+    buff: null,
+    favoriteElements: ['Fogo', 'Metal', 'Trevas'],
+    desc: 'Enche 100% da barra de Fome de uma vez, +25% Felicidade e +8 Vínculo!'
+  },
+  {
+    id: 'tamer_banquet',
+    name: 'Banquete do Domador',
+    icon: '/vpet/food_tamer_banquet.png',
+    emojiFallback: '🍱',
+    price: 75,
+    purchasable: true,
+    hungerSet: 100,
+    hungerAdd: 100,
+    happinessAdd: 40,
+    bondAdd: 15,
+    energyAdd: 15,
+    buff: {
+      type: 'next_battle_attack_boost',
+      attackBonusPercent: 10,
+      charges: 1,
+      label: 'Digestão Turbinada (+10% Ataque na próxima luta)'
+    },
+    favoriteElements: ['Fogo', 'Água', 'Madeira', 'Terra', 'Trovão', 'Vento', 'Gelo', 'Metal', 'Luz', 'Trevas'],
+    desc: 'Refeição lendária: 100% Fome, +40% Felicidade, +15 Vínculo, +15% Energia e +10% Ataque na próxima luta!'
+  }
+];
+
+const VPET_PURCHASABLE_FOODS = VPET_FOODS.filter((f) => f.purchasable);
+
+const normalizeVpetElemKey = (el) =>
+  String(el || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+const isVpetFavoriteFood = (foodId, element) => {
+  const food = VPET_FOODS.find((f) => f.id === foodId);
+  if (!food || !Array.isArray(food.favoriteElements) || food.favoriteElements.length === 0) return false;
+  const target = normalizeVpetElemKey(element);
+  return food.favoriteElements.some((fe) => normalizeVpetElemKey(fe) === target);
+};
+
+const getVpetPantryTotalCount = (pantryObj) => {
+  if (!pantryObj || typeof pantryObj !== 'object') return 0;
+  return VPET_PURCHASABLE_FOODS.reduce((sum, f) => sum + Math.max(0, Math.floor(Number(pantryObj[f.id]) || 0)), 0);
+};
+
 // Plug-ins & Chips de Equipamento do V-Pet RPG 2.0 (3 Slots: Ataque, Defesa e Tático — 14 Chips)
 const VPET_GEAR_SLOTS = [
   { id: 'attack', label: 'Slot 1 • Plug-in de Ataque', short: 'Ataque', icon: '⚔️' },
@@ -692,10 +828,6 @@ const VPET_GEAR_ITEMS = [
 ];
 
 const VPET_CONSUMABLES = [
-  {
-    id: 'supreme_meat', name: 'Carne Suprema', price: 35, dailyLimit: null, emoji: '🥩',
-    desc: 'Enche Fome para 100% e concede +20% Felicidade imediatamente (sem XP).'
-  },
   {
     id: 'hygiene_spray_pro', name: 'Spray Higienizador Pro', price: 45, dailyLimit: null, emoji: '🧴',
     desc: 'Higiene 100%, limpa sujeira e protege contra sujeira/cocô por 12 horas!'
@@ -841,6 +973,153 @@ const VPET_TOKEN_FRAMES = [
     standeeGlow: 'drop-shadow(0 0 8px rgba(250,204,21,0.95)) drop-shadow(0 0 16px rgba(255,255,255,0.5))',
     badge: '👑',
     previewClass: 'border-yellow-300 shadow-[0_0_16px_rgba(250,204,21,0.85)] bg-amber-950/40'
+  },
+  {
+    id: 'digidex_aura',
+    name: 'Aura Digidex',
+    price: 0,
+    unlockSource: 'digidex_milestone_9',
+    desc: 'Moldura holográfica prismática exclusiva desbloqueada ao registrar todas as 9 espécies na Digidex.',
+    borderColor: '#38bdf8',
+    glow: '0 0 18px rgba(56,189,248,0.95), 0 0 32px rgba(232,121,249,0.65)',
+    standeeGlow: 'drop-shadow(0 0 8px rgba(56,189,248,0.95)) drop-shadow(0 0 18px rgba(232,121,249,0.7))',
+    badge: '🌈',
+    previewClass: 'border-cyan-300 shadow-[0_0_18px_rgba(56,189,248,0.9)] bg-gradient-to-br from-cyan-950/60 via-purple-950/60 to-amber-950/50'
+  }
+];
+
+// Habitats Desbloqueáveis (Atualização 2.1 — apenas o Habitat equipado aplica sua passiva)
+const VPET_HABITATS = [
+  {
+    id: 'plains',
+    name: 'Planície Inicial',
+    price: 0,
+    bgImage: '/vpet/bg_home.png',
+    fallbackGradient: 'linear-gradient(180deg, #38bdf8 0%, #86efac 65%, #15803d 100%)',
+    passive: null,
+    passiveLabel: 'Cenário Clássico',
+    desc: 'O clássico campo aberto da Ilha Arquivo.'
+  },
+  {
+    id: 'file_beach',
+    name: 'Praia da Ilha Arquivo',
+    price: 350,
+    bgImage: '/vpet/bg_habitat_beach.png',
+    fallbackGradient: 'linear-gradient(180deg, #0284c7 0%, #38bdf8 55%, #fde047 100%)',
+    passive: { type: 'sleep_energy_regen_bonus', percent: 15 },
+    passiveLabel: '+15% Energia ao dormir',
+    desc: 'Brisa marinha relaxante: +15% de recuperação de Energia enquanto dorme.'
+  },
+  {
+    id: 'mushroom_forest',
+    name: 'Floresta dos Cogumelos',
+    price: 450,
+    freeUnlockViaMilestone: 'dex_6',
+    bgImage: '/vpet/bg_habitat_mushroom.png',
+    fallbackGradient: 'linear-gradient(180deg, #312e81 0%, #4c1d95 55%, #065f46 100%)',
+    passive: { type: 'hunger_decay_reduction', percent: 20 },
+    passiveLabel: '-20% perda de Fome',
+    desc: 'Rica em nutrientes digitais: perda de Fome 20% mais lenta.'
+  },
+  {
+    id: 'volcanic_forge',
+    name: 'Forja Vulcânica',
+    price: 600,
+    bgImage: '/vpet/bg_habitat_volcano.png',
+    fallbackGradient: 'linear-gradient(180deg, #450a0a 0%, #991b1b 55%, #ea580c 100%)',
+    passive: { type: 'training_xp_bonus', percent: 10 },
+    passiveLabel: '+10% XP no Treino',
+    desc: 'Calor intenso de treinamento: +10% XP ganho no mini-game de Treino.'
+  },
+  {
+    id: 'digital_sanctuary',
+    name: 'Santuário Digital',
+    price: 900,
+    bgImage: '/vpet/bg_habitat_sanctuary.png',
+    fallbackGradient: 'linear-gradient(180deg, #0f172a 0%, #1e3a8a 50%, #fbbf24 100%)',
+    passive: { type: 'incubator_and_baby2_speed_bonus', percent: 10 },
+    passiveLabel: '+10% vel. Chocadeira & Bebê II',
+    desc: 'Energia sagrada: acelera em +10% o relógio da Chocadeira e da maturação de Bebê II.'
+  }
+];
+
+const getVpetHabitatMeta = (habitatId) =>
+  VPET_HABITATS.find((h) => h.id === habitatId) || VPET_HABITATS[0];
+
+// Marcos da Digidex (Recompensas por espécies únicas registradas)
+const VPET_DIGIDEX_MILESTONES = [
+  {
+    id: 'dex_3',
+    requiredSpecies: 3,
+    title: 'Domador Explorador',
+    rewards: { coins: 250, pantryItems: { grilled_fish: 5 } },
+    summary: '+250 🪙 e 5× Peixe Digital Grelhado'
+  },
+  {
+    id: 'dex_6',
+    requiredSpecies: 6,
+    title: 'Criador da Guilda',
+    rewards: { unlockHabitatId: 'mushroom_forest', pvpTitle: 'Criador da Guilda' },
+    summary: 'Habitat Floresta dos Cogumelos (grátis) + Título no PvP'
+  },
+  {
+    id: 'dex_9',
+    requiredSpecies: 9,
+    title: 'Mestre da Digidex',
+    rewards: { coins: 600, unlockVttFrameId: 'digidex_aura', pvpTitle: 'Mestre da Digidex' },
+    summary: "Moldura VTT Exclusiva 'Aura Digidex' + 600 🪙 + Título PvP"
+  }
+];
+
+const getVpetActivePvpTitle = (claimedMilestones = []) => {
+  if (!Array.isArray(claimedMilestones)) return '';
+  if (claimedMilestones.includes('dex_9')) return 'Mestre da Digidex';
+  if (claimedMilestones.includes('dex_6')) return 'Criador da Guilda';
+  if (claimedMilestones.includes('dex_3')) return 'Domador Explorador';
+  return '';
+};
+
+// Tiers da Arena Esquadrão 3x3 (Atualização 2.1)
+const VPET_ARENA_3V3_TIERS = [
+  {
+    id: 'squad_rookie',
+    name: 'Patrulha Digital (3× Novatos)',
+    minLevel: 1,
+    enemies: ['goblimon', 'impmon', 'goblimon'],
+    xp: 55,
+    coins: 16,
+    bond: 12,
+    energyCost: 18
+  },
+  {
+    id: 'squad_champion',
+    name: 'Trio das Sombras (3× Campeões)',
+    minLevel: 5,
+    enemies: ['ogremon', 'tyrannomon', 'devimon'],
+    xp: 115,
+    coins: 26,
+    bond: 18,
+    energyCost: 18
+  },
+  {
+    id: 'squad_ultimate',
+    name: 'Vanguarda Metálica (3× Perfeitos)',
+    minLevel: 10,
+    enemies: ['andromon', 'blackweregarurumon', 'skullgreymon'],
+    xp: 195,
+    coins: 38,
+    bond: 26,
+    energyCost: 18
+  },
+  {
+    id: 'squad_mega',
+    name: 'Legião Negra (3× Megas)',
+    minLevel: 15,
+    enemies: ['blackmetalgarurumon', 'blackwargreymon', 'piedmon'],
+    xp: 300,
+    coins: 52,
+    bond: 36,
+    energyCost: 18
   }
 ];
 
@@ -913,6 +1192,33 @@ const buildVpetPvpProfilePayload = (snap, userObj, nowMs = Date.now()) => {
     pvpWins: Math.max(0, Math.floor(Number(snap.pvpWins) || 0)),
     pvpLosses: Math.max(0, Math.floor(Number(snap.pvpLosses) || 0)),
     pvpStreak: Math.max(0, Math.floor(Number(snap.pvpStreak) || 0)),
+    pvpTitle: getVpetActivePvpTitle(snap.claimedDigidexMilestones),
+    squadSnapshot: (snap.party || [])
+      .filter((p) => !p.isBaby2)
+      .slice(0, 3)
+      .map((p) => ({
+        uid: p.uid || `${userObj.uid}_${p.speciesLine}`,
+        tamerName: fallbackName.slice(0, 28),
+        speciesLine: p.speciesLine || 'agumon',
+        stageId: p.stage?.id || p.stageId || 'agumon',
+        stageName: p.stage?.name || 'Agumon',
+        apiName: p.stage?.apiName || p.stage?.name || 'Agumon',
+        stageLabel: p.stage?.stageLabel || 'Novato (Rookie)',
+        nickname: String(p.nickname || p.stage?.name || 'Agumon').slice(0, 22),
+        level: p.level || 1,
+        type: p.stage?.type || 'Vacina',
+        element: p.stage?.element || 'Fogo',
+        attackName: p.stage?.attackName || 'Ataque Especial',
+        projectile: p.stage?.projectile || '🔥',
+        combatMaxHp: p.combatMaxHp || 40,
+        combatAtk: p.combatAtk || 10,
+        combatSpecialAtk: p.combatSpecialAtk || 16,
+        combatDef: p.combatDef || 1,
+        combatDodgePct: p.combatDodgePct || 6,
+        combatCritPct: p.combatCritPct || 10,
+        equippedTokenFrame: snap.equippedTokenFrame || 'none',
+        gearSpecials: p.gearSpecials || { ignoreEnemyDodgePct: 0, startChargeBonus: 0, physIgnoreDefPct: 0, endTurnHealPct: 0 }
+      })),
     updatedAt: nowMs
   };
 };
@@ -1324,12 +1630,18 @@ const createDefaultVpet = (nowMs = Date.now(), { seasonResetNoticePending = fals
     id: VPET_DOC_ID,
     recordKind: 'digivice_vpet',
     seasonVersion: VPET_SEASON_VERSION,
+    contentPatch: VPET_CONTENT_PATCH,
     seasonResetNoticePending: Boolean(seasonResetNoticePending),
     starterChosen: false,
     partyMaxSlots: 1,
     activePartnerIndex: 0,
     party: [firstPartner],
     storage: [],
+    pantry: { common_meat: 5 },
+    unlockedHabitats: ['plains'],
+    equippedHabitat: 'plains',
+    claimedDigidexMilestones: [],
+    activeFoodBuffs: {},
     incubatorUnlocked: false,
     incubatorEgg: null,
     // Espelho do parceiro ativo para compatibilidade total
@@ -1405,18 +1717,49 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
 
   const dailyPurchases = raw.dailyPurchases && typeof raw.dailyPurchases === 'object' ? raw.dailyPurchases : {};
 
+  // Migração aditiva segura 2.0 -> 2.1 (NUNCA reseta saves da Temporada 2.0!)
+  const needsV21Migration = raw.contentPatch !== VPET_CONTENT_PATCH;
+  const rawPantry = raw.pantry && typeof raw.pantry === 'object' ? raw.pantry : null;
+  const pantry = {};
+  VPET_PURCHASABLE_FOODS.forEach((f) => {
+    const curQty = rawPantry ? Math.max(0, Math.floor(Number(rawPantry[f.id]) || 0)) : 0;
+    pantry[f.id] = curQty;
+  });
+  if (needsV21Migration && !rawPantry) {
+    pantry.common_meat = Math.max(5, pantry.common_meat || 0);
+  }
+  const unlockedHabitats = Array.isArray(raw.unlockedHabitats) && raw.unlockedHabitats.length > 0
+    ? Array.from(new Set(['plains', ...raw.unlockedHabitats]))
+    : ['plains'];
+  const equippedHabitat = unlockedHabitats.includes(raw.equippedHabitat) ? raw.equippedHabitat : 'plains';
+  const claimedDigidexMilestones = Array.isArray(raw.claimedDigidexMilestones)
+    ? Array.from(new Set(raw.claimedDigidexMilestones))
+    : [];
+  const rawBuffs = raw.activeFoodBuffs && typeof raw.activeFoodBuffs === 'object' ? raw.activeFoodBuffs : {};
+  const activeFoodBuffs = {
+    satiatedUntil: Number(rawBuffs.satiatedUntil) || 0,
+    nextBattleAtkPct: Math.max(0, Number(rawBuffs.nextBattleAtkPct) || 0),
+    nextBattleAtkCharges: Math.max(0, Math.floor(Number(rawBuffs.nextBattleAtkCharges) || 0))
+  };
+
   return {
     ...base,
     ...raw,
     id: VPET_DOC_ID,
     recordKind: 'digivice_vpet',
     seasonVersion: VPET_SEASON_VERSION,
+    contentPatch: VPET_CONTENT_PATCH,
     seasonResetNoticePending: Boolean(raw.seasonResetNoticePending),
     starterChosen: Boolean(raw.starterChosen),
     partyMaxSlots,
     activePartnerIndex,
     party: rawParty,
     storage: rawStorage,
+    pantry,
+    unlockedHabitats,
+    equippedHabitat,
+    claimedDigidexMilestones,
+    activeFoodBuffs,
     incubatorUnlocked: Boolean(raw.incubatorUnlocked),
     incubatorEgg: rawEgg,
     // Espelho consistente do parceiro ativo na raiz
@@ -1452,7 +1795,7 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
 };
 
 // Simula 1 parceiro do esquadrão (Ativo com decaimento real OU Inativo em Modo Estase: sem decaimento, +6 ⚡/h e timer de 72h do Bebê II ativo!)
-const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLastUpdatedAt = nowMs } = {}) => {
+const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLastUpdatedAt = nowMs, activeFoodBuffs = {}, equippedHabitat = 'plains' } = {}) => {
   const lastUpd = Number(p.lastUpdatedAt || globalLastUpdatedAt) || nowMs;
   const elapsedMs = Math.max(0, nowMs - lastUpd);
   const elapsedHours = Math.min(72, elapsedMs / 3600000);
@@ -1462,6 +1805,16 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
   const dirtyHours = Math.min(72, Math.max(0, nowMs - dirtyStart) / 3600000);
   const noDirtActive = noDirtUntil > nowMs;
   const noDirtRemainingMs = Math.max(0, noDirtUntil - nowMs);
+
+  const satiatedUntil = Number(activeFoodBuffs?.satiatedUntil) || 0;
+  const satiatedActive = satiatedUntil > nowMs;
+  const satiatedRemainingMs = Math.max(0, satiatedUntil - nowMs);
+  const habMeta = getVpetHabitatMeta(equippedHabitat);
+  const habSleepMult = habMeta?.passive?.type === 'sleep_energy_regen_bonus' ? (1 + (habMeta.passive.percent || 15) / 100) : 1;
+  const habHungerMult = habMeta?.passive?.type === 'hunger_decay_reduction' ? (1 - (habMeta.passive.percent || 20) / 100) : 1;
+  const habBabySpeedMult = habMeta?.passive?.type === 'incubator_and_baby2_speed_bonus' ? (1 + (habMeta.passive.percent || 10) / 100) : 1;
+  // Peixe Digital Grelhado (-30%) + Habitat Floresta dos Cogumelos (-20%)
+  const hungerDecayMult = (satiatedActive ? 0.7 : 1) * habHungerMult;
 
   let hunger = p.hunger;
   let happiness = p.happiness;
@@ -1474,12 +1827,12 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
       // MODO ESTASE: parceiros inativos não perdem fome/higiene/felicidade e recuperam +6 ⚡/h!
       energy = Math.min(100, energy + elapsedHours * VPET_STASIS_ENERGY_PER_HOUR);
     } else if (p.isSleeping) {
-      energy = Math.min(100, energy + elapsedHours * 18);
-      hunger = Math.max(0, hunger - elapsedHours * 2.5);
+      energy = Math.min(100, energy + elapsedHours * 18 * habSleepMult);
+      hunger = Math.max(0, hunger - elapsedHours * 2.5 * hungerDecayMult);
       happiness = Math.max(0, happiness - elapsedHours * 1);
       hygiene = Math.max(0, hygiene - dirtyHours * 1);
     } else {
-      hunger = Math.max(0, hunger - elapsedHours * 5);
+      hunger = Math.max(0, hunger - elapsedHours * 5 * hungerDecayMult);
       happiness = Math.max(0, happiness - elapsedHours * 3.5);
       hygiene = Math.max(0, hygiene - dirtyHours * 4);
       energy = Math.min(100, energy + elapsedHours * 2);
@@ -1516,7 +1869,7 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
     ? null
     : (nextMegaChoices ? nextMegaChoices[0] : (starterMeta.stages[stageIdx + 1] || null));
   const isBaby2 = stage.tier === 'baby2';
-  const ageHours = Math.max(0, (nowMs - (Number(p.hatchedAt) || nowMs)) / 3600000);
+  const ageHours = Math.max(0, (nowMs - (Number(p.hatchedAt) || nowMs)) / 3600000) * habBabySpeedMult;
 
   // Regra Bebê II -> Novato: 72h corridas (conta mesmo em Estase!) + 6 cuidados
   const babyCareCount = Math.max(0, Math.floor(Number(p.babyCareCount) || 0));
@@ -1631,9 +1984,11 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
   };
 
   const effLvlForHp = Math.max(1, level);
+  const banquetAtkBuffActive = isActive && (Number(activeFoodBuffs?.nextBattleAtkCharges) || 0) > 0 && (Number(activeFoodBuffs?.nextBattleAtkPct) || 0) > 0;
+  const foodAtkMult = banquetAtkBuffActive ? (1 + (Number(activeFoodBuffs.nextBattleAtkPct) || 10) / 100) : 1;
   const combatMaxHp = 24 + rpgAttrs.resistencia * 6 + (effLvlForHp - 1) * 5 + (stage.hpBonus || 0) + gearBonuses.hp;
-  const combatAtk = 6 + rpgAttrs.forca * 2;
-  const combatSpecialAtk = 10 + rpgAttrs.espirito * 3;
+  const combatAtk = Math.round((6 + rpgAttrs.forca * 2) * foodAtkMult);
+  const combatSpecialAtk = Math.round((10 + rpgAttrs.espirito * 3) * foodAtkMult);
   const combatDef = Math.floor(rpgAttrs.resistencia / 2);
   const combatCa = 10 + rpgAttrs.agilidade;
   const combatDodgePct = Math.min(28, 4 + Math.round(rpgAttrs.agilidade * 1.2));
@@ -1689,6 +2044,9 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
     poopCount,
     noDirtActive,
     noDirtRemainingMs,
+    satiatedActive,
+    satiatedRemainingMs,
+    banquetAtkBuffActive,
     starterMeta,
     primaryStatKey,
     primaryStatShort,
@@ -1739,14 +2097,17 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     simulateVpetPartner(p, {
       isActive: idx === v.activePartnerIndex,
       nowMs,
-      globalLastUpdatedAt: v.lastUpdatedAt
+      globalLastUpdatedAt: v.lastUpdatedAt,
+      activeFoodBuffs: idx === v.activePartnerIndex ? v.activeFoodBuffs : {},
+      equippedHabitat: v.equippedHabitat
     })
   );
   const storageSnapshots = (v.storage || []).map((p) =>
     simulateVpetPartner(p, {
       isActive: false,
       nowMs,
-      globalLastUpdatedAt: v.lastUpdatedAt
+      globalLastUpdatedAt: v.lastUpdatedAt,
+      equippedHabitat: v.equippedHabitat
     })
   );
   const allOwnedPartners = [...partySnapshots, ...storageSnapshots];
@@ -1773,8 +2134,10 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
   let incubatorState = null;
   if (v.incubatorEgg) {
     const egg = v.incubatorEgg;
-    const totalMs = Math.max(1000, VPET_INCUBATOR_HATCH_MS);
-    const remMs = Math.max(0, egg.endsAt - nowMs);
+    const habIncSpeedMult = getVpetHabitatMeta(v.equippedHabitat)?.passive?.type === 'incubator_and_baby2_speed_bonus' ? 1.1 : 1;
+    const totalMs = Math.max(1000, Math.round(VPET_INCUBATOR_HATCH_MS / habIncSpeedMult));
+    const effectiveEndsAt = egg.startedAt + Math.round((egg.endsAt - egg.startedAt) / habIncSpeedMult);
+    const remMs = Math.max(0, effectiveEndsAt - nowMs);
     const pct = Math.min(100, Math.max(0, Math.round(((totalMs - remMs) / totalMs) * 100)));
     const warmElapsed = egg.lastWarmAt ? Math.max(0, nowMs - egg.lastWarmAt) : VPET_INCUBATOR_WARM_COOLDOWN_MS;
     const warmCooldownMs = Math.max(0, VPET_INCUBATOR_WARM_COOLDOWN_MS - warmElapsed);
@@ -1803,13 +2166,21 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     ? Math.max(0, VPET_SIGNAL_COOLDOWN_MS - (nowMs - v.lastSignalClaimAt))
     : 0;
 
+  const accountHasRookieOrHigher = allOwnedPartners.some((p) => !p.isBaby2);
+  const activeDailyQuests = accountHasRookieOrHigher
+    ? VPET_DAILY_QUESTS
+    : VPET_DAILY_QUESTS.map((q) => (q.id === 'battle' ? VPET_BABY2_REPLACEMENT_QUEST : q));
+
   const dailyCounts = { dailyCareCount, dailyTrainCount, dailyBattleWins };
-  const hasClaimableQuest = VPET_DAILY_QUESTS.some(
+  const hasClaimableQuest = activeDailyQuests.some(
     (q) => (dailyCounts[q.field] || 0) >= q.target && !claimedDailyQuests.includes(q.id)
   ) || (
-    VPET_DAILY_QUESTS.every((q) => claimedDailyQuests.includes(q.id)) &&
+    activeDailyQuests.every((q) => claimedDailyQuests.includes(q.id)) &&
     !claimedDailyQuests.includes('bonus_all')
   );
+
+  const totalPantryFoodCount = getVpetPantryTotalCount(v.pantry);
+  const emergencyRationUnlocked = totalPantryFoodCount === 0 && v.coins < 10;
 
   const needsCare = v.starterChosen && !activePartner.isSleeping && (
     activePartner.hunger <= 35 || activePartner.hygiene <= 35 || activePartner.poopCount > 0 || activePartner.happiness <= 35
@@ -1858,6 +2229,10 @@ const simulateVpetElapsed = (rawVpet, nowMs = Date.now()) => {
     dungeonKeysAvailable,
     dailyPurchases,
     claimedDailyQuests,
+    accountHasRookieOrHigher,
+    activeDailyQuests,
+    totalPantryFoodCount,
+    emergencyRationUnlocked,
     signalReady,
     signalCooldownMs,
     hasClaimableQuest,
@@ -1901,6 +2276,7 @@ const mergeVpetStateUpdate = (currentLive, rawNext, nowMs = Date.now()) => {
     id: VPET_DOC_ID,
     recordKind: 'digivice_vpet',
     seasonVersion: VPET_SEASON_VERSION,
+    contentPatch: VPET_CONTENT_PATCH,
     lastUpdatedAt: nowMs,
     updatedAt: nowMs
   }, nowMs);
@@ -33566,8 +33942,12 @@ function VpetAuxGif({ src, fallbackEmoji, alt = '', className = 'w-7 h-7 object-
   );
 }
 
-function VpetSceneBackground({ kind = 'home', className = '' }) {
+function VpetSceneBackground({ kind = 'home', habitatId = '', className = '' }) {
+  const habMeta = habitatId ? getVpetHabitatMeta(habitatId) : null;
   const candidates = useMemo(() => {
+    if (habMeta && kind === 'home') {
+      return [habMeta.bgImage];
+    }
     const k = String(kind || 'home').toLowerCase();
     return [
       `/vpet/bg_${k}.png`,
@@ -33575,15 +33955,26 @@ function VpetSceneBackground({ kind = 'home', className = '' }) {
       `/vpet/bg_${k}.webp`,
       `/vpet/bg_${k}.gif`
     ];
-  }, [kind]);
+  }, [kind, habMeta]);
   const [idx, setIdx] = useState(0);
 
   useEffect(() => {
     setIdx(0);
-  }, [kind]);
+  }, [kind, habitatId]);
 
   const url = candidates[idx];
-  if (!url) return null;
+  if (!url) {
+    if (habMeta?.fallbackGradient && kind === 'home') {
+      return (
+        <div
+          aria-hidden="true"
+          style={{ background: habMeta.fallbackGradient }}
+          className={`absolute inset-0 w-full h-full pointer-events-none select-none opacity-80 ${className}`}
+        />
+      );
+    }
+    return null;
+  }
 
   return (
     <img
@@ -33656,6 +34047,88 @@ const applyVpetCareReward = (live, now, { coinsReward = 0, bonusCoinsBypassCap =
 // ============================================================================
 // SUBCOMPONENTE: MINI DIGIVICE FLUTUANTE ESTILO TAMAGOTCHI (CANTO INFERIOR DIREITO)
 // ============================================================================
+function VpetFoodIcon({ food, className = 'w-7 h-7' }) {
+  const [imgErr, setImgErr] = useState(false);
+  if (!food) return null;
+  if (imgErr || !food.icon) {
+    return <span className="text-xl leading-none select-none">{food.emojiFallback || '🍖'}</span>;
+  }
+  return (
+    <img
+      src={food.icon}
+      alt={food.name}
+      style={{ imageRendering: 'pixelated' }}
+      className={`${className} object-contain shrink-0`}
+      onError={() => setImgErr(true)}
+    />
+  );
+}
+
+// Motor compartilhado de Alimentação Realista 2.1 (usado no Digivice e no Mini-Widget)
+const executeVpetFeed = (live, foodId, nowMs = Date.now()) => {
+  const food = VPET_FOODS.find((f) => f.id === foodId);
+  if (!food) return { ok: false, reason: 'Alimento inválido.' };
+  if (live.isSleeping) return { ok: false, reason: 'Seu Digimon está dormindo! Acorde-o primeiro.' };
+  if (live.hunger >= 98) return { ok: false, reason: `${live.nickname} já está de barriga cheia!` };
+
+  const isEmergency = food.id === 'emergency_ration';
+  const curPantry = { ...(live.pantry || {}) };
+  if (isEmergency) {
+    if (!live.emergencyRationUnlocked) {
+      return { ok: false, reason: 'A Ração de Emergência só libera se sua despensa estiver vazia e você tiver menos de 10 🪙.' };
+    }
+  } else {
+    const qty = Math.max(0, Math.floor(Number(curPantry[food.id]) || 0));
+    if (qty < 1) {
+      return { ok: false, reason: `Você não tem ${food.name} na Despensa! Compre mais na Loja.` };
+    }
+    curPantry[food.id] = qty - 1;
+  }
+
+  const isFavorite = !isEmergency && isVpetFavoriteFood(food.id, live.stage?.element);
+  const canGainXp = !isEmergency && live.dailyCareXpCount < VPET_CARE_XP_DAILY_CAP;
+  const hungerNext = food.hungerSet ? food.hungerSet : Math.min(100, live.hunger + (food.hungerAdd || 0));
+  const happyGain = (food.happinessAdd || 0) + (isFavorite ? 5 : 0);
+  const bondGain = (food.bondAdd || 0) + (isFavorite ? 2 : 0);
+  const energyGain = food.energyAdd || 0;
+
+  const nextBuffs = { ...(live.activeFoodBuffs || {}) };
+  if (food.buff?.type === 'satiated_slow_hunger') {
+    nextBuffs.satiatedUntil = nowMs + (food.buff.durationHours || 4) * 3600000;
+  } else if (food.buff?.type === 'next_battle_attack_boost') {
+    nextBuffs.nextBattleAtkPct = food.buff.attackBonusPercent || 10;
+    nextBuffs.nextBattleAtkCharges = Math.max(1, food.buff.charges || 1);
+  }
+
+  const res = applyVpetCareReward(live, nowMs, {
+    coinsReward: 0, // Economia 2.1: alimentar consome comida e dá 0 moedas
+    bondGain,
+    xpGain: canGainXp ? 4 : 0,
+    extra: {
+      hunger: hungerNext,
+      happiness: Math.min(100, live.happiness + happyGain),
+      energy: Math.min(100, live.energy + energyGain),
+      pantry: curPantry,
+      activeFoodBuffs: nextBuffs,
+      dailyCareCount: live.dailyCareCount + 1,
+      dailyCareXpCount: live.dailyCareXpCount + (canGainXp ? 1 : 0),
+      babyCareCount: (live.babyCareCount || 0) + (live.isBaby2 ? 1 : 0)
+    }
+  });
+
+  return {
+    ok: true,
+    food,
+    isEmergency,
+    isFavorite,
+    canGainXp,
+    happyGain,
+    bondGain,
+    energyGain,
+    res
+  };
+};
+
 function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showToast }) {
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -33743,22 +34216,24 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
       return;
     }
     if (live.hunger < 98) {
-      const canGainXp = live.dailyCareXpCount < VPET_CARE_XP_DAILY_CAP;
-      const res = applyVpetCareReward(live, now, {
-        coinsReward: live.hunger < 95 ? 6 : 0,
-        bondGain: 3,
-        xpGain: canGainXp ? 4 : 0,
-        extra: {
-          hunger: Math.min(100, live.hunger + 28),
-          happiness: Math.min(100, live.happiness + 4),
-          dailyCareCount: live.dailyCareCount + 1,
-          dailyCareXpCount: live.dailyCareXpCount + (canGainXp ? 1 : 0),
-          babyCareCount: (live.babyCareCount || 0) + (live.isBaby2 ? 1 : 0)
-        }
-      });
-      onUpdateVpet(res.patch);
-      flashMiniFx('🍖');
-      showToast(`🍖 ${live.nickname} alimentado!${res.grantedXp > 0 ? ` +${res.grantedXp} XP` : ''}${res.grantedCoins > 0 ? ` +${res.grantedCoins} 🪙` : ''}`, 'success');
+      const firstAvailFood = VPET_PURCHASABLE_FOODS.find((f) => (Number(live.pantry?.[f.id]) || 0) > 0);
+      const pickedFoodId = firstAvailFood ? firstAvailFood.id : (live.emergencyRationUnlocked ? 'emergency_ration' : null);
+      if (!pickedFoodId) {
+        showToast('🍽️ Sua Despensa está vazia! Compre comidas na Loja do Digivice.', 'info');
+        onOpenVpet('shop');
+        return;
+      }
+      const feedOut = executeVpetFeed(live, pickedFoodId, now);
+      if (!feedOut.ok) {
+        showToast(feedOut.reason, 'info');
+        return;
+      }
+      onUpdateVpet(feedOut.res.patch);
+      flashMiniFx(feedOut.isFavorite ? '❤️' : feedOut.food.emojiFallback);
+      showToast(
+        `${feedOut.food.emojiFallback} ${live.nickname} comeu ${feedOut.food.name}!${feedOut.isFavorite ? ' ❤️ Comida Favorita!' : ''}${feedOut.res.grantedXp > 0 ? ` +${feedOut.res.grantedXp} XP` : ''}`,
+        'success'
+      );
       return;
     }
     showToast(`${live.nickname} já está bem alimentado e limpo! Abra o Digivice para treinar ou batalhar.`, 'info');
@@ -33918,7 +34393,7 @@ function FloatingDigiviceWidget({ vpetSnapshot, onOpenVpet, onUpdateVpet, showTo
                 }}
               >
                 {/* Cenário Pixel Art de fundo (substitui o quadriculado se existir em public/vpet/) */}
-                <VpetSceneBackground kind={vpetSnapshot.isSleeping ? 'night' : 'home'} />
+                <VpetSceneBackground kind={vpetSnapshot.isSleeping ? 'night' : 'home'} habitatId={vpetSnapshot.equippedHabitat} />
                 {/* Chão sutil */}
                 <div className="absolute bottom-0 inset-x-0 h-2.5 bg-black/15" />
 
@@ -34060,6 +34535,9 @@ function DigiviceVpetSection({
   const [selectedStarterId, setSelectedStarterId] = useState(vpetSnapshot.speciesLine || 'agumon');
   const [eggPickerOfferId, setEggPickerOfferId] = useState(null);
   const [megaChoiceModalOpen, setMegaChoiceModalOpen] = useState(false);
+  const [pantryOpen, setPantryOpen] = useState(false);
+  const [arenaMode, setArenaMode] = useState('1v1');
+  const [pvpMode, setPvpMode] = useState('1v1');
   const [starterNickInput, setStarterNickInput] = useState('');
   const [editingNick, setEditingNick] = useState(false);
   const [nickInput, setNickInput] = useState(vpetSnapshot.nickname || 'Agumon');
@@ -34151,40 +34629,61 @@ function DigiviceVpetSection({
     }, durationMs);
   }, []);
 
-  const handleFeed = () => {
-    if (vpetSnapshot.isSleeping) {
-      showToast('Seu Digimon está dormindo! Acorde-o primeiro.', 'info');
-      return;
-    }
+  const handleFeed = (foodId) => {
     const now = Date.now();
     const live = simulateVpetElapsed(vpetSnapshot, now);
-    if (live.hunger >= 98) {
-      showToast(`${live.nickname} já está de barriga cheia!`, 'info');
+    const out = executeVpetFeed(live, foodId, now);
+    if (!out.ok) {
+      showToast(out.reason, 'info');
       return;
     }
-    const reward = live.hunger < 95 ? 6 : 0;
-    const canGainXp = live.dailyCareXpCount < VPET_CARE_XP_DAILY_CAP;
-    const res = applyVpetCareReward(live, now, {
-      coinsReward: reward,
-      bondGain: 3,
-      xpGain: canGainXp ? 4 : 0,
-      extra: {
-        hunger: Math.min(100, live.hunger + 28),
-        happiness: Math.min(100, live.happiness + 4),
-        dailyCareCount: live.dailyCareCount + 1,
-        dailyCareXpCount: live.dailyCareXpCount + (canGainXp ? 1 : 0),
-        babyCareCount: (live.babyCareCount || 0) + (live.isBaby2 ? 1 : 0)
-      }
-    });
+    const { food, isEmergency, isFavorite, canGainXp, res } = out;
     onUpdateVpet(res.patch);
-    triggerFx({ type: 'feed', emoji: '🍖', text: res.leveledUp ? `⬆️ SUBIU P/ NV. ${res.newLevel}!` : (res.grantedXp > 0 ? `+28 Fome • +${res.grantedXp} XP` : '+28 Fome') }, 1600);
+    const hungerLabel = food.hungerSet ? 'Fome 100%' : `+${food.hungerAdd}% Fome`;
+    triggerFx(
+      {
+        type: 'feed',
+        emoji: isFavorite ? '❤️' : food.emojiFallback,
+        text: res.leveledUp
+          ? `⬆️ SUBIU P/ NV. ${res.newLevel}!`
+          : isFavorite
+            ? `❤️ FAVORITA! ${hungerLabel}${res.grantedXp > 0 ? ` • +${res.grantedXp} XP` : ''}`
+            : `${hungerLabel}${res.grantedXp > 0 ? ` • +${res.grantedXp} XP` : ''}`
+      },
+      1800
+    );
     if (res.leveledUp) {
       showToast(`⬆️ LEVEL UP! ${live.nickname} chegou ao Nível ${res.newLevel}${res.newLevel % 2 === 0 ? ' (+1 Ponto de Atributo)' : ''}!`, 'success');
-    } else if (res.grantedCoins > 0) {
-      showToast(`🍖 ${live.nickname} devorou a carne!${res.grantedXp > 0 ? ` +${res.grantedXp} XP e` : ''} +${res.grantedCoins} Digi-Moedas.${!canGainXp ? ` (Limite de ${VPET_CARE_XP_DAILY_CAP} cuidados com XP/dia atingido)` : ''}`, 'success');
-    } else if (res.hitCap) {
-      showToast(`🍖 Alimentado!${res.grantedXp > 0 ? ` +${res.grantedXp} XP` : ''} (Teto diário de ${VPET_DAILY_COIN_CAP} moedas atingido)`, 'info');
+    } else if (isEmergency) {
+      showToast(`🥣 Ração de Emergência usada! +12% Fome (sem XP nem moedas).`, 'info');
+    } else {
+      const buffNote = food.buff ? ` • Buff: ${food.buff.label}!` : '';
+      const favNote = isFavorite ? ' ❤️ Comida Favorita (+5% Felicidade, +2 Vínculo)!' : '';
+      const capNote = !canGainXp ? ` (Limite de ${VPET_CARE_XP_DAILY_CAP} cuidados com XP/dia atingido)` : '';
+      showToast(
+        `${food.emojiFallback} ${live.nickname} comeu ${food.name}!${res.grantedXp > 0 ? ` +${res.grantedXp} XP.` : ''}${favNote}${buffNote}${capNote}`,
+        'success'
+      );
     }
+  };
+
+  const handleBuyFood = (food, qty = 1) => {
+    if (!food?.purchasable) return;
+    const count = Math.max(1, Math.floor(Number(qty) || 1));
+    const totalCost = food.price * count;
+    if (vpetSnapshot.coins < totalCost) {
+      showToast(`Faltam ${totalCost - vpetSnapshot.coins} Digi-Moedas para comprar ${count}× ${food.name}.`, 'info');
+      return;
+    }
+    onUpdateVpet((live) => {
+      const curQty = Math.max(0, Math.floor(Number(live.pantry?.[food.id]) || 0));
+      return {
+        ...live,
+        coins: live.coins - totalCost,
+        pantry: { ...(live.pantry || {}), [food.id]: curQty + count }
+      };
+    });
+    showToast(`${food.emojiFallback} ${count}× ${food.name} guardado(s) na sua Despensa!`, 'success');
   };
 
   const handleClean = () => {
@@ -34294,7 +34793,9 @@ function DigiviceVpetSection({
     const isGood = !isPerfect && pos >= 28 && pos <= 72;
     const coinsReward = isPerfect ? 14 : isGood ? 9 : 3;
     const bondGain = isPerfect ? 10 : isGood ? 6 : 2;
-    const xpGain = isPerfect ? 32 : isGood ? 18 : 8;
+    const baseTrainXp = isPerfect ? 32 : isGood ? 18 : 8;
+    const habTrainMult = getVpetHabitatMeta(live.equippedHabitat)?.passive?.type === 'training_xp_bonus' ? 1.1 : 1;
+    const xpGain = Math.round(baseTrainXp * habTrainMult);
     const trainDelta = isPerfect || isGood ? 1 : 0;
 
     const res = applyVpetCareReward(live, now, {
@@ -34431,11 +34932,17 @@ function DigiviceVpetSection({
       vpetSnapshot.stage.element
     );
 
-    onUpdateVpet((live) => ({
-      ...live,
-      energy: Math.max(0, live.energy - cost),
-      hunger: Math.max(0, live.hunger - 6)
-    }));
+    onUpdateVpet((live) => {
+      const curCharges = Math.max(0, Math.floor(Number(live.activeFoodBuffs?.nextBattleAtkCharges) || 0));
+      return {
+        ...live,
+        energy: Math.max(0, live.energy - cost),
+        hunger: Math.max(0, live.hunger - 6),
+        activeFoodBuffs: curCharges > 0
+          ? { ...(live.activeFoodBuffs || {}), nextBattleAtkCharges: curCharges - 1 }
+          : (live.activeFoodBuffs || {})
+      };
+    });
     setBattleState({
       enemy,
       advPlayer,
@@ -34713,12 +35220,18 @@ function DigiviceVpetSection({
     const rivalAgi = rivalFighter.rpgAttrs?.agilidade || 2;
     const firstTurn = myAgi > rivalAgi ? 'player' : (rivalAgi > myAgi ? 'enemy' : (Math.random() < 0.5 ? 'player' : 'enemy'));
 
-    if (energyCost > 0) {
-      onUpdateVpet((live) => ({
-        ...live,
-        energy: Math.max(0, live.energy - energyCost),
-        hunger: Math.max(0, live.hunger - 5)
-      }));
+    if (energyCost > 0 || (Number(vpetSnapshot.activeFoodBuffs?.nextBattleAtkCharges) || 0) > 0) {
+      onUpdateVpet((live) => {
+        const curCharges = Math.max(0, Math.floor(Number(live.activeFoodBuffs?.nextBattleAtkCharges) || 0));
+        return {
+          ...live,
+          energy: Math.max(0, live.energy - energyCost),
+          hunger: Math.max(0, live.hunger - (energyCost > 0 ? 5 : 0)),
+          activeFoodBuffs: curCharges > 0
+            ? { ...(live.activeFoodBuffs || {}), nextBattleAtkCharges: curCharges - 1 }
+            : (live.activeFoodBuffs || {})
+        };
+      });
     }
 
     setPvpBattle({
@@ -35062,7 +35575,26 @@ function DigiviceVpetSection({
     if (!allowAiFill || party.length >= 3) return party;
     const usedUids = new Set(party.map((p) => p.uid));
 
-    // Prioriza Digimons reais de amigos da Guilda cadastrados no Ranking PvP na faixa de nível da Dungeon!
+    // 1º: Preenche vagas abertas com os demais parceiros Novato+ dos Slots 2 e 3 do Esquadrão Ativo do jogador!
+    const myOtherRookiePartners = (vpetSnapshot.party || []).filter(
+      (p, idx) => idx !== vpetSnapshot.activePartnerIndex && !p.isBaby2
+    );
+    for (const ownAlly of myOtherRookiePartners) {
+      if (party.length >= 3) break;
+      party.push({
+        ...normalizeDungeonFighterEntry({
+          ...ownAlly,
+          uid: `own_ally_${ownAlly.uid}`,
+          tamerName: 'Seu Esquadrão'
+        }, false),
+        isOwnSquadAlly: true,
+        partnerUid: ownAlly.uid
+      });
+    }
+
+    if (party.length >= 3) return party;
+
+    // 2º: Só usa Aliados IA da Guilda se ainda sobrarem vagas!
     const guildCandidates = (pvpFighters || [])
       .filter((f) => f.authorId && !usedUids.has(f.authorId) && (Number(f.level) || 1) >= dungeon.minLevel)
       .sort((a, b) => Math.abs((Number(a.level) || 1) - (dungeon.minLevel + 1)) - Math.abs((Number(b.level) || 1) - (dungeon.minLevel + 1)));
@@ -35082,13 +35614,24 @@ function DigiviceVpetSection({
       party.push(buildScaledDungeonAiAlly(dungeon.minLevel, aiSlot++));
     }
     return party;
-  }, [pvpFighters]);
+  }, [pvpFighters, vpetSnapshot.party, vpetSnapshot.activePartnerIndex]);
 
   const launchDungeonBattleInstance = useCallback((dungeon, partyMembers, seed, roomId = null) => {
     if (!dungeon || !Array.isArray(partyMembers) || partyMembers.length === 0) return;
     dungeonRngRef.current = createVpetSeededRng(seed || Date.now());
     const wave0 = dungeon.waves[0];
 
+    if ((Number(vpetSnapshot.activeFoodBuffs?.nextBattleAtkCharges) || 0) > 0) {
+      onUpdateVpet((live) => {
+        const curCharges = Math.max(0, Math.floor(Number(live.activeFoodBuffs?.nextBattleAtkCharges) || 0));
+        return {
+          ...live,
+          activeFoodBuffs: curCharges > 0
+            ? { ...(live.activeFoodBuffs || {}), nextBattleAtkCharges: curCharges - 1 }
+            : (live.activeFoodBuffs || {})
+        };
+      });
+    }
     const partyState = partyMembers.slice(0, 3).map((m, idx) => ({
       ...normalizeDungeonFighterEntry(m, m.isAi),
       slotIdx: idx,
@@ -35384,18 +35927,52 @@ function DigiviceVpetSection({
               }
             }
 
+            const isArena3v3 = prev.dungeon.battleMode === 'arena3v3';
+            const isPvp3v3 = prev.dungeon.battleMode === 'pvp3v3';
+            const ownAllyUids = new Set(
+              (prev.party || []).filter((m) => m.isOwnSquadAlly && m.partnerUid).map((m) => m.partnerUid)
+            );
+            const allyXpGain = Math.max(1, Math.round((prev.dungeon.rewards.xp || 50) * 0.6));
             const res = applyVpetCareReward(live, now, {
-              bonusCoinsBypassCap: prev.dungeon.rewards.coins + extraGearCoins,
+              bonusCoinsBypassCap: isArena3v3 ? 0 : (prev.dungeon.rewards.coins + extraGearCoins),
+              coinsReward: isArena3v3 ? prev.dungeon.rewards.coins : 0,
               bondGain: prev.dungeon.rewards.bond,
               xpGain: prev.dungeon.rewards.xp,
               extra: {
-                dungeonsCleared: (live.dungeonsCleared || 0) + 1,
+                dungeonsCleared: (!isArena3v3 && !isPvp3v3) ? ((live.dungeonsCleared || 0) + 1) : (live.dungeonsCleared || 0),
                 battleWins: live.battleWins + 1,
                 dailyBattleWins: live.dailyBattleWins + 1,
                 unlockedGear: nextUnlockedGear,
-                happiness: Math.min(100, live.happiness + 15)
+                happiness: Math.min(100, live.happiness + 15),
+                ...(isPvp3v3 && prev.dungeon.pvpMeta ? {
+                  pvpRating: Math.max(800, (live.pvpRating || 1000) + prev.dungeon.pvpMeta.eloWinDelta),
+                  pvpWins: (live.pvpWins || 0) + 1,
+                  pvpStreak: (live.pvpStreak || 0) + 1,
+                  pvpLastFoughtMap: { ...(live.pvpLastFoughtMap || {}), [prev.dungeon.pvpMeta.rivalUid]: now }
+                } : {})
               }
             });
+
+            // Distribui 60% do XP + 6 Vínculo para parceiros próprios dos Slots 2 e 3 que lutaram junto!
+            if (ownAllyUids.size > 0) {
+              const updatedActivePatch = extractVpetPartnerPatch(res.patch, live.party[live.activePartnerIndex], now);
+              res.patch = {
+                ...res.patch,
+                __explicitPartyUpdate: true,
+                party: (live.party || []).map((pt, idx) => {
+                  if (idx === live.activePartnerIndex) return updatedActivePatch;
+                  if (ownAllyUids.has(pt.uid)) {
+                    return {
+                      ...pt,
+                      xp: (pt.xp || 0) + allyXpGain,
+                      bond: (pt.bond || 0) + 6
+                    };
+                  }
+                  return pt;
+                }),
+                activePartnerIndex: live.activePartnerIndex
+              };
+            }
 
             rewardSummary = {
               xp: res.grantedXp,
@@ -35654,7 +36231,7 @@ function DigiviceVpetSection({
   const handleClaimDailyBonusChest = () => {
     const now = Date.now();
     const live = simulateVpetElapsed(vpetSnapshot, now);
-    const all3Claimed = VPET_DAILY_QUESTS.every((q) => live.claimedDailyQuests.includes(q.id));
+    const all3Claimed = (live.activeDailyQuests || VPET_DAILY_QUESTS).every((q) => live.claimedDailyQuests.includes(q.id));
     if (!all3Claimed || live.claimedDailyQuests.includes('bonus_all')) return;
     const res = applyVpetCareReward(live, now, {
       bonusCoinsBypassCap: 15,
@@ -36018,11 +36595,168 @@ function DigiviceVpetSection({
     showToast(`🎉 "${shell.name}" desbloqueada e equipada!`, 'success');
   };
 
+  const handleStartArena3v3 = (tier) => {
+    const rookiePartners = (vpetSnapshot.party || []).filter((p) => !p.isBaby2);
+    if (rookiePartners.length < 2) {
+      showToast('A Arena 3×3 exige pelo menos 2 parceiros Novato+ no seu Esquadrão Ativo!', 'info');
+      return;
+    }
+    if (vpetSnapshot.isBaby2 || vpetSnapshot.isSleeping || vpetSnapshot.expeditionState?.active) {
+      showToast('Deixe seu parceiro ativo acordado, livre e no estágio Novato+ para iniciar a Arena 3×3!', 'info');
+      return;
+    }
+    if (vpetSnapshot.level < tier.minLevel) {
+      showToast(`Este desafio 3×3 exige Nível ${tier.minLevel}+ no parceiro ativo!`, 'info');
+      return;
+    }
+    if (vpetSnapshot.energy < tier.energyCost) {
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${tier.energyCost})!`, 'info');
+      return;
+    }
+    const enemyLookup = (id) => {
+      const found = VPET_ARENA_OPPONENTS.find((o) => o.id === id)
+        || VPET_DUNGEONS.flatMap((d) => d.waves.flatMap((w) => w.enemies)).find((o) => o.id === id)
+        || VPET_ARENA_OPPONENTS[0];
+      return { ...found };
+    };
+    const virtualDungeon = {
+      id: `arena3v3_${tier.id}`,
+      battleMode: 'arena3v3',
+      name: tier.name,
+      tierLabel: 'Arena 3×3',
+      minLevel: tier.minLevel,
+      energyCost: tier.energyCost,
+      bgKind: 'arena',
+      waves: [{ label: `Esquadrão 3×3 • ${tier.name}`, enemies: tier.enemies.map(enemyLookup) }],
+      rewards: { xp: tier.xp, coins: tier.coins, bond: tier.bond, dropChance: 0, dropPool: [] }
+    };
+    onUpdateVpet((live) => ({
+      ...live,
+      energy: Math.max(0, live.energy - tier.energyCost),
+      hunger: Math.max(0, live.hunger - 6)
+    }));
+    const fullParty = buildFullDungeonParty(virtualDungeon, [buildMyDungeonFighter()], true);
+    setSubTab('dungeons');
+    launchDungeonBattleInstance(virtualDungeon, fullParty, Date.now(), `arena3v3_${Date.now()}`);
+  };
+
+  const handleStartPvp3v3 = (rivalFighter) => {
+    const rookiePartners = (vpetSnapshot.party || []).filter((p) => !p.isBaby2);
+    if (rookiePartners.length < 2) {
+      showToast('O PvP 3×3 exige pelo menos 2 parceiros Novato+ no seu Esquadrão Ativo!', 'info');
+      return;
+    }
+    if (vpetSnapshot.isBaby2 || vpetSnapshot.isSleeping || vpetSnapshot.expeditionState?.active) {
+      showToast('Deixe seu parceiro ativo acordado, livre e Novato+ para desafiar no PvP 3×3!', 'info');
+      return;
+    }
+    if (vpetSnapshot.energy < 18) {
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/18)!`, 'info');
+      return;
+    }
+    const rivalSquadRaw = Array.isArray(rivalFighter.squadSnapshot) && rivalFighter.squadSnapshot.length > 0
+      ? rivalFighter.squadSnapshot
+      : [rivalFighter];
+    const rivalEnemies = [0, 1, 2].map((i) => {
+      const srcF = rivalSquadRaw[i] || rivalSquadRaw[0];
+      return {
+        id: srcF.stageId || 'agumon',
+        name: `${srcF.nickname || srcF.stageName || 'Rival'}${i >= rivalSquadRaw.length ? ' (Clone)' : ''}`,
+        apiName: srcF.apiName || srcF.stageName || 'Agumon',
+        stageLabel: srcF.stageLabel || 'Novato',
+        type: srcF.type || 'Vacina',
+        element: srcF.element || 'Fogo',
+        hp: Math.max(30, Number(srcF.combatMaxHp) || 50),
+        atk: Math.max(8, Number(srcF.combatAtk) || 12),
+        def: Math.max(0, Number(srcF.combatDef) || 2),
+        attackName: srcF.attackName || 'Ataque Especial',
+        emoji: srcF.projectile || '⚡'
+      };
+    });
+    const eloWinDelta = computePvpEloDelta(vpetSnapshot.pvpRating, rivalFighter.pvpRating, true);
+    const virtualPvp3v3 = {
+      id: `pvp3v3_${rivalFighter.authorId}`,
+      battleMode: 'pvp3v3',
+      name: `Coliseu 3×3 vs ${rivalFighter.tamerName}`,
+      tierLabel: 'PvP 3×3',
+      minLevel: 1,
+      energyCost: 18,
+      bgKind: 'arena',
+      pvpMeta: { rivalUid: rivalFighter.authorId, eloWinDelta },
+      waves: [{ label: `Esquadrão PvP 3×3 • ${rivalFighter.tamerName}`, enemies: rivalEnemies }],
+      rewards: { xp: 65, coins: 20, bond: 15, dropChance: 0, dropPool: [] }
+    };
+    onUpdateVpet((live) => ({
+      ...live,
+      energy: Math.max(0, live.energy - 18),
+      hunger: Math.max(0, live.hunger - 6)
+    }));
+    const fullParty = buildFullDungeonParty(virtualPvp3v3, [buildMyDungeonFighter()], true);
+    setSubTab('dungeons');
+    launchDungeonBattleInstance(virtualPvp3v3, fullParty, Date.now(), `pvp3v3_${Date.now()}`);
+  };
+
+  const handleBuyOrEquipHabitat = (hab) => {
+    const owned = (vpetSnapshot.unlockedHabitats || ['plains']).includes(hab.id);
+    if (owned) {
+      onUpdateVpet((live) => ({ ...live, equippedHabitat: hab.id }));
+      showToast(`🏞️ Habitat "${hab.name}" equipado!${hab.passiveLabel ? ` Passiva ativa: ${hab.passiveLabel}.` : ''}`, 'success');
+      return;
+    }
+    if (vpetSnapshot.coins < hab.price) {
+      showToast(`Faltam ${hab.price - vpetSnapshot.coins} Digi-Moedas para desbloquear "${hab.name}".`, 'info');
+      return;
+    }
+    onUpdateVpet((live) => ({
+      ...live,
+      coins: live.coins - hab.price,
+      unlockedHabitats: Array.from(new Set([...(live.unlockedHabitats || ['plains']), hab.id])),
+      equippedHabitat: hab.id
+    }));
+    showToast(`🎉 Habitat "${hab.name}" desbloqueado e equipado!`, 'success');
+  };
+
+  const handleClaimDigidexMilestone = (ms) => {
+    const claimed = (vpetSnapshot.claimedDigidexMilestones || []).includes(ms.id);
+    if (claimed) return;
+    if ((vpetSnapshot.ownedSpeciesIds?.length || 0) < ms.requiredSpecies) {
+      showToast(`Registre ${ms.requiredSpecies} espécies únicas na sua conta para resgatar "${ms.title}"!`, 'info');
+      return;
+    }
+    onUpdateVpet((live) => {
+      const nextPantry = { ...(live.pantry || {}) };
+      if (ms.rewards.pantryItems) {
+        Object.entries(ms.rewards.pantryItems).forEach(([fId, qty]) => {
+          nextPantry[fId] = (Number(nextPantry[fId]) || 0) + qty;
+        });
+      }
+      const nextHabitats = ms.rewards.unlockHabitatId
+        ? Array.from(new Set([...(live.unlockedHabitats || ['plains']), ms.rewards.unlockHabitatId]))
+        : (live.unlockedHabitats || ['plains']);
+      const nextFrames = ms.rewards.unlockVttFrameId
+        ? Array.from(new Set([...(live.unlockedTokenFrames || ['none']), ms.rewards.unlockVttFrameId]))
+        : (live.unlockedTokenFrames || ['none']);
+      return {
+        ...live,
+        coins: live.coins + (ms.rewards.coins || 0),
+        pantry: nextPantry,
+        unlockedHabitats: nextHabitats,
+        unlockedTokenFrames: nextFrames,
+        claimedDigidexMilestones: Array.from(new Set([...(live.claimedDigidexMilestones || []), ms.id]))
+      };
+    });
+    showToast(`🏆 Marco Digidex "${ms.title}" resgatado! Recompensa: ${ms.summary}`, 'success');
+  };
+
   const handleBuyOrEquipFrame = (frame) => {
     const owned = vpetSnapshot.unlockedTokenFrames.includes(frame.id);
     if (owned) {
       onUpdateVpet((live) => ({ ...live, equippedTokenFrame: frame.id }));
       showToast(`Moldura "${frame.name}" equipada para seus tokens no VTT!`, 'success');
+      return;
+    }
+    if (frame.unlockSource === 'digidex_milestone_9') {
+      showToast('🌈 Moldura exclusiva! Registre todas as 9 espécies na Digidex (aba Digi-Banco) para desbloquear grátis.', 'info');
       return;
     }
     if (vpetSnapshot.coins < frame.price) {
@@ -36201,7 +36935,7 @@ function DigiviceVpetSection({
     { label: 'Energia', value: vpetSnapshot.energy, color: 'from-emerald-500 to-lime-400', text: 'text-emerald-300' }
   ];
 
-  const allDailyQuestsClaimed = VPET_DAILY_QUESTS.every((q) => vpetSnapshot.claimedDailyQuests.includes(q.id));
+  const allDailyQuestsClaimed = (vpetSnapshot.activeDailyQuests || VPET_DAILY_QUESTS).every((q) => vpetSnapshot.claimedDailyQuests.includes(q.id));
   const dailyChestClaimed = vpetSnapshot.claimedDailyQuests.includes('bonus_all');
 
   // Confirma a escolha do Digimon inicial na Tela de Start (ou troca de parceiro)
@@ -36628,6 +37362,16 @@ function DigiviceVpetSection({
                 🧴 Spray Pro ({formatVpetDuration(vpetSnapshot.noDirtRemainingMs)})
               </span>
             )}
+            {vpetSnapshot.satiatedActive && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-500/20 border border-sky-400/50 text-sky-200">
+                🐟 Saciado -30% Fome ({formatVpetDuration(vpetSnapshot.satiatedRemainingMs)})
+              </span>
+            )}
+            {vpetSnapshot.banquetAtkBuffActive && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/25 border border-amber-400/60 text-amber-200">
+                🍱 +10% ATK (próx. luta)
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-slate-950 border border-cyan-500/40 text-cyan-200">
@@ -36953,7 +37697,7 @@ function DigiviceVpetSection({
                   }}
                 >
                   {/* Cenário Pixel Art de Fundo (Dia / Noite em public/vpet/bg_home.png & bg_night.png) */}
-                  <VpetSceneBackground kind={vpetSnapshot.isSleeping ? 'night' : 'home'} />
+                  <VpetSceneBackground kind={vpetSnapshot.isSleeping ? 'night' : 'home'} habitatId={vpetSnapshot.equippedHabitat} />
 
                   {/* Barra HUD superior dentro da LCD */}
                   <div className="absolute top-2.5 inset-x-3 flex items-center justify-between text-[10px] font-mono font-bold z-10">
@@ -37145,11 +37889,13 @@ function DigiviceVpetSection({
                 <button
                   type="button"
                   disabled={isTrainingActive || isEvolvingAnim}
-                  onClick={handleFeed}
-                  className={`py-2.5 px-2 rounded-xl border text-xs font-extrabold flex flex-col items-center gap-1 transition hover:brightness-125 disabled:opacity-40 ${activeShell.btnAccent}`}
+                  onClick={() => setPantryOpen((prev) => !prev)}
+                  className={`relative py-2.5 px-2 rounded-xl border text-xs font-extrabold flex flex-col items-center gap-1 transition hover:brightness-125 disabled:opacity-40 ${
+                    pantryOpen ? 'bg-amber-500/30 border-amber-400 text-amber-100 ring-1 ring-amber-400/60' : activeShell.btnAccent
+                  }`}
                 >
                   <span className="text-base leading-none">🍖</span>
-                  <span>Alimentar</span>
+                  <span>Despensa ({vpetSnapshot.totalPantryFoodCount})</span>
                 </button>
                 <button
                   type="button"
@@ -37201,6 +37947,105 @@ function DigiviceVpetSection({
                   <span>{vpetSnapshot.isSleeping ? 'Acordar' : 'Dormir'}</span>
                 </button>
               </div>
+
+              {/* SELETOR DE DESPENSA (NUTRIÇÃO REALISTA 2.1) */}
+              {pantryOpen && (
+                <div className="rounded-2xl border border-amber-400/45 bg-slate-950/90 p-3.5 space-y-2.5 shadow-inner">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-black uppercase text-amber-300 flex items-center gap-1.5">
+                      🍽️ Despensa do Digivice ({vpetSnapshot.totalPantryFoodCount} itens)
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSubTab('shop')}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[10px] font-black transition"
+                      >
+                        🛒 Comprar Comidas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPantryOpen(false)}
+                        className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                        title="Fechar Despensa"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {vpetSnapshot.totalPantryFoodCount === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-700 bg-slate-900/70 p-3 text-center space-y-2">
+                      <p className="text-xs text-slate-300">
+                        Sua Despensa está vazia! Compre comidas na <strong>Loja</strong> para alimentar {vpetSnapshot.nickname}.
+                      </p>
+                      {vpetSnapshot.emergencyRationUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => handleFeed('emergency_ration')}
+                          className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-400/50 text-amber-200 text-xs font-black flex items-center justify-center gap-2 transition"
+                        >
+                          <VpetFoodIcon food={VPET_FOODS[0]} className="w-5 h-5" />
+                          <span>Ração de Emergência (Grátis • +12% Fome • 0 XP)</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('shop')}
+                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow"
+                        >
+                          Ir para a Loja de Alimentos (a partir de 10 🪙)
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {VPET_PURCHASABLE_FOODS.filter((f) => (Number(vpetSnapshot.pantry?.[f.id]) || 0) > 0).map((food) => {
+                        const qty = Number(vpetSnapshot.pantry?.[food.id]) || 0;
+                        const fav = isVpetFavoriteFood(food.id, vpetSnapshot.stage?.element);
+                        return (
+                          <button
+                            key={food.id}
+                            type="button"
+                            disabled={isTrainingActive || isEvolvingAnim}
+                            onClick={() => handleFeed(food.id)}
+                            className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition hover:brightness-110 disabled:opacity-40 ${
+                              fav
+                                ? 'bg-rose-950/35 border-rose-400/55 hover:border-rose-300'
+                                : 'bg-slate-900/90 border-slate-700 hover:border-amber-400/60'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-9 h-9 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">
+                                <VpetFoodIcon food={food} className="w-7 h-7" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-black text-white truncate flex items-center gap-1">
+                                  <span className="truncate">{food.name}</span>
+                                  {fav && <span title="Comida Favorita (+5% Felicidade, +2 Vínculo)!" className="text-[10px]">❤️</span>}
+                                </div>
+                                <div className="text-[10px] font-bold text-slate-300 truncate">
+                                  {food.hungerSet ? 'Fome 100%' : `+${food.hungerAdd}% Fome`}
+                                  {food.happinessAdd > 0 ? ` • +${food.happinessAdd + (fav ? 5 : 0)}% 😊` : ''}
+                                  {food.energyAdd > 0 ? ` • +${food.energyAdd}% ⚡` : ''}
+                                </div>
+                                {food.buff && (
+                                  <div className="text-[9px] font-black text-amber-300 truncate">
+                                    ✨ {food.buff.label}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-lg bg-slate-950 border border-amber-400/40 text-amber-200 text-[11px] font-black shrink-0">
+                              x{qty}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -37347,7 +38192,7 @@ function DigiviceVpetSection({
               </div>
 
               <div className="space-y-2">
-                {VPET_DAILY_QUESTS.map((q) => {
+                {(vpetSnapshot.activeDailyQuests || VPET_DAILY_QUESTS).map((q) => {
                   const cur = Math.min(q.target, vpetSnapshot[q.field] || 0);
                   const claimed = vpetSnapshot.claimedDailyQuests.includes(q.id);
                   const ready = cur >= q.target && !claimed;
@@ -37484,7 +38329,75 @@ function DigiviceVpetSection({
               </button>
             </div>
           )}
-          {battleState ? (
+          {!battleState && (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/85 border border-rose-500/30 rounded-2xl p-3">
+              <div className="text-xs font-black text-white flex items-center gap-2">
+                <Swords className="w-4 h-4 text-rose-400" /> Modo de Combate da Arena
+              </div>
+              <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setArenaMode('1v1')}
+                  className={`px-3 py-1 rounded-lg text-xs font-black transition ${arenaMode === '1v1' ? 'bg-rose-500/30 text-rose-100 border border-rose-400/60' : 'text-slate-400 hover:text-white'}`}
+                >
+                  ⚔️ Duelo 1×1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArenaMode('3v3')}
+                  className={`px-3 py-1 rounded-lg text-xs font-black transition ${arenaMode === '3v3' ? 'bg-amber-500/30 text-amber-100 border border-amber-400/60' : 'text-slate-400 hover:text-white'}`}
+                >
+                  👥 Esquadrão 3×3
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!battleState && arenaMode === '3v3' ? (
+            <section className="bg-slate-900/85 border border-amber-500/30 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-white">👥 Arena Esquadrão 3×3</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Lute com seus <strong>parceiros Novato+ do Esquadrão Ativo</strong> (-18 ⚡ no ativo). Parceiros nos Slots 2 e 3 ganham <strong>60% do XP + 6 Vínculo</strong>!
+                  </p>
+                </div>
+                <span className="px-3 py-1 rounded-xl bg-slate-950 border border-amber-400/40 text-xs font-black text-amber-200">
+                  Elegíveis no Time: {(vpetSnapshot.party || []).filter((p) => !p.isBaby2).length}/3 (mín. 2)
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {VPET_ARENA_3V3_TIERS.map((tier) => {
+                  const canEnter = (vpetSnapshot.party || []).filter((p) => !p.isBaby2).length >= 2 && vpetSnapshot.level >= tier.minLevel && !vpetSnapshot.isBaby2;
+                  return (
+                    <div key={tier.id} className="rounded-2xl border border-slate-800 hover:border-amber-400/55 bg-slate-950/85 p-4 flex flex-col justify-between gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-black text-white">{tier.name}</span>
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black">
+                            Nv.{tier.minLevel}+
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-bold text-cyan-300">
+                          Recompensa: +{tier.xp} XP • +{tier.coins} 🪙 • +{tier.bond} Vínculo • -{tier.energyCost} ⚡
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canEnter}
+                        onClick={() => handleStartArena3v3(tier)}
+                        className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs shadow transition"
+                      >
+                        {!canEnter
+                          ? ((vpetSnapshot.party || []).filter((p) => !p.isBaby2).length < 2 ? 'Requer 2+ Parceiros Novato+ no Time' : `Requer Nv.${tier.minLevel}+`)
+                          : `⚔️ Iniciar Combate 3×3 (-${tier.energyCost} ⚡)`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : battleState ? (
             <div className={`rounded-3xl border-2 bg-gradient-to-br p-4 sm:p-6 shadow-2xl space-y-4 ${activeShell.bodyClass}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
@@ -38110,6 +39023,22 @@ function DigiviceVpetSection({
                         placeholder="Buscar Domador ou Digimon..."
                         className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-purple-400 outline-none text-xs text-white w-48"
                       />
+                      <div className="flex bg-slate-950 p-0.5 rounded-xl border border-purple-500/40 text-[11px] font-black">
+                        <button
+                          type="button"
+                          onClick={() => setPvpMode('1v1')}
+                          className={`px-2.5 py-1 rounded-lg ${pvpMode === '1v1' ? 'bg-purple-500/35 text-purple-100' : 'text-slate-400 hover:text-white'}`}
+                        >
+                          1×1
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPvpMode('3v3')}
+                          className={`px-2.5 py-1 rounded-lg ${pvpMode === '3v3' ? 'bg-amber-500/35 text-amber-100' : 'text-slate-400 hover:text-white'}`}
+                        >
+                          3×3
+                        </button>
+                      </div>
                       <div className="flex bg-slate-950 p-0.5 rounded-xl border border-slate-800 text-[11px] font-bold">
                         <button
                           type="button"
@@ -38179,6 +39108,11 @@ function DigiviceVpetSection({
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span className="text-xs font-black text-amber-300 shrink-0">{medal}</span>
                                   <span className="text-xs font-black text-white truncate">{fighter.tamerName}</span>
+                                  {fighter.pvpTitle && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[8px] font-black shrink-0">
+                                      {fighter.pvpTitle}
+                                    </span>
+                                  )}
                                   {isMe && (
                                     <span className="px-1.5 py-0.5 rounded bg-cyan-500/25 text-cyan-200 text-[9px] font-black shrink-0">VOCÊ</span>
                                   )}
@@ -38227,7 +39161,7 @@ function DigiviceVpetSection({
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => startPvpBattle(fighter, { isSparring: false })}
+                                onClick={() => (pvpMode === '3v3' ? handleStartPvp3v3(fighter) : startPvpBattle(fighter, { isSparring: false }))}
                                 className="w-full py-2 rounded-xl bg-gradient-to-r from-purple-600 to-rose-500 hover:brightness-110 text-white font-black text-xs shadow transition"
                               >
                                 {remCdMs > 0
@@ -38984,6 +39918,56 @@ function DigiviceVpetSection({
                 );
               })}
             </div>
+          
+            {/* TRILHA DE MARCOS DA DIGIDEX (3 / 6 / 9 ESPÉCIES) */}
+            <div className="pt-3 border-t border-slate-800 space-y-2">
+              <div className="text-[11px] font-black uppercase text-amber-300 flex items-center gap-1.5">
+                🏆 Marcos da Digidex (Recompensas de Colecionador)
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {VPET_DIGIDEX_MILESTONES.map((ms) => {
+                  const curCount = vpetSnapshot.ownedSpeciesIds.length;
+                  const claimed = (vpetSnapshot.claimedDigidexMilestones || []).includes(ms.id);
+                  const ready = curCount >= ms.requiredSpecies && !claimed;
+                  return (
+                    <div
+                      key={ms.id}
+                      className={`rounded-xl border p-3 flex flex-col justify-between gap-2 ${
+                        claimed
+                          ? 'bg-emerald-950/25 border-emerald-500/40'
+                          : ready
+                            ? 'bg-amber-950/35 border-amber-400/70 shadow'
+                            : 'bg-slate-950/75 border-slate-800'
+                      }`}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-black text-white">{ms.title}</span>
+                          <span className="text-[10px] font-black text-cyan-300">
+                            {Math.min(curCount, ms.requiredSpecies)}/{ms.requiredSpecies}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-amber-200 font-bold">{ms.summary}</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!ready}
+                        onClick={() => handleClaimDigidexMilestone(ms)}
+                        className={`w-full py-1.5 rounded-lg text-[11px] font-black transition ${
+                          claimed
+                            ? 'bg-emerald-500/20 text-emerald-300 cursor-default'
+                            : ready
+                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow'
+                              : 'bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed'
+                        }`}
+                      >
+                        {claimed ? '✓ Resgatado' : ready ? '🎁 Resgatar Marco!' : `Faltam ${ms.requiredSpecies - curCount} espécies`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </section>
 
           {/* ESQUADRÃO ATIVO (ATÉ 3 PARCEIROS) */}
@@ -39354,6 +40338,74 @@ function DigiviceVpetSection({
             </div>
           </section>
 
+          {/* PRATELEIRA 0F: ALIMENTOS & DESPENSA (NUTRIÇÃO REALISTA 2.1) */}
+          <section className="bg-slate-900/90 border border-amber-400/35 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                  🍖 Alimentos & Despensa Digital
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Compre comidas para estocar na <strong>Despensa</strong>. Comidas marcadas com <strong>❤️ Favorita</strong> combinam com o elemento <strong>{vpetSnapshot.stage?.element}</strong> de {vpetSnapshot.nickname} (+5% Felicidade e +2 Vínculo extras)!
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-xl bg-slate-950 border border-amber-400/40 text-xs font-black text-amber-200">
+                Na Despensa: {vpetSnapshot.totalPantryFoodCount} itens
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {VPET_PURCHASABLE_FOODS.map((food) => {
+                const ownedQty = Number(vpetSnapshot.pantry?.[food.id]) || 0;
+                const fav = isVpetFavoriteFood(food.id, vpetSnapshot.stage?.element);
+                return (
+                  <div
+                    key={food.id}
+                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 ${
+                      fav ? 'border-rose-400/50 bg-rose-950/20' : 'border-slate-800 bg-slate-950/85'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
+                        <VpetFoodIcon food={food} className="w-9 h-9" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                          <span className="text-xs font-black text-white flex items-center gap-1">
+                            {food.name}
+                            {fav && <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/60 text-rose-200">❤️ Favorita</span>}
+                          </span>
+                          <span className="text-[10px] font-black text-cyan-300">x{ownedQty}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{food.desc}</p>
+                        {food.buff && (
+                          <div className="text-[10px] font-black text-amber-300 mt-1">
+                            ✨ {food.buff.label}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleBuyFood(food, 1)}
+                        className="py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow transition"
+                      >
+                        +1 • {food.price} 🪙
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBuyFood(food, 5)}
+                        className="py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/55 text-amber-200 font-black text-xs transition"
+                      >
+                        +5 • {food.price * 5} 🪙
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
           {/* PRATELEIRA 0A: CONSUMÍVEIS RÁPIDOS DE TREINO & ARENA */}
           <section className="bg-slate-900/85 border border-emerald-500/25 rounded-2xl p-4 sm:p-5 space-y-3">
             <div>
@@ -39516,10 +40568,83 @@ function DigiviceVpetSection({
                           ? 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 cursor-default'
                           : owned
                             ? 'bg-cyan-600 hover:bg-cyan-500 text-white'
-                            : 'bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200'
+                            : frame.unlockSource === 'digidex_milestone_9'
+                              ? 'bg-purple-950/60 border border-purple-400/50 text-purple-200 hover:bg-purple-900/60'
+                              : 'bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200'
                       }`}
                     >
-                      {equipped ? '✓ Equipada no VTT' : owned ? 'Equipar Moldura' : `Desbloquear • ${frame.price} 🪙`}
+                      {equipped
+                        ? '✓ Equipada no VTT'
+                        : owned
+                          ? 'Equipar Moldura'
+                          : frame.unlockSource === 'digidex_milestone_9'
+                            ? '🏆 Exclusiva Digidex 9/9'
+                            : `Desbloquear • ${frame.price} 🪙`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* PRATELEIRA DE HABITATS DESBLOQUEÁVEIS (ATUALIZAÇÃO 2.1) */}
+          <section className="bg-slate-900/90 border border-emerald-500/35 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                  🏞️ Habitats do Digivice (Cenário + Passiva Ativa)
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Personalize o cenário da tela LCD e ative uma passiva permanente. <strong>Apenas o Habitat equipado atualmente</strong> aplica seu bônus!
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-xl bg-slate-950 border border-emerald-400/40 text-xs font-black text-emerald-200">
+                Equipado: {getVpetHabitatMeta(vpetSnapshot.equippedHabitat).name}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {VPET_HABITATS.map((hab) => {
+                const owned = (vpetSnapshot.unlockedHabitats || ['plains']).includes(hab.id);
+                const equipped = vpetSnapshot.equippedHabitat === hab.id;
+                return (
+                  <div
+                    key={hab.id}
+                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 ${
+                      equipped ? 'bg-emerald-950/35 border-emerald-400 shadow-lg' : 'bg-slate-950/85 border-slate-800'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div
+                        className="relative h-20 rounded-xl overflow-hidden border border-slate-700"
+                        style={{ background: hab.fallbackGradient }}
+                      >
+                        <VpetSceneBackground kind="home" habitatId={hab.id} />
+                        <span className="absolute bottom-1.5 left-2 z-10 px-2 py-0.5 rounded-full bg-slate-950/85 border border-emerald-400/50 text-[9px] font-black text-emerald-200">
+                          {hab.passiveLabel}
+                        </span>
+                        {hab.freeUnlockViaMilestone && !owned && (
+                          <span className="absolute top-1.5 right-2 z-10 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[8px] font-black">
+                            Grátis Digidex 6/9
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-xs font-black text-white">{hab.name}</div>
+                        <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{hab.desc}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleBuyOrEquipHabitat(hab)}
+                      className={`w-full py-2 rounded-xl text-xs font-black transition ${
+                        equipped
+                          ? 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 cursor-default'
+                          : owned
+                            ? 'bg-slate-800 hover:bg-slate-700 text-white'
+                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow'
+                      }`}
+                    >
+                      {equipped ? '✓ Habitat Equipado' : owned ? 'Equipar Habitat' : `Desbloquear • ${hab.price} 🪙`}
                     </button>
                   </div>
                 );
