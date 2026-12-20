@@ -52,7 +52,7 @@ const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
 const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
 const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
 const VPET_SEASON_VERSION = 'vpet_s2_2027_reset';
-const VPET_CONTENT_PATCH = '2.1.0';
+const VPET_CONTENT_PATCH = '2.2.0';
 const LOCAL_VPET_KEY = 'digimon_rpg_s_vpet_v1';
 const LOCAL_VPET_MINI_KEY = 'digimon_rpg_s_vpet_mini_collapsed_v1';
 const LOCAL_VPET_PVP_KEY = 'digimon_rpg_s_vpet_pvp_roster_v1';
@@ -96,23 +96,236 @@ const VPET_PARTY_SLOT_UNLOCKS = [
 const VPET_EGG_OFFERS = [
   {
     id: 'egg_classic',
-    name: 'Digi-Ovo Clássico (Escolha Direta)',
+    name: 'Digi-Ovo Clássico (Escolha)',
     price: 600,
     img: '/vpet/egg_tunnels.png',
     badgeClass: 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200',
     speciesPool: ['agumon', 'gabumon', 'guilmon', 'veemon'],
-    desc: 'Escolha exatamente qual espécie clássica chocar (Agumon, Gabumon, Guilmon ou Veemon). Nasce como Bebê II em 24h.'
+    desc: 'Escolha direta entre Agumon, Gabumon, Guilmon ou Veemon. Nasce como Bebê II em 24h.'
   },
   {
     id: 'egg_expansion',
-    name: 'Digi-Ovo Expansão (Escolha Direta)',
+    name: 'Digi-Ovo Expansão I (Escolha)',
     price: 750,
     img: '/vpet/egg_citadel.png',
     badgeClass: 'bg-purple-500/20 border-purple-400/55 text-purple-200',
     speciesPool: ['dorumon', 'patamon', 'demidevimon', 'salamon', 'terriermon'],
-    desc: 'Escolha entre as 5 linhas da Expansão 2.0 (Dorumon, Patamon, DemiDevimon, Salamon ou Terriermon). Nasce como Bebê II em 24h.'
+    desc: 'Escolha direta entre Dorumon, Patamon, DemiDevimon, Salamon ou Terriermon. Nasce como Bebê II em 24h.'
+  },
+  {
+    id: 'egg_expansion_v2_2',
+    name: 'Digi-Ovo Expansão II — Novos Elementos (Escolha)',
+    price: 750,
+    img: '/vpet/egg_ruins.png',
+    badgeClass: 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200',
+    speciesPool: ['wormmon', 'gomamon', 'betamon', 'palmon', 'tentomon'],
+    desc: 'Escolha direta entre Wormmon, Gomamon, Betamon, Palmon ou Tentomon. Nasce como Bebê II em 24h.'
   }
 ];
+
+// Consumíveis DNA para Fusão Jogress (Atualização 2.2)
+const VPET_DNA_CHIPS = [
+  {
+    id: 'dna_chip_alpha',
+    name: 'Chip DNA Alfa (Ultimate)',
+    price: 450,
+    tier: 'ultimate',
+    emoji: '🧬',
+    desc: 'Consumido na primeira fusão Jogress de estágio Perfeito (Nv. 10+, como Paildramon).'
+  },
+  {
+    id: 'dna_chip_omega',
+    name: 'Chip DNA Ômega (Ultra)',
+    price: 1200,
+    tier: 'ultra',
+    emoji: '💠',
+    desc: 'Consumido na primeira fusão Jogress Mega/Ultra (Nv. 20, como Omegamon e Imperialdramon: Modo Paladino). Também pode dropar no Baú Global do World Boss.'
+  }
+];
+
+const VPET_JOGRESS_DIGIDEX_ENTRIES = [
+  { id: 'paildramon', name: 'Paildramon', apiName: 'Paildramon', tier: 'ultimate', label: 'Ultimate Jogress' },
+  { id: 'imperialdramon_dm', name: 'Imperialdramon: Modo Dragão', apiName: 'Imperialdramon: Dragon Mode', tier: 'mega', label: 'Mega Jogress' },
+  { id: 'imperialdramon_fm', name: 'Imperialdramon: Modo Lutador', apiName: 'Imperialdramon: Fighter Mode', tier: 'mega', label: 'Mega Jogress' },
+  { id: 'omegamon', name: 'Omegamon', apiName: 'Omegamon', tier: 'ultra', label: 'Ultra Jogress' },
+  { id: 'imperialdramon_pm', name: 'Imperialdramon: Modo Paladino', apiName: 'Imperialdramon: Paladin Mode', tier: 'ultra', label: 'Ultra Supremo' }
+];
+
+const VPET_JOGRESS_UNFUSE_COOLDOWN_MS = 24 * 3600000;
+
+// Estágios especiais Jogress (Ultimate Jogress, Mega Jogress & Tier Ultra 136px)
+const VPET_JOGRESS_STAGES = {
+  paildramon: {
+    id: 'paildramon', tier: 'ultimate', spriteSizePx: 112, name: 'Paildramon', apiName: 'Paildramon',
+    stageLabel: 'Perfeito Jogress', badge: 'Perfeito Jogress',
+    type: 'Livre', element: 'Metal', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+    primaryStat: 'agilidade',
+    baseAttrsOverride: { forca: 3, espirito: 2, agilidade: 3, resistencia: 2 },
+    jogressBonus: { allStats: 1, hp: 20 },
+    attackName: 'Desperado Blaster', projectile: '💥', accent: 'from-emerald-400 via-blue-500 to-red-500'
+  },
+  imperialdramon_dm: {
+    id: 'imperialdramon_dm', tier: 'mega', spriteSizePx: 136, name: 'Imperialdramon: Modo Dragão', apiName: 'Imperialdramon: Dragon Mode',
+    stageLabel: 'Mega Jogress (Modo Dragão)', badge: 'Dragão Antigo (Jogress)',
+    type: 'Livre', element: 'Fogo', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+    primaryStat: 'forca',
+    baseAttrsOverride: { forca: 3, espirito: 2, agilidade: 3, resistencia: 2 },
+    bonusAttrs: { forca: 1, resistencia: 2 },
+    jogressBonus: { allStats: 1, hp: 25 },
+    attackName: 'Mega Morte', projectile: '☄️', accent: 'from-blue-500 via-rose-500 to-amber-400',
+    desc: 'Dragão Antigo (Jogress): Livre/Fogo • +1 FOR / +2 RES + bônus Jogress (+1 todos atributos, +25 PV).'
+  },
+  imperialdramon_fm: {
+    id: 'imperialdramon_fm', tier: 'mega', spriteSizePx: 136, name: 'Imperialdramon: Modo Lutador', apiName: 'Imperialdramon: Fighter Mode',
+    stageLabel: 'Mega Jogress (Modo Lutador)', badge: 'Guerreiro Jogress',
+    type: 'Livre', element: 'Luz', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+    primaryStat: 'forca',
+    baseAttrsOverride: { forca: 3, espirito: 2, agilidade: 3, resistencia: 2 },
+    bonusAttrs: { forca: 2, agilidade: 1 },
+    jogressBonus: { allStats: 1, hp: 25 },
+    attackName: 'Laser Positrônico', projectile: '☀️', accent: 'from-blue-400 via-amber-400 to-cyan-300',
+    desc: 'Guerreiro Jogress: Livre/Luz • +2 FOR / +1 AGI + bônus Jogress (+1 todos atributos, +25 PV).'
+  },
+  omegamon: {
+    id: 'omegamon', tier: 'ultra', spriteSizePx: 136, name: 'Omegamon', apiName: 'Omegamon',
+    stageLabel: 'Ultra (Cavaleiro Real)', badge: 'Cavaleiro Real Ultra',
+    type: 'Vacina', element: 'Fogo', dualElements: ['Fogo', 'Gelo'],
+    reqLevel: 20, stageAttrBonus: 3, hpBonus: 65, evolveReward: 0,
+    primaryStat: 'forca',
+    baseAttrsOverride: { forca: 3, espirito: 3, agilidade: 3, resistencia: 2 },
+    jogressBonus: { allStats: 2, hp: 45 },
+    attackName: 'Espada Transcendente', projectile: '⚔️', accent: 'from-orange-400 via-white to-sky-400'
+  },
+  imperialdramon_pm: {
+    id: 'imperialdramon_pm', tier: 'ultra', spriteSizePx: 136, name: 'Imperialdramon: Modo Paladino', apiName: 'Imperialdramon: Paladin Mode',
+    stageLabel: 'Ultra Supremo (Fundador)', badge: 'Fundador dos Cavaleiros',
+    type: 'Vacina', element: 'Luz',
+    reqLevel: 20, stageAttrBonus: 3, hpBonus: 65, evolveReward: 0,
+    primaryStat: 'espirito',
+    baseAttrsOverride: { forca: 3, espirito: 3, agilidade: 3, resistencia: 3 },
+    jogressBonus: { allStats: 3, hp: 60 },
+    attackName: 'Lâmina Ômega', projectile: '🗡️', accent: 'from-white via-amber-300 to-cyan-300'
+  }
+};
+
+const VPET_PAILDRAMON_MEGA_CHOICES = [
+  VPET_JOGRESS_STAGES.imperialdramon_dm,
+  VPET_JOGRESS_STAGES.imperialdramon_fm
+];
+
+const VPET_JOGRESS_RECIPES = [
+  {
+    recipeId: 'jogress_paildramon',
+    resultId: 'paildramon',
+    resultName: 'Paildramon',
+    resultSpeciesLine: 'veemon',
+    tier: 'ultimate_jogress',
+    badge: 'Perfeito Jogress • Nv. 10+',
+    requiredItemId: 'dna_chip_alpha',
+    materials: [
+      { label: 'ExVeemon (Nv. 10+, Vínculo 40+)', allowedStageIds: ['exveemon'], minLevel: 10, minBond: 40, requireJogressOrigin: false },
+      { label: 'Stingmon (Nv. 10+, Vínculo 40+)', allowedStageIds: ['stingmon'], minLevel: 10, minBond: 40, requireJogressOrigin: false }
+    ],
+    bonusSummary: '+1 todos atributos, +20 PV • Evolui no Nv. 15 para Imperialdramon (Modo Dragão ou Lutador Jogress)'
+  },
+  {
+    recipeId: 'jogress_omegamon',
+    resultId: 'omegamon',
+    resultName: 'Omegamon',
+    resultSpeciesLine: 'agumon',
+    tier: 'ultra_jogress',
+    badge: 'Ultra Jogress • Nv. 20',
+    requiredItemId: 'dna_chip_omega',
+    materials: [
+      { label: 'WarGreymon (Nv. 20, Vínculo 70+)', allowedStageIds: ['wargreymon'], minLevel: 20, minBond: 70, requireJogressOrigin: false },
+      { label: 'MetalGarurumon (Nv. 20, Vínculo 70+)', allowedStageIds: ['metalgarurumon'], minLevel: 20, minBond: 70, requireJogressOrigin: false }
+    ],
+    bonusSummary: '+2 todos atributos, +45 PV • Elemento Duplo (Fogo / Gelo: usa o melhor multiplicador!)'
+  },
+  {
+    recipeId: 'jogress_imperialdramon_pm',
+    resultId: 'imperialdramon_pm',
+    resultName: 'Imperialdramon: Modo Paladino',
+    resultSpeciesLine: 'veemon',
+    tier: 'ultra_jogress_supreme',
+    badge: 'Ultra Supremo • Nv. 20',
+    requiredItemId: 'dna_chip_omega',
+    materials: [
+      { label: 'Imperialdramon Jogress (Nv. 20, Vínculo 85+)', allowedStageIds: ['imperialdramon_fm', 'imperialdramon_dm'], minLevel: 20, minBond: 85, requireJogressOrigin: true },
+      { label: 'Omegamon (Nv. 20, Vínculo 85+)', allowedStageIds: ['omegamon'], minLevel: 20, minBond: 85, requireJogressOrigin: true }
+    ],
+    bonusSummary: '+3 todos atributos, +60 PV • Vacina/Luz • Lâmina Ômega (Fusão em Cascata Reversível!)'
+  }
+];
+
+// Avalia vantagem ofensiva suportando Elemento Duplo (ex.: Omegamon Fogo/Gelo pega automaticamente o melhor multiplicador!)
+const calculateVpetOffenseAdvantage = (atkType, atkElement, defType, defElement, dualElements = null) => {
+  if (Array.isArray(dualElements) && dualElements.length > 1) {
+    let best = calculateAdvantage(atkType, dualElements[0], defType, defElement);
+    for (let i = 1; i < dualElements.length; i++) {
+      const cand = calculateAdvantage(atkType, dualElements[i], defType, defElement);
+      if ((cand.total || 0) > (best.total || 0)) best = cand;
+    }
+    return best;
+  }
+  return calculateAdvantage(atkType, atkElement, defType, defElement);
+};
+
+// World Boss Semanal da Guilda (Atualização 2.2)
+const VPET_WORLD_BOSS_CONFIG = {
+  dailyFreeAttacks: 2,
+  energyCost: 15,
+  perAttackRewards: { xp: 95, coins: 25, bond: 10 },
+  chestRewards: {
+    coins: 350,
+    pantryItems: { tamer_banquet: 2 },
+    dnaChipOmegaDropChance: 0.25,
+    fallbackIfNoChipCoins: 150
+  }
+};
+
+const VPET_WORLD_BOSS_ROTATION = {
+  odd: {
+    id: 'diaboromon',
+    name: 'Diaboromon',
+    title: 'Vírus do Apocalipse Digital',
+    type: 'Vírus',
+    element: 'Trevas',
+    globalMaxHp: 45000,
+    attackName: 'Catástrofe da Rede',
+    spriteIdle: '/vpet/enemy_diaboromon.gif',
+    spriteAttack: '/vpet/enemy_diaboromon_attack.gif',
+    stats: { forca: 15, espirito: 18, agilidade: 16, resistencia: 13 }
+  },
+  even: {
+    id: 'apocalymon',
+    name: 'Apocalymon',
+    title: 'Sombra da Evolução Esquecida',
+    type: 'Vírus',
+    element: 'Trevas',
+    globalMaxHp: 55000,
+    attackName: 'Zona das Trevas',
+    spriteIdle: '/vpet/enemy_apocalymon.gif',
+    spriteAttack: '/vpet/enemy_apocalymon_attack.gif',
+    stats: { forca: 16, espirito: 20, agilidade: 13, resistencia: 16 }
+  }
+};
+
+// Calcula semana ISO em Horário de Brasília (UTC-3) para rotação segunda 00h00
+const getVpetWorldBossWeekInfo = (nowMs = Date.now()) => {
+  const brt = new Date(nowMs - 3 * 3600000);
+  const d = new Date(Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  const year = d.getUTCFullYear();
+  const weekStr = String(weekNo).padStart(2, '0');
+  const weekKey = `${year}_W${weekStr}`;
+  const docId = `vpet_worldboss_${weekKey}`;
+  const boss = (weekNo % 2 === 1) ? VPET_WORLD_BOSS_ROTATION.odd : VPET_WORLD_BOSS_ROTATION.even;
+  return { year, weekNo, weekKey, docId, boss };
+};
 
 const isVpetCurrentSeason = (raw) => Boolean(raw && typeof raw === 'object' && raw.seasonVersion === VPET_SEASON_VERSION);
 const needsVpetSeasonReset = (raw) => Boolean(raw && typeof raw === 'object' && raw.seasonVersion !== VPET_SEASON_VERSION);
@@ -289,14 +502,14 @@ const VPET_STARTER_LINES = {
         attackName: 'Laser X', projectile: '⚡', accent: 'from-sky-400 to-amber-400'
       },
       {
-        id: 'paildramon', tier: 'ultimate', spriteSizePx: 112, name: 'Paildramon', apiName: 'Paildramon', stageLabel: 'Perfeito (Ultimate)',
-        type: 'Livre', element: 'Metal', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
-        attackName: 'Desperado Blaster', projectile: '💥', accent: 'from-emerald-400 via-blue-500 to-red-500'
+        id: 'aeroveedramon', tier: 'ultimate', spriteSizePx: 112, name: 'AeroVeedramon', apiName: 'AeroV-dramon', stageLabel: 'Perfeito (Rota Solo)',
+        type: 'Livre', element: 'Vento', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Sopro V-Asa', projectile: '🌪️', accent: 'from-sky-400 via-cyan-400 to-blue-500'
       },
       {
-        id: 'imperialdramon', tier: 'mega', spriteSizePx: 128, name: 'Imperialdramon', apiName: 'Imperialdramon: Fighter Mode', stageLabel: 'Mega (Modo Lutador)',
+        id: 'imperialdramon_dm', tier: 'mega', spriteSizePx: 136, name: 'Imperialdramon: Modo Dragão', apiName: 'Imperialdramon: Dragon Mode', stageLabel: 'Mega (Rota Solo)',
         type: 'Livre', element: 'Luz', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
-        attackName: 'Laser Positrônico', projectile: '☀️', accent: 'from-blue-400 via-amber-400 to-rose-500'
+        attackName: 'Mega Morte', projectile: '☄️', accent: 'from-blue-400 via-indigo-400 to-amber-400'
       }
     ]
   },
@@ -423,14 +636,35 @@ const VPET_STARTER_LINES = {
         attackName: 'Garra da Morte', projectile: '🌑', accent: 'from-slate-700 via-purple-700 to-rose-600'
       },
       {
-        id: 'myotismon', tier: 'ultimate', spriteSizePx: 112, name: 'Myotismon', apiName: 'Vamdemon', stageLabel: 'Perfeito (Ultimate)',
+        id: 'myotismon', tier: 'ultimate', spriteSizePx: 112, name: 'Myotismon', apiName: 'Vamdemon', stageLabel: 'Perfeito (Lorde Vampiro)',
+        badge: 'Lorde Vampiro',
         type: 'Vírus', element: 'Trevas', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
-        attackName: 'Chicote Sangrento', projectile: '🩸', accent: 'from-rose-600 via-indigo-700 to-slate-900'
+        bonusAttrs: { espirito: 1 },
+        attackName: 'Chicote Sangrento', projectile: '🩸', accent: 'from-rose-600 via-indigo-700 to-slate-900',
+        desc: 'Lorde Vampiro das Trevas com poder espiritual elevado (+1 ESP adicional).'
       },
       {
         id: 'venommyotismon', tier: 'mega', spriteSizePx: 128, name: 'VenomMyotismon', apiName: 'VenomVamdemon', stageLabel: 'Mega (Lorde Sombrio)',
         type: 'Vírus', element: 'Trevas', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
         attackName: 'Infusão Venenosa', projectile: '☠️', accent: 'from-rose-500 via-purple-700 to-slate-950'
+      }
+    ],
+    ultimateChoices: [
+      {
+        id: 'myotismon', tier: 'ultimate', spriteSizePx: 112, name: 'Myotismon', apiName: 'Vamdemon', stageLabel: 'Perfeito (Lorde Vampiro)',
+        badge: 'Lorde Vampiro',
+        type: 'Vírus', element: 'Trevas', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        bonusAttrs: { espirito: 1 },
+        attackName: 'Chicote Sangrento', projectile: '🩸', accent: 'from-rose-600 via-indigo-700 to-slate-900',
+        desc: 'Lorde Vampiro das Trevas com poder espiritual elevado (+1 ESP adicional).'
+      },
+      {
+        id: 'ladydevimon', tier: 'ultimate', spriteSizePx: 112, name: 'LadyDevimon', apiName: 'LadyDevimon', stageLabel: 'Perfeito (Anjo Caído)',
+        badge: 'Anjo Caído',
+        type: 'Vírus', element: 'Trevas', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        bonusAttrs: { agilidade: 1 },
+        attackName: 'Onda Sombria', projectile: '🖤', accent: 'from-purple-500 via-rose-500 to-slate-900',
+        desc: 'Anjo Caído ágil e letal focado em velocidade e críticos (+1 AGI adicional).'
       }
     ]
   },
@@ -526,6 +760,207 @@ const VPET_STARTER_LINES = {
         attackName: 'Míssil Gigante', projectile: '🚀', accent: 'from-emerald-400 via-amber-400 to-rose-500'
       }
     ]
+  },
+  // --- 5 NOVAS LINHAS DA EXPANSÃO 2.2 (NOVOS ELEMENTOS) ---
+  wormmon: {
+    id: 'wormmon',
+    tier: 'expansion_v2_2',
+    name: 'Wormmon',
+    tagline: 'Bondade • Livre',
+    type: 'Livre',
+    element: 'Madeira',
+    primaryStat: 'agilidade',
+    baseAttrs: { forca: 2, espirito: 2, agilidade: 3, resistencia: 2 },
+    badgeClass: 'from-emerald-400 to-lime-400 text-slate-950',
+    cardBorder: 'border-emerald-400/70 bg-gradient-to-b from-emerald-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Insectoide ágil de tipo Livre! Evolui para Stingmon (material Jogress do Paildramon) até GranKuwagamon.',
+    stages: [
+      {
+        id: 'minomon', tier: 'baby2', spriteSizePx: 72, name: 'Minomon', apiName: 'Minomon', stageLabel: 'Bebê II',
+        type: 'Livre', element: 'Madeira', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Pinha Explosiva', projectile: '🌰', accent: 'from-lime-300 to-emerald-500'
+      },
+      {
+        id: 'wormmon', tier: 'rookie', spriteSizePx: 96, name: 'Wormmon', apiName: 'Wormmon', stageLabel: 'Novato (Rookie)',
+        type: 'Livre', element: 'Madeira', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Rede Pegajosa', projectile: '🕸️', accent: 'from-emerald-400 to-lime-400'
+      },
+      {
+        id: 'stingmon', tier: 'champion', spriteSizePx: 96, name: 'Stingmon', apiName: 'Stingmon', stageLabel: 'Campeão (Champion)',
+        type: 'Livre', element: 'Madeira', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Ferrão Final', projectile: '🗡️', accent: 'from-emerald-500 to-teal-400'
+      },
+      {
+        id: 'dinobeemon', tier: 'ultimate', spriteSizePx: 112, name: 'DinoBeemon', apiName: 'Dinobeemon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Livre', element: 'Madeira', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Lâmina Infernal', projectile: '⚔️', accent: 'from-emerald-400 via-purple-500 to-rose-500'
+      },
+      {
+        id: 'grankuwagamon', tier: 'mega', spriteSizePx: 128, name: 'GranKuwagamon', apiName: 'GranKuwagamon', stageLabel: 'Mega (Lendário)',
+        type: 'Livre', element: 'Trevas', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        attackName: 'Tesoura Dimensional', projectile: '🌑', accent: 'from-purple-600 via-emerald-500 to-slate-900'
+      }
+    ]
+  },
+  gomamon: {
+    id: 'gomamon',
+    tier: 'expansion_v2_2',
+    name: 'Gomamon',
+    tagline: 'Sinceridade • Vacina',
+    type: 'Vacina',
+    element: 'Água',
+    primaryStat: 'resistencia',
+    baseAttrs: { forca: 2, espirito: 2, agilidade: 2, resistencia: 3 },
+    badgeClass: 'from-cyan-300 to-sky-500 text-slate-950',
+    cardBorder: 'border-cyan-400/70 bg-gradient-to-b from-cyan-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Guardião dos mares de alta Resistência! Nasce como Bukamon e evolui de Ikkakumon e Zudomon até Vikemon.',
+    stages: [
+      {
+        id: 'bukamon', tier: 'baby2', spriteSizePx: 72, name: 'Bukamon', apiName: 'Pukamon', stageLabel: 'Bebê II',
+        type: 'Vacina', element: 'Água', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Bolhas Marinhas', projectile: '🫧', accent: 'from-sky-300 to-cyan-400'
+      },
+      {
+        id: 'gomamon', tier: 'rookie', spriteSizePx: 96, name: 'Gomamon', apiName: 'Gomamon', stageLabel: 'Novato (Rookie)',
+        type: 'Vacina', element: 'Água', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Marcha dos Peixes', projectile: '🐟', accent: 'from-cyan-400 to-blue-500'
+      },
+      {
+        id: 'ikkakumon', tier: 'champion', spriteSizePx: 96, name: 'Ikkakumon', apiName: 'Ikkakumon', stageLabel: 'Campeão (Champion)',
+        type: 'Vacina', element: 'Gelo', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Torpedo Arpão', projectile: '❄️', accent: 'from-sky-300 to-indigo-500'
+      },
+      {
+        id: 'zudomon', tier: 'ultimate', spriteSizePx: 112, name: 'Zudomon', apiName: 'Zudomon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Vacina', element: 'Trovão', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Martelo Vulcão', projectile: '⚡', accent: 'from-amber-400 via-sky-400 to-blue-600'
+      },
+      {
+        id: 'vikemon', tier: 'mega', spriteSizePx: 128, name: 'Vikemon', apiName: 'Vikemon', stageLabel: 'Mega (Lendário)',
+        type: 'Vacina', element: 'Gelo', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        attackName: 'Nevasca Ártica', projectile: '🧊', accent: 'from-cyan-300 via-blue-400 to-slate-200'
+      }
+    ]
+  },
+  betamon: {
+    id: 'betamon',
+    tier: 'expansion_v2_2',
+    name: 'Betamon',
+    tagline: 'Maré • Vírus',
+    type: 'Vírus',
+    element: 'Água',
+    primaryStat: 'espirito',
+    baseAttrs: { forca: 2, espirito: 3, agilidade: 2, resistencia: 2 },
+    badgeClass: 'from-teal-400 to-blue-600 text-white',
+    cardBorder: 'border-teal-400/70 bg-gradient-to-b from-teal-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Serpente marinha de alto Espírito! Evolui por toda a linhagem Seadramon até o Mestre das Trevas MetalSeadramon.',
+    stages: [
+      {
+        id: 'bukamon', tier: 'baby2', spriteSizePx: 72, name: 'Bukamon', apiName: 'Pukamon', stageLabel: 'Bebê II',
+        type: 'Vírus', element: 'Água', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Bolhas Marinhas', projectile: '🫧', accent: 'from-teal-300 to-cyan-500'
+      },
+      {
+        id: 'betamon', tier: 'rookie', spriteSizePx: 96, name: 'Betamon', apiName: 'Betamon', stageLabel: 'Novato (Rookie)',
+        type: 'Vírus', element: 'Água', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Choque Elétrico', projectile: '⚡', accent: 'from-teal-400 to-emerald-500'
+      },
+      {
+        id: 'seadramon', tier: 'champion', spriteSizePx: 96, name: 'Seadramon', apiName: 'Seadramon', stageLabel: 'Campeão (Champion)',
+        type: 'Vírus', element: 'Água', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Flecha de Gelo', projectile: '💧', accent: 'from-blue-400 to-cyan-500'
+      },
+      {
+        id: 'megaseadramon', tier: 'ultimate', spriteSizePx: 112, name: 'MegaSeadramon', apiName: 'MegaSeadramon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Vírus', element: 'Trovão', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Lança Trovão', projectile: '⚡', accent: 'from-rose-500 via-amber-400 to-blue-500'
+      },
+      {
+        id: 'metalseadramon', tier: 'mega', spriteSizePx: 128, name: 'MetalSeadramon', apiName: 'MetalSeadramon', stageLabel: 'Mega (Lendário)',
+        type: 'Vírus', element: 'Metal', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        attackName: 'Rio de Poder', projectile: '🌊', accent: 'from-yellow-300 via-amber-400 to-cyan-400'
+      }
+    ]
+  },
+  palmon: {
+    id: 'palmon',
+    tier: 'expansion_v2_2',
+    name: 'Palmon',
+    tagline: 'Pureza • Data',
+    type: 'Data',
+    element: 'Madeira',
+    primaryStat: 'espirito',
+    baseAttrs: { forca: 1, espirito: 3, agilidade: 3, resistencia: 2 },
+    badgeClass: 'from-green-400 to-pink-400 text-slate-950',
+    cardBorder: 'border-green-400/70 bg-gradient-to-b from-green-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Linhagem floral veloz de alto Espírito! Nasce como Tanemon e floresce de Togemon e Lillymon até Rosemon.',
+    stages: [
+      {
+        id: 'tanemon', tier: 'baby2', spriteSizePx: 72, name: 'Tanemon', apiName: 'Tanemon', stageLabel: 'Bebê II',
+        type: 'Data', element: 'Madeira', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Bolha de Pólen', projectile: '🌱', accent: 'from-lime-300 to-green-400'
+      },
+      {
+        id: 'palmon', tier: 'rookie', spriteSizePx: 96, name: 'Palmon', apiName: 'Palmon', stageLabel: 'Novato (Rookie)',
+        type: 'Data', element: 'Madeira', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Hera Venenosa', projectile: '🌿', accent: 'from-green-400 to-pink-400'
+      },
+      {
+        id: 'togemon', tier: 'champion', spriteSizePx: 96, name: 'Togemon', apiName: 'Togemon', stageLabel: 'Campeão (Champion)',
+        type: 'Data', element: 'Madeira', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Rajada de Espinhos', projectile: '🌵', accent: 'from-green-500 to-orange-400'
+      },
+      {
+        id: 'lillymon', tier: 'ultimate', spriteSizePx: 112, name: 'Lillymon', apiName: 'Lilimon', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Data', element: 'Madeira', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Canhão de Flor', projectile: '🌸', accent: 'from-pink-400 via-rose-400 to-emerald-400'
+      },
+      {
+        id: 'rosemon', tier: 'mega', spriteSizePx: 128, name: 'Rosemon', apiName: 'Rosemon', stageLabel: 'Mega (Rainha das Flores)',
+        type: 'Data', element: 'Madeira', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        attackName: 'Chicote de Espinhos', projectile: '🌹', accent: 'from-rose-500 via-pink-400 to-amber-300'
+      }
+    ]
+  },
+  tentomon: {
+    id: 'tentomon',
+    tier: 'expansion_v2_2',
+    name: 'Tentomon',
+    tagline: 'Sabedoria • Vacina',
+    type: 'Vacina',
+    element: 'Trovão',
+    primaryStat: 'espirito',
+    baseAttrs: { forca: 2, espirito: 3, agilidade: 1, resistencia: 3 },
+    badgeClass: 'from-rose-400 to-amber-400 text-slate-950',
+    cardBorder: 'border-amber-400/70 bg-gradient-to-b from-amber-950/55 via-slate-900/95 to-slate-950',
+    desc: 'Estrategista elétrico de carapaça robusta! Evolui de Kabuterimon e MegaKabuterimon até HerculesKabuterimon.',
+    stages: [
+      {
+        id: 'minomon', tier: 'baby2', spriteSizePx: 72, name: 'Minomon', apiName: 'Minomon', stageLabel: 'Bebê II',
+        type: 'Vacina', element: 'Trovão', reqLevel: 0, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Pinha Explosiva', projectile: '⚡', accent: 'from-lime-300 to-amber-400'
+      },
+      {
+        id: 'tentomon', tier: 'rookie', spriteSizePx: 96, name: 'Tentomon', apiName: 'Tentomon', stageLabel: 'Novato (Rookie)',
+        type: 'Vacina', element: 'Trovão', reqLevel: 1, stageAttrBonus: 0, hpBonus: 0, evolveReward: 0,
+        attackName: 'Super Choque', projectile: '⚡', accent: 'from-red-500 to-amber-400'
+      },
+      {
+        id: 'kabuterimon', tier: 'champion', spriteSizePx: 96, name: 'Kabuterimon', apiName: 'Kabuterimon', stageLabel: 'Campeão (Champion)',
+        type: 'Vacina', element: 'Trovão', reqLevel: 5, stageAttrBonus: 1, hpBonus: 16, evolveReward: 50,
+        attackName: 'Mega Blaster', projectile: '⚡', accent: 'from-blue-500 to-cyan-400'
+      },
+      {
+        id: 'megakabuterimon', tier: 'ultimate', spriteSizePx: 112, name: 'MegaKabuterimon', apiName: 'AtlurKabuterimon (Red)', stageLabel: 'Perfeito (Ultimate)',
+        type: 'Vacina', element: 'Trovão', reqLevel: 10, stageAttrBonus: 2, hpBonus: 36, evolveReward: 100,
+        attackName: 'Buster de Chifre', projectile: '💥', accent: 'from-rose-500 via-red-600 to-amber-400'
+      },
+      {
+        id: 'herculeskabuterimon', tier: 'mega', spriteSizePx: 128, name: 'HerculesKabuterimon', apiName: 'HerakleKabuterimon', stageLabel: 'Mega (Lendário)',
+        type: 'Vacina', element: 'Trovão', reqLevel: 15, stageAttrBonus: 3, hpBonus: 65, evolveReward: 200,
+        attackName: 'Giga Blaster', projectile: '🌟', accent: 'from-yellow-300 via-amber-400 to-orange-500'
+      }
+    ]
   }
 };
 
@@ -542,9 +977,17 @@ const VPET_EXPANSION_LIST = [
   VPET_STARTER_LINES.salamon,
   VPET_STARTER_LINES.terriermon
 ];
+const VPET_EXPANSION_V2_2_LIST = [
+  VPET_STARTER_LINES.wormmon,
+  VPET_STARTER_LINES.gomamon,
+  VPET_STARTER_LINES.betamon,
+  VPET_STARTER_LINES.palmon,
+  VPET_STARTER_LINES.tentomon
+];
 const VPET_STARTER_LIST = [
   ...VPET_CLASSIC_LIST,
-  ...VPET_EXPANSION_LIST
+  ...VPET_EXPANSION_LIST,
+  ...VPET_EXPANSION_V2_2_LIST
 ];
 const VPET_LINE_AGUMON = VPET_STARTER_LINES.agumon.stages;
 
@@ -553,7 +996,17 @@ const getVpetStarterMeta = (speciesLine) =>
 
 const getVpetAllLineStages = (speciesLine) => {
   const meta = getVpetStarterMeta(speciesLine);
-  return [...meta.stages, ...(Array.isArray(meta.megaChoices) ? meta.megaChoices : [])];
+  const combined = [
+    ...meta.stages,
+    ...(Array.isArray(meta.ultimateChoices) ? meta.ultimateChoices : []),
+    ...(Array.isArray(meta.megaChoices) ? meta.megaChoices : [])
+  ];
+  const seen = new Set();
+  return combined.filter((s) => {
+    if (!s?.id || seen.has(s.id)) return false;
+    seen.add(s.id);
+    return true;
+  });
 };
 
 const getVpetLine = (speciesLine, selectedMegaId = '') => {
@@ -915,6 +1368,20 @@ const VPET_SHELLS = [
     miniBtn: 'from-amber-700 to-amber-900 border-amber-950 text-yellow-100',
     miniRune: 'text-amber-900',
     swatch: 'bg-gradient-to-br from-yellow-300 via-amber-400 to-amber-700'
+  },
+  {
+    id: 'dpower_omega',
+    name: 'Digivice D-Power Ômega',
+    price: 0,
+    unlockSource: 'dex_12',
+    desc: 'Carcaça lendária branco-pérola & ouro azulado desbloqueada ao registrar 12 espécies na Digidex.',
+    bodyClass: 'from-slate-900 via-sky-950/95 to-amber-950/60 border-sky-300/85',
+    bezelClass: 'border-amber-300/65 bg-slate-950/95',
+    btnAccent: 'bg-sky-500/25 border-sky-300/75 text-sky-100',
+    miniBody: 'from-slate-100 via-sky-200 to-amber-200 border-amber-300 text-slate-950',
+    miniBtn: 'from-sky-600 to-amber-600 border-slate-900 text-white',
+    miniRune: 'text-sky-800',
+    swatch: 'bg-gradient-to-br from-white via-sky-400 to-amber-400'
   }
 ];
 
@@ -985,6 +1452,18 @@ const VPET_TOKEN_FRAMES = [
     standeeGlow: 'drop-shadow(0 0 8px rgba(56,189,248,0.95)) drop-shadow(0 0 18px rgba(232,121,249,0.7))',
     badge: '🌈',
     previewClass: 'border-cyan-300 shadow-[0_0_18px_rgba(56,189,248,0.9)] bg-gradient-to-br from-cyan-950/60 via-purple-950/60 to-amber-950/50'
+  },
+  {
+    id: 'elements_seal',
+    name: 'Selo dos Elementos',
+    price: 0,
+    unlockSource: 'dex_14',
+    desc: 'Moldura VTT suprema dos 14 elementos digitais, desbloqueada ao completar 14/14 na Digidex.',
+    borderColor: '#fbbf24',
+    glow: '0 0 20px rgba(251,191,36,0.95), 0 0 36px rgba(16,185,129,0.7)',
+    standeeGlow: 'drop-shadow(0 0 9px rgba(251,191,36,0.95)) drop-shadow(0 0 20px rgba(16,185,129,0.75))',
+    badge: '✨',
+    previewClass: 'border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.9)] bg-gradient-to-br from-emerald-950/60 via-sky-950/60 to-amber-950/60'
   }
 ];
 
@@ -1068,11 +1547,35 @@ const VPET_DIGIDEX_MILESTONES = [
     title: 'Mestre da Digidex',
     rewards: { coins: 600, unlockVttFrameId: 'digidex_aura', pvpTitle: 'Mestre da Digidex' },
     summary: "Moldura VTT Exclusiva 'Aura Digidex' + 600 🪙 + Título PvP"
+  },
+  {
+    id: 'dex_12',
+    requiredSpecies: 12,
+    title: 'Lenda da Guilda',
+    rewards: { coins: 900, pantryItems: { tamer_banquet: 3 }, unlockShellId: 'dpower_omega' },
+    summary: "Carcaça Exclusiva 'Digivice D-Power Ômega' + 900 🪙 + 3× Banquete"
+  },
+  {
+    id: 'dex_14',
+    requiredSpecies: 14,
+    title: 'Guardião do Digimundo',
+    rewards: { coins: 1200, unlockVttFrameId: 'elements_seal', pvpTitle: 'Guardião do Digimundo' },
+    summary: "Moldura VTT Exclusiva 'Selo dos Elementos' + Título + 1.200 🪙"
+  },
+  {
+    id: 'dex_first_jogress',
+    condition: 'firstJogressCompleted',
+    requiredSpecies: 0,
+    title: 'Mestre do DNA',
+    rewards: { coins: 500, pvpTitle: 'Mestre do DNA', pvpGoldBadge: true },
+    summary: "Título 'Mestre do DNA' + Selo Dourado no PvP + 500 🪙"
   }
 ];
 
 const getVpetActivePvpTitle = (claimedMilestones = []) => {
   if (!Array.isArray(claimedMilestones)) return '';
+  if (claimedMilestones.includes('dex_first_jogress')) return '⭐ Mestre do DNA';
+  if (claimedMilestones.includes('dex_14')) return 'Guardião do Digimundo';
   if (claimedMilestones.includes('dex_9')) return 'Mestre da Digidex';
   if (claimedMilestones.includes('dex_6')) return 'Criador da Guilda';
   if (claimedMilestones.includes('dex_3')) return 'Domador Explorador';
@@ -1482,6 +1985,7 @@ const normalizeDungeonFighterEntry = (srcObj, isAi = false) => ({
   level: Math.max(1, Number(srcObj.level) || 1),
   type: srcObj.type || srcObj.stage?.type || 'Vacina',
   element: srcObj.element || srcObj.stage?.element || 'Fogo',
+  dualElements: srcObj.dualElements || srcObj.stage?.dualElements || null,
   attackName: srcObj.attackName || srcObj.stage?.attackName || 'Ataque Especial',
   projectile: srcObj.projectile || srcObj.stage?.projectile || '🔥',
   combatMaxHp: Math.max(25, Number(srcObj.combatMaxHp) || 40),
@@ -1516,7 +2020,7 @@ const VPET_PARTNER_FIELD_KEYS = [
   'uid', 'speciesLine', 'stageId', 'nickname', 'xp', 'allocatedAttrs', 'lastAttrResetAt',
   'equippedGear', 'hunger', 'happiness', 'hygiene', 'energy', 'poopCount', 'noDirtUntil',
   'isSleeping', 'bond', 'trainCount', 'battleWins', 'babyCareCount', 'activeExpedition',
-  'lastPetAt', 'hatchedAt', 'lastUpdatedAt', 'selectedMegaId'
+  'lastPetAt', 'hatchedAt', 'lastUpdatedAt', 'selectedUltimateId', 'selectedMegaId', 'isJogressResult', 'fusedIntoInstanceId', 'jogressMaterials', 'jogressRecipeId'
 ];
 
 const createDefaultVpetPartner = (speciesLine = 'agumon', nowMs = Date.now(), { customNick = '', startAsBaby2 = true } = {}) => {
@@ -1548,7 +2052,12 @@ const createDefaultVpetPartner = (speciesLine = 'agumon', nowMs = Date.now(), { 
     lastPetAt: 0,
     hatchedAt: nowMs,
     lastUpdatedAt: nowMs,
-    selectedMegaId: ''
+    selectedUltimateId: '',
+    selectedMegaId: '',
+    isJogressResult: false,
+    fusedIntoInstanceId: '',
+    jogressMaterials: null,
+    jogressRecipeId: ''
   };
 };
 
@@ -1558,7 +2067,18 @@ const normalizeVpetPartner = (rawP, unlockedGear = [], nowMs = Date.now()) => {
   if (!rawP || typeof rawP !== 'object') return baseP;
   const metaLine = getVpetStarterMeta(speciesLine);
   const allLineStages = getVpetAllLineStages(speciesLine);
-  const validStage = allLineStages.some((s) => s.id === rawP.stageId) ? rawP.stageId : allLineStages[0].id;
+  // Preserva saves antigos da 2.0 que já tenham Paildramon ou Imperialdramon!
+  const legacyStageRaw = String(rawP.stageId || '');
+  const isLegacyJogress = ['paildramon', 'imperialdramon', 'imperialdramon_fm', 'imperialdramon_dm', 'omegamon', 'imperialdramon_pm'].includes(legacyStageRaw);
+  const mappedLegacyStage = legacyStageRaw === 'imperialdramon' ? 'imperialdramon_fm' : legacyStageRaw;
+  const validStage = (isLegacyJogress && (mappedLegacyStage === 'paildramon' || mappedLegacyStage === 'imperialdramon_fm' || mappedLegacyStage === 'omegamon' || mappedLegacyStage === 'imperialdramon_pm' || Boolean(rawP.isJogressResult)))
+    ? mappedLegacyStage
+    : (allLineStages.some((s) => s.id === mappedLegacyStage) ? mappedLegacyStage : allLineStages[0].id);
+  const resolvedIsJogressResult = Boolean(rawP.isJogressResult) || legacyStageRaw === 'paildramon' || legacyStageRaw === 'imperialdramon' || legacyStageRaw === 'imperialdramon_fm' || legacyStageRaw === 'omegamon' || legacyStageRaw === 'imperialdramon_pm';
+  const ultChoiceMatch = Array.isArray(metaLine.ultimateChoices)
+    ? metaLine.ultimateChoices.find((u) => u.id === validStage || u.id === rawP.selectedUltimateId)
+    : null;
+  const resolvedSelectedUltimateId = ultChoiceMatch ? ultChoiceMatch.id : '';
   const megaChoiceMatch = Array.isArray(metaLine.megaChoices)
     ? metaLine.megaChoices.find((m) => m.id === validStage || m.id === rawP.selectedMegaId)
     : null;
@@ -1609,7 +2129,12 @@ const normalizeVpetPartner = (rawP, unlockedGear = [], nowMs = Date.now()) => {
     lastPetAt: Number(rawP.lastPetAt) || 0,
     hatchedAt: Number(rawP.hatchedAt) || nowMs,
     lastUpdatedAt: Number(rawP.lastUpdatedAt) || nowMs,
-    selectedMegaId: resolvedSelectedMegaId
+    selectedUltimateId: resolvedSelectedUltimateId,
+    selectedMegaId: resolvedSelectedMegaId,
+    isJogressResult: resolvedIsJogressResult,
+    fusedIntoInstanceId: String(rawP.fusedIntoInstanceId || ''),
+    jogressMaterials: Array.isArray(rawP.jogressMaterials) ? rawP.jogressMaterials : null,
+    jogressRecipeId: String(rawP.jogressRecipeId || '')
   };
 };
 
@@ -1642,6 +2167,10 @@ const createDefaultVpet = (nowMs = Date.now(), { seasonResetNoticePending = fals
     equippedHabitat: 'plains',
     claimedDigidexMilestones: [],
     activeFoodBuffs: {},
+    unlockedJogressRecipes: [],
+    jogressCooldowns: {},
+    worldBossParticipation: {},
+    dnaChips: { dna_chip_alpha: 0, dna_chip_omega: 0 },
     incubatorUnlocked: false,
     incubatorEgg: null,
     // Espelho do parceiro ativo para compatibilidade total
@@ -1741,6 +2270,16 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     nextBattleAtkPct: Math.max(0, Number(rawBuffs.nextBattleAtkPct) || 0),
     nextBattleAtkCharges: Math.max(0, Math.floor(Number(rawBuffs.nextBattleAtkCharges) || 0))
   };
+  const unlockedJogressRecipes = Array.isArray(raw.unlockedJogressRecipes)
+    ? Array.from(new Set(raw.unlockedJogressRecipes))
+    : [];
+  const jogressCooldowns = raw.jogressCooldowns && typeof raw.jogressCooldowns === 'object' ? raw.jogressCooldowns : {};
+  const worldBossParticipation = raw.worldBossParticipation && typeof raw.worldBossParticipation === 'object' ? raw.worldBossParticipation : {};
+  const rawDnaChips = raw.dnaChips && typeof raw.dnaChips === 'object' ? raw.dnaChips : {};
+  const dnaChips = {
+    dna_chip_alpha: Math.max(0, Math.floor(Number(rawDnaChips.dna_chip_alpha) || 0)),
+    dna_chip_omega: Math.max(0, Math.floor(Number(rawDnaChips.dna_chip_omega) || 0))
+  };
 
   return {
     ...base,
@@ -1760,6 +2299,10 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
     equippedHabitat,
     claimedDigidexMilestones,
     activeFoodBuffs,
+    unlockedJogressRecipes,
+    jogressCooldowns,
+    worldBossParticipation,
+    dnaChips,
     incubatorUnlocked: Boolean(raw.incubatorUnlocked),
     incubatorEgg: rawEgg,
     // Espelho consistente do parceiro ativo na raiz
@@ -1849,25 +2392,43 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
   energy = Math.round(energy);
 
   const starterMeta = getVpetStarterMeta(p.speciesLine);
+  const ultimateChoices = Array.isArray(starterMeta.ultimateChoices) && starterMeta.ultimateChoices.length > 1
+    ? starterMeta.ultimateChoices
+    : null;
   const megaChoices = Array.isArray(starterMeta.megaChoices) && starterMeta.megaChoices.length > 1
     ? starterMeta.megaChoices
     : null;
   const allStages = getVpetAllLineStages(p.speciesLine);
-  const stage = allStages.find((s) => s.id === p.stageId) || starterMeta.stages[0];
-  const isAtMega = stage.tier === 'mega';
+  const jogressStageObj = (p.isJogressResult && VPET_JOGRESS_STAGES[p.stageId])
+    ? VPET_JOGRESS_STAGES[p.stageId]
+    : (['paildramon', 'omegamon', 'imperialdramon_pm'].includes(p.stageId) ? VPET_JOGRESS_STAGES[p.stageId] : null);
+  const stage = jogressStageObj || allStages.find((s) => s.id === p.stageId) || starterMeta.stages[0];
+  const isAtMega = stage.tier === 'mega' || stage.tier === 'ultra';
+  const chosenUltimate = ultimateChoices
+    ? (ultimateChoices.find((u) => u.id === (stage.tier === 'ultimate' ? stage.id : p.selectedUltimateId)) || ultimateChoices[0])
+    : null;
   const chosenMega = megaChoices
     ? (megaChoices.find((m) => m.id === (isAtMega ? stage.id : p.selectedMegaId)) || null)
     : null;
-  const lineStages = megaChoices
-    ? [...starterMeta.stages, chosenMega || megaChoices[0]]
+  const baseLineWithUlt = ultimateChoices
+    ? starterMeta.stages.map((s) => (s.tier === 'ultimate' ? chosenUltimate : s))
     : starterMeta.stages;
+  const lineStages = jogressStageObj
+    ? (stage.id === 'paildramon' ? [VPET_JOGRESS_STAGES.paildramon, VPET_JOGRESS_STAGES.imperialdramon_fm] : [jogressStageObj])
+    : (megaChoices ? [...baseLineWithUlt, chosenMega || megaChoices[0]] : baseLineWithUlt);
   const stageIdx = isAtMega
     ? (lineStages.length - 1)
-    : Math.max(0, starterMeta.stages.findIndex((s) => s.id === stage.id));
-  const nextMegaChoices = (stage.tier === 'ultimate' && megaChoices) ? megaChoices : null;
+    : Math.max(0, lineStages.findIndex((s) => s.id === stage.id));
+  const nextMegaChoices = stage.id === 'paildramon'
+    ? VPET_PAILDRAMON_MEGA_CHOICES
+    : (stage.tier === 'ultimate' && megaChoices)
+      ? megaChoices
+      : (stage.tier === 'champion' && ultimateChoices)
+        ? ultimateChoices
+        : null;
   const nextStage = isAtMega
     ? null
-    : (nextMegaChoices ? nextMegaChoices[0] : (starterMeta.stages[stageIdx + 1] || null));
+    : (nextMegaChoices ? nextMegaChoices[0] : (lineStages[stageIdx + 1] || null));
   const isBaby2 = stage.tier === 'baby2';
   const ageHours = Math.max(0, (nowMs - (Number(p.hatchedAt) || nowMs)) / 3600000) * habBabySpeedMult;
 
@@ -1970,23 +2531,26 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
   });
 
   const stBonus = stage.stageAttrBonus || 0;
-  const syncFor = inSyncBuff && primaryStatKey === 'forca' ? 1 : 0;
-  const syncEsp = inSyncBuff && primaryStatKey === 'espirito' ? 1 : 0;
-  const syncAgi = inSyncBuff && primaryStatKey === 'agilidade' ? 1 : 0;
-  const syncRes = inSyncBuff && primaryStatKey === 'resistencia' ? 1 : 0;
-  const baseA = starterMeta.baseAttrs || { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 };
+  const jogAllStat = (p.isJogressResult && stage.jogressBonus?.allStats) ? stage.jogressBonus.allStats : 0;
+  const jogHpBonus = (p.isJogressResult && stage.jogressBonus?.hp) ? stage.jogressBonus.hp : 0;
+  const effPrimaryKey = stage.primaryStat || primaryStatKey;
+  const syncFor = inSyncBuff && effPrimaryKey === 'forca' ? 1 : 0;
+  const syncEsp = inSyncBuff && effPrimaryKey === 'espirito' ? 1 : 0;
+  const syncAgi = inSyncBuff && effPrimaryKey === 'agilidade' ? 1 : 0;
+  const syncRes = inSyncBuff && effPrimaryKey === 'resistencia' ? 1 : 0;
+  const baseA = stage.baseAttrsOverride || starterMeta.baseAttrs || { forca: 2, espirito: 2, agilidade: 2, resistencia: 2 };
   const brA = stage.bonusAttrs || {};
   const rpgAttrs = {
-    forca: (baseA.forca || 2) + stBonus + (brA.forca || 0) + (p.allocatedAttrs?.forca || 0) + gearBonuses.forca + syncFor,
-    espirito: (baseA.espirito || 2) + stBonus + (brA.espirito || 0) + (p.allocatedAttrs?.espirito || 0) + gearBonuses.espirito + syncEsp,
-    agilidade: (baseA.agilidade || 2) + stBonus + (brA.agilidade || 0) + (p.allocatedAttrs?.agilidade || 0) + gearBonuses.agilidade + syncAgi,
-    resistencia: (baseA.resistencia || 2) + stBonus + (brA.resistencia || 0) + (p.allocatedAttrs?.resistencia || 0) + gearBonuses.resistencia + syncRes
+    forca: (baseA.forca || 2) + stBonus + jogAllStat + (brA.forca || 0) + (p.allocatedAttrs?.forca || 0) + gearBonuses.forca + syncFor,
+    espirito: (baseA.espirito || 2) + stBonus + jogAllStat + (brA.espirito || 0) + (p.allocatedAttrs?.espirito || 0) + gearBonuses.espirito + syncEsp,
+    agilidade: (baseA.agilidade || 2) + stBonus + jogAllStat + (brA.agilidade || 0) + (p.allocatedAttrs?.agilidade || 0) + gearBonuses.agilidade + syncAgi,
+    resistencia: (baseA.resistencia || 2) + stBonus + jogAllStat + (brA.resistencia || 0) + (p.allocatedAttrs?.resistencia || 0) + gearBonuses.resistencia + syncRes
   };
 
   const effLvlForHp = Math.max(1, level);
   const banquetAtkBuffActive = isActive && (Number(activeFoodBuffs?.nextBattleAtkCharges) || 0) > 0 && (Number(activeFoodBuffs?.nextBattleAtkPct) || 0) > 0;
   const foodAtkMult = banquetAtkBuffActive ? (1 + (Number(activeFoodBuffs.nextBattleAtkPct) || 10) / 100) : 1;
-  const combatMaxHp = 24 + rpgAttrs.resistencia * 6 + (effLvlForHp - 1) * 5 + (stage.hpBonus || 0) + gearBonuses.hp;
+  const combatMaxHp = 24 + rpgAttrs.resistencia * 6 + (effLvlForHp - 1) * 5 + (stage.hpBonus || 0) + jogHpBonus + gearBonuses.hp;
   const combatAtk = Math.round((6 + rpgAttrs.forca * 2) * foodAtkMult);
   const combatSpecialAtk = Math.round((10 + rpgAttrs.espirito * 3) * foodAtkMult);
   const combatDef = Math.floor(rpgAttrs.resistencia / 2);
@@ -34538,6 +35102,47 @@ function DigiviceVpetSection({
   const [pantryOpen, setPantryOpen] = useState(false);
   const [arenaMode, setArenaMode] = useState('1v1');
   const [pvpMode, setPvpMode] = useState('1v1');
+  const wbInfo = useMemo(() => getVpetWorldBossWeekInfo(Date.now()), []);
+  const [worldBossDoc, setWorldBossDoc] = useState(null);
+  const [wbAttacking, setWbAttacking] = useState(false);
+  const [wbLastReport, setWbLastReport] = useState(null);
+
+  useEffect(() => {
+    const localKey = `digimon_rpg_s_${wbInfo.docId}`;
+    const makeDefaultWb = () => ({
+      id: wbInfo.docId,
+      recordKind: 'vpet_world_boss',
+      seasonVersion: VPET_SEASON_VERSION,
+      weekKey: wbInfo.weekKey,
+      bossId: wbInfo.boss.id,
+      bossName: wbInfo.boss.name,
+      maxHp: wbInfo.boss.globalMaxHp,
+      currentHp: wbInfo.boss.globalMaxHp,
+      totalDamage: 0,
+      contributors: {},
+      updatedAt: Date.now()
+    });
+    if (!db) {
+      try {
+        const cached = localStorage.getItem(localKey);
+        setWorldBossDoc(cached ? JSON.parse(cached) : makeDefaultWb());
+      } catch {
+        setWorldBossDoc(makeDefaultWb());
+      }
+      return;
+    }
+    const wbRef = doc(db, 'artifacts', appId, 'communityDigimons', wbInfo.docId);
+    const unsub = onSnapshot(wbRef, (snap) => {
+      if (snap.exists()) {
+        setWorldBossDoc(snap.data());
+      } else {
+        setWorldBossDoc(makeDefaultWb());
+      }
+    }, () => {
+      setWorldBossDoc((prev) => prev || makeDefaultWb());
+    });
+    return () => unsub();
+  }, [wbInfo.docId, wbInfo.weekKey, wbInfo.boss.id, wbInfo.boss.name, wbInfo.boss.globalMaxHp]);
   const [starterNickInput, setStarterNickInput] = useState('');
   const [editingNick, setEditingNick] = useState(false);
   const [nickInput, setNickInput] = useState(vpetSnapshot.nickname || 'Agumon');
@@ -34919,11 +35524,12 @@ function DigiviceVpetSection({
       showToast(`Energia insuficiente (${vpetSnapshot.energy}/${cost})! Coloque-o para dormir ou use uma Bateria Digital na Loja.`, 'info');
       return;
     }
-    const advPlayer = calculateAdvantage(
+    const advPlayer = calculateVpetOffenseAdvantage(
       vpetSnapshot.stage.type,
       vpetSnapshot.stage.element,
       enemy.type,
-      enemy.element
+      enemy.element,
+      vpetSnapshot.stage.dualElements
     );
     const advEnemy = calculateAdvantage(
       enemy.type,
@@ -35203,11 +35809,12 @@ function DigiviceVpetSection({
       projectile: rivalFighter.projectile || '🔥'
     };
 
-    const advPlayer = calculateAdvantage(
+    const advPlayer = calculateVpetOffenseAdvantage(
       vpetSnapshot.stage.type,
       vpetSnapshot.stage.element,
       rivalStageObj.type,
-      rivalStageObj.element
+      rivalStageObj.element,
+      vpetSnapshot.stage.dualElements
     );
     const advEnemy = calculateAdvantage(
       rivalStageObj.type,
@@ -35835,7 +36442,7 @@ function DigiviceVpetSection({
         const target = enemies[targetIdx];
 
         const isSpecial = actor.charge >= 2;
-        const adv = calculateAdvantage(actor.type, actor.element, target.type, target.element);
+        const adv = calculateVpetOffenseAdvantage(actor.type, actor.element, target.type, target.element, actor.dualElements);
         const advMult = 1 + adv.total * 0.15;
         const isCrit = rng() < ((actor.combatCritPct || 10) / 100);
         const randVar = 0.88 + rng() * 0.24;
@@ -36271,7 +36878,9 @@ function DigiviceVpetSection({
         return {
           ...live,
           stageId: next.id,
+          selectedUltimateId: next.tier === 'ultimate' ? next.id : (live.selectedUltimateId || ''),
           selectedMegaId: next.tier === 'mega' ? next.id : (live.selectedMegaId || ''),
+          isJogressResult: Boolean(live.isJogressResult || next.jogressBonus),
           nickname: keepCustomNick ? live.nickname : next.name,
           coins: live.coins + (next.evolveReward || 0),
           energy: 100,
@@ -36526,6 +37135,10 @@ function DigiviceVpetSection({
     }
     const targetS = (vpetSnapshot.storage || [])[storageIdx];
     if (!targetS) return;
+    if (targetS.fusedIntoInstanceId) {
+      showToast(`🧬 ${targetS.nickname} está fundido em uma forma Jogress! Separe o DNA no Laboratório DNA primeiro.`, 'info');
+      return;
+    }
     onUpdateVpet((live) => {
       const pulled = (live.storage || [])[storageIdx];
       const nextStorage = (live.storage || []).filter((_, idx) => idx !== storageIdx);
@@ -36551,6 +37164,10 @@ function DigiviceVpetSection({
     const storedP = (vpetSnapshot.storage || [])[storageIdx];
     const partyP = (vpetSnapshot.party || [])[partyIdx];
     if (!storedP || !partyP) return;
+    if (storedP.fusedIntoInstanceId) {
+      showToast(`🧬 ${storedP.nickname} está trancado em uma fusão Jogress! Separe o DNA no Laboratório DNA primeiro.`, 'info');
+      return;
+    }
     if (partyP.expeditionState?.active) {
       showToast(`${partyP.nickname} está em expedição! Aguarde ou resgate antes de colocá-lo no Digi-Banco.`, 'info');
       return;
@@ -36716,10 +37333,352 @@ function DigiviceVpetSection({
     showToast(`🎉 Habitat "${hab.name}" desbloqueado e equipado!`, 'success');
   };
 
+  const handleWorldBossAttack = async () => {
+    if (wbAttacking || isTrainingActive || isEvolvingAnim || battleState || pvpBattle || dungeonBattle) return;
+    const boss = wbInfo.boss;
+    const curWb = worldBossDoc || {
+      id: wbInfo.docId,
+      recordKind: 'vpet_world_boss',
+      seasonVersion: VPET_SEASON_VERSION,
+      weekKey: wbInfo.weekKey,
+      bossId: boss.id,
+      bossName: boss.name,
+      maxHp: boss.globalMaxHp,
+      currentHp: boss.globalMaxHp,
+      totalDamage: 0,
+      contributors: {}
+    };
+    if ((curWb.currentHp ?? boss.globalMaxHp) <= 0) {
+      showToast(`🏆 ${boss.name} já foi derrotado esta semana! Resgate o Baú Global se você participou.`, 'info');
+      return;
+    }
+    const squad = (vpetSnapshot.party || []).filter((p) => !p.isBaby2).slice(0, 3);
+    if (squad.length === 0) {
+      showToast(VPET_BABY2_BLOCKED_MSG, 'info');
+      return;
+    }
+    if (vpetSnapshot.isSleeping) {
+      showToast('Acorde seu parceiro antes de atacar o World Boss!', 'info');
+      return;
+    }
+    if (vpetSnapshot.energy < VPET_WORLD_BOSS_CONFIG.energyCost) {
+      showToast(`Energia insuficiente (${vpetSnapshot.energy}/${VPET_WORLD_BOSS_CONFIG.energyCost} ⚡).`, 'info');
+      return;
+    }
+    const todayKey = getVpetDayKey(Date.now());
+    const myWeekPart = vpetSnapshot.worldBossParticipation?.[wbInfo.weekKey] || {};
+    const attacksToday = myWeekPart.dailyDate === todayKey ? (Number(myWeekPart.attacksToday) || 0) : 0;
+    if (attacksToday >= VPET_WORLD_BOSS_CONFIG.dailyFreeAttacks) {
+      showToast(`Você já usou seus ${VPET_WORLD_BOSS_CONFIG.dailyFreeAttacks} ataques grátis de hoje contra o World Boss! Volte amanhã.`, 'info');
+      return;
+    }
+
+    setWbAttacking(true);
+    const bossDef = Math.floor((boss.stats?.resistencia || 14) / 2);
+    let totalDealt = 0;
+    const linesLog = [];
+
+    squad.forEach((member) => {
+      const adv = calculateVpetOffenseAdvantage(
+        member.stage.type,
+        member.stage.element,
+        boss.type,
+        boss.element,
+        member.stage.dualElements
+      );
+      const advMult = 1 + (adv.total || 0) * 0.15;
+      let memberDmg = 0;
+      for (let round = 1; round <= 3; round++) {
+        const isSpec = round === 3;
+        const isCrit = Math.random() < ((member.combatCritPct || 10) / 100);
+        const randVar = 0.9 + Math.random() * 0.22;
+        const base = isSpec ? (member.combatSpecialAtk || 18) : (member.combatAtk || 12);
+        const raw = Math.round(base * randVar * advMult * (isCrit ? 1.45 : 1));
+        const dmg = Math.max(8, raw - Math.floor(bossDef * (isSpec ? 0.5 : 1)));
+        memberDmg += dmg;
+      }
+      totalDealt += memberDmg;
+      linesLog.push(`${member.nickname} (${member.stage.name}) causou ${memberDmg} de dano!`);
+    });
+
+    const nextHp = Math.max(0, (Number(curWb.currentHp) ?? boss.globalMaxHp) - totalDealt);
+    const uidKey = user?.uid || 'local_tamer';
+    const tamerName = String(user?.displayName || '').trim() || String(user?.email || '').split('@')[0] || 'Domador';
+    const prevContrib = curWb.contributors?.[uidKey] || { uid: uidKey, tamerName, totalDamage: 0, attacksCount: 0 };
+    const updatedWb = {
+      ...curWb,
+      id: wbInfo.docId,
+      recordKind: 'vpet_world_boss',
+      seasonVersion: VPET_SEASON_VERSION,
+      weekKey: wbInfo.weekKey,
+      bossId: boss.id,
+      bossName: boss.name,
+      maxHp: boss.globalMaxHp,
+      currentHp: nextHp,
+      totalDamage: (Number(curWb.totalDamage) || 0) + totalDealt,
+      contributors: {
+        ...(curWb.contributors || {}),
+        [uidKey]: {
+          uid: uidKey,
+          tamerName: tamerName.slice(0, 24),
+          totalDamage: (Number(prevContrib.totalDamage) || 0) + totalDealt,
+          attacksCount: (Number(prevContrib.attacksCount) || 0) + 1,
+          topDigimon: squad[0]?.stage?.name || vpetSnapshot.stage.name,
+          updatedAt: Date.now()
+        }
+      },
+      updatedAt: Date.now()
+    };
+
+    setWorldBossDoc(updatedWb);
+    setWbLastReport({ totalDealt, linesLog, defeatedNow: nextHp <= 0 });
+    try {
+      localStorage.setItem(`digimon_rpg_s_${wbInfo.docId}`, JSON.stringify(updatedWb));
+    } catch {}
+    if (db) {
+      try {
+        await setDoc(doc(db, 'artifacts', appId, 'communityDigimons', wbInfo.docId), sanitizeForFirestore(updatedWb), { merge: true });
+      } catch (err) {
+        console.warn('World Boss Firestore sync error:', err);
+      }
+    }
+
+    const rew = VPET_WORLD_BOSS_CONFIG.perAttackRewards;
+    onUpdateVpet((live) => {
+      const xpRes = grantVpetXp(live.xp, rew.xp, live.xpBonusPct);
+      const prevW = live.worldBossParticipation?.[wbInfo.weekKey] || {};
+      const prevToday = prevW.dailyDate === todayKey ? (Number(prevW.attacksToday) || 0) : 0;
+      return {
+        ...live,
+        energy: Math.max(0, live.energy - VPET_WORLD_BOSS_CONFIG.energyCost),
+        xp: xpRes.newXp,
+        coins: live.coins + rew.coins,
+        bond: live.bond + rew.bond,
+        worldBossParticipation: {
+          ...(live.worldBossParticipation || {}),
+          [wbInfo.weekKey]: {
+            ...prevW,
+            dailyDate: todayKey,
+            attacksToday: prevToday + 1,
+            totalDamage: (Number(prevW.totalDamage) || 0) + totalDealt,
+            participated: true
+          }
+        }
+      };
+    });
+
+    setTimeout(() => setWbAttacking(false), 950);
+    showToast(
+      nextHp <= 0
+        ? `🏆 GOLPE FINAL! ${boss.name} foi derrotado pela Guilda (${totalDealt} de dano)! Resgate seu Baú Global!`
+        : `⚔️ Ataque ao World Boss! ${totalDealt} de dano em ${boss.name} (+${rew.xp} XP, +${rew.coins} 🪙, +${rew.bond} Vínculo)!`,
+      'success'
+    );
+  };
+
+  const handleClaimWorldBossChest = () => {
+    const curHp = worldBossDoc ? Number(worldBossDoc.currentHp) : wbInfo.boss.globalMaxHp;
+    if (curHp > 0) {
+      showToast('O Baú Global só é liberado quando o PV do World Boss chegar a 0!', 'info');
+      return;
+    }
+    const myWeekPart = vpetSnapshot.worldBossParticipation?.[wbInfo.weekKey] || {};
+    if (!myWeekPart.participated) {
+      showToast('Apenas domadores que atacaram o World Boss nesta semana podem resgatar o Baú Global!', 'info');
+      return;
+    }
+    if (myWeekPart.chestClaimed) {
+      showToast('Você já resgatou o Baú Global desta semana!', 'info');
+      return;
+    }
+    const cr = VPET_WORLD_BOSS_CONFIG.chestRewards;
+    const droppedChip = Math.random() < cr.dnaChipOmegaDropChance;
+    const totalCoins = cr.coins + (droppedChip ? 0 : cr.fallbackIfNoChipCoins);
+
+    onUpdateVpet((live) => {
+      const nextPantry = { ...(live.pantry || {}) };
+      nextPantry.tamer_banquet = (Number(nextPantry.tamer_banquet) || 0) + (cr.pantryItems.tamer_banquet || 2);
+      const nextChips = { ...(live.dnaChips || {}) };
+      if (droppedChip) {
+        nextChips.dna_chip_omega = (Number(nextChips.dna_chip_omega) || 0) + 1;
+      }
+      return {
+        ...live,
+        coins: live.coins + totalCoins,
+        pantry: nextPantry,
+        dnaChips: nextChips,
+        worldBossParticipation: {
+          ...(live.worldBossParticipation || {}),
+          [wbInfo.weekKey]: {
+            ...(live.worldBossParticipation?.[wbInfo.weekKey] || {}),
+            chestClaimed: true
+          }
+        }
+      };
+    });
+
+    showToast(
+      droppedChip
+        ? `🎁 BAÚ GLOBAL LENDÁRIO! +${cr.coins} 🪙, +2× Banquete do Domador e 💠 1× CHIP DNA ÔMEGA DROPADO!`
+        : `🎁 BAÚ GLOBAL RESGATADO! +${totalCoins} 🪙 (350 + 150 bônus) e +2× Banquete do Domador!`,
+      'success'
+    );
+  };
+
+  const handleExecuteJogress = (recipe, matAUid, matBUid) => {
+    if (isTrainingActive || isEvolvingAnim || battleState || pvpBattle || dungeonBattle) {
+      showToast('Termine a ação ou batalha atual antes de realizar uma Fusão Jogress!', 'info');
+      return;
+    }
+    const now = Date.now();
+    const live = simulateVpetElapsed(vpetSnapshot, now);
+    const allAvailable = [...(live.party || []), ...(live.storage || [])].filter((p) => !p.fusedIntoInstanceId);
+    const matA = allAvailable.find((p) => p.uid === matAUid);
+    const matB = allAvailable.find((p) => p.uid === matBUid && p.uid !== matAUid);
+    if (!matA || !matB) {
+      showToast('Selecione dois Digimons elegíveis e distintos para realizar a Fusão Jogress!', 'info');
+      return;
+    }
+    if (matA.expeditionState?.active || matB.expeditionState?.active) {
+      showToast('Resgate os materiais da Expedição antes de fundir!', 'info');
+      return;
+    }
+    const alreadyUnlocked = (live.unlockedJogressRecipes || []).includes(recipe.recipeId);
+    const chipQty = Math.max(0, Math.floor(Number(live.dnaChips?.[recipe.requiredItemId]) || 0));
+    if (!alreadyUnlocked && chipQty < 1) {
+      const chipMeta = VPET_DNA_CHIPS.find((c) => c.id === recipe.requiredItemId);
+      showToast(`Você precisa de 1× ${chipMeta?.name || 'Chip DNA'} na primeira vez que realizar esta fusão! Compre na Loja.`, 'info');
+      return;
+    }
+
+    const inheritedLvl = Math.max(1, Math.min(20, Math.floor(((matA.level || 1) + (matB.level || 1)) / 2)));
+    const inheritedXp = VPET_XP_TABLE[inheritedLvl] || 0;
+    const inheritedBond = Math.max(matA.bond || 0, matB.bond || 0);
+    const resultStage = VPET_JOGRESS_STAGES[recipe.resultId];
+    const fusedUid = `vp_jogress_${recipe.resultId}_${now}`;
+
+    const fusedPartner = {
+      ...createDefaultVpetPartner(recipe.resultSpeciesLine || 'veemon', now, { customNick: resultStage.name, startAsBaby2: false }),
+      uid: fusedUid,
+      stageId: recipe.resultId,
+      nickname: resultStage.name,
+      xp: inheritedXp,
+      bond: inheritedBond,
+      allocatedAttrs: { forca: 0, espirito: 0, agilidade: 0, resistencia: 0 },
+      isJogressResult: true,
+      jogressMaterials: [matA.uid, matB.uid],
+      jogressRecipeId: recipe.recipeId,
+      fusedIntoInstanceId: ''
+    };
+
+    const lockedA = { ...extractVpetPartnerPatch(matA, matA, now), fusedIntoInstanceId: fusedUid, isSleeping: false };
+    const lockedB = { ...extractVpetPartnerPatch(matB, matB, now), fusedIntoInstanceId: fusedUid, isSleeping: false };
+
+    const remainingParty = (live.party || []).filter((p) => p.uid !== matA.uid && p.uid !== matB.uid);
+    const remainingStorage = (live.storage || []).filter((p) => p.uid !== matA.uid && p.uid !== matB.uid);
+
+    let nextParty = [...remainingParty];
+    let nextStorage = [...remainingStorage, lockedA, lockedB];
+    let nextActiveIdx = 0;
+
+    if (nextParty.length < live.partyMaxSlots) {
+      nextParty.push(fusedPartner);
+      nextActiveIdx = nextParty.length - 1;
+    } else {
+      // Move o último slot do esquadrão para o Digi-Banco para abrir vaga para a forma Jogress
+      const bumped = nextParty.pop();
+      if (bumped) nextStorage.push(bumped);
+      nextParty.push(fusedPartner);
+      nextActiveIdx = nextParty.length - 1;
+    }
+
+    const nextChips = { ...(live.dnaChips || {}) };
+    if (!alreadyUnlocked) {
+      nextChips[recipe.requiredItemId] = Math.max(0, chipQty - 1);
+    }
+
+    onUpdateVpet({
+      ...live,
+      __explicitPartyUpdate: true,
+      party: nextParty,
+      storage: nextStorage,
+      activePartnerIndex: nextActiveIdx,
+      dnaChips: nextChips,
+      unlockedJogressRecipes: Array.from(new Set([...(live.unlockedJogressRecipes || []), recipe.recipeId])),
+      jogressCooldowns: { ...(live.jogressCooldowns || {}), [fusedUid]: now + VPET_JOGRESS_UNFUSE_COOLDOWN_MS }
+    });
+    setSubTab('care');
+    showToast(`🧬 FUSÃO JOGRESS CONCLUÍDA! ${resultStage.name} (Nv.${inheritedLvl}) entrou no seu Esquadrão Ativo!`, 'success');
+  };
+
+  const handleUnfuseJogress = (fusedPartner) => {
+    if (!fusedPartner?.isJogressResult || !Array.isArray(fusedPartner.jogressMaterials) || fusedPartner.jogressMaterials.length === 0) {
+      showToast('Este Digimon não possui materiais vinculáveis para separação reversível.', 'info');
+      return;
+    }
+    const now = Date.now();
+    const live = simulateVpetElapsed(vpetSnapshot, now);
+    const cdUntil = Number(live.jogressCooldowns?.[fusedPartner.uid]) || 0;
+    if (cdUntil > now) {
+      showToast(`⏳ Cooldown de separação ativo! Aguarde ${formatVpetDuration(cdUntil - now)} para separar ${fusedPartner.nickname}.`, 'info');
+      return;
+    }
+
+    const matUidSet = new Set(fusedPartner.jogressMaterials);
+    let nextParty = (live.party || []).filter((p) => p.uid !== fusedPartner.uid);
+    let nextStorage = (live.storage || [])
+      .filter((p) => p.uid !== fusedPartner.uid)
+      .map((p) => (matUidSet.has(p.uid) ? { ...p, fusedIntoInstanceId: '' } : p));
+
+    // Se o Esquadrão ficou vazio após remover a fusão, traz o 1º material liberado para o Esquadrão Ativo
+    if (nextParty.length === 0) {
+      const firstUnlockedIdx = nextStorage.findIndex((p) => matUidSet.has(p.uid));
+      if (firstUnlockedIdx >= 0) {
+        nextParty.push(nextStorage[firstUnlockedIdx]);
+        nextStorage = nextStorage.filter((_, idx) => idx !== firstUnlockedIdx);
+      }
+    }
+
+    const nextCds = { ...(live.jogressCooldowns || {}) };
+    delete nextCds[fusedPartner.uid];
+
+    onUpdateVpet({
+      ...live,
+      __explicitPartyUpdate: true,
+      party: nextParty,
+      storage: nextStorage,
+      activePartnerIndex: Math.max(0, Math.min(nextParty.length - 1, live.activePartnerIndex)),
+      jogressCooldowns: nextCds
+    });
+    showToast(`🔓 DNA separado! ${fusedPartner.nickname} foi revertido e os 2 materiais originais estão livres e intactos no Digi-Banco!`, 'success');
+  };
+
+  const handleBuyDnaChip = (chip) => {
+    if (vpetSnapshot.coins < chip.price) {
+      showToast(`Faltam ${chip.price - vpetSnapshot.coins} Digi-Moedas para comprar "${chip.name}".`, 'info');
+      return;
+    }
+    onUpdateVpet((live) => {
+      const curQty = Math.max(0, Math.floor(Number(live.dnaChips?.[chip.id]) || 0));
+      return {
+        ...live,
+        coins: live.coins - chip.price,
+        dnaChips: { ...(live.dnaChips || {}), [chip.id]: curQty + 1 }
+      };
+    });
+    showToast(`${chip.emoji} "${chip.name}" comprado e guardado para o Laboratório DNA!`, 'success');
+  };
+
   const handleClaimDigidexMilestone = (ms) => {
     const claimed = (vpetSnapshot.claimedDigidexMilestones || []).includes(ms.id);
     if (claimed) return;
-    if ((vpetSnapshot.ownedSpeciesIds?.length || 0) < ms.requiredSpecies) {
+    const isJogressCond = ms.condition === 'firstJogressCompleted';
+    const hasCompletedJogress = (vpetSnapshot.unlockedJogressRecipes?.length || 0) > 0 || (vpetSnapshot.allOwnedPartners || []).some((p) => p.isJogressResult);
+    if (isJogressCond && !hasCompletedJogress) {
+      showToast('Conclua sua primeira Fusão Jogress no Laboratório DNA para resgatar este marco!', 'info');
+      return;
+    }
+    if (!isJogressCond && (vpetSnapshot.ownedSpeciesIds?.length || 0) < ms.requiredSpecies) {
       showToast(`Registre ${ms.requiredSpecies} espécies únicas na sua conta para resgatar "${ms.title}"!`, 'info');
       return;
     }
@@ -36736,12 +37695,16 @@ function DigiviceVpetSection({
       const nextFrames = ms.rewards.unlockVttFrameId
         ? Array.from(new Set([...(live.unlockedTokenFrames || ['none']), ms.rewards.unlockVttFrameId]))
         : (live.unlockedTokenFrames || ['none']);
+      const nextShells = ms.rewards.unlockShellId
+        ? Array.from(new Set([...(live.unlockedShells || ['classic_cyan']), ms.rewards.unlockShellId]))
+        : (live.unlockedShells || ['classic_cyan']);
       return {
         ...live,
         coins: live.coins + (ms.rewards.coins || 0),
         pantry: nextPantry,
         unlockedHabitats: nextHabitats,
         unlockedTokenFrames: nextFrames,
+        unlockedShells: nextShells,
         claimedDigidexMilestones: Array.from(new Set([...(live.claimedDigidexMilestones || []), ms.id]))
       };
     });
@@ -36755,8 +37718,8 @@ function DigiviceVpetSection({
       showToast(`Moldura "${frame.name}" equipada para seus tokens no VTT!`, 'success');
       return;
     }
-    if (frame.unlockSource === 'digidex_milestone_9') {
-      showToast('🌈 Moldura exclusiva! Registre todas as 9 espécies na Digidex (aba Digi-Banco) para desbloquear grátis.', 'info');
+    if (frame.unlockSource === 'digidex_milestone_9' || frame.unlockSource === 'dex_14') {
+      showToast('✨ Moldura exclusiva da Digidex! Complete o marco correspondente na aba Digi-Banco para desbloquear grátis.', 'info');
       return;
     }
     if (vpetSnapshot.coins < frame.price) {
@@ -37012,7 +37975,7 @@ function DigiviceVpetSection({
           {/* Topo Retrô PRESS START */}
           <div className="text-center space-y-2 max-w-2xl mx-auto">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/50 text-amber-300 text-[11px] font-black uppercase tracking-widest">
-              <Sparkles className="w-3.5 h-3.5" /> Digivice V-Pet 2.0 • Press Start
+              <Sparkles className="w-3.5 h-3.5" /> Digivice V-Pet 2.2 • 14 Iniciais
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-white">
               {isSwitching ? 'Trocar Parceiro Digital' : 'Escolha seu Parceiro Digital!'}
@@ -37027,8 +37990,8 @@ function DigiviceVpetSection({
             )}
           </div>
 
-          {/* TODAS AS 9 LINHAS DISPONÍVEIS PARA COMEÇAR (CLÁSSICOS + EXPANSÃO 2.0) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {/* TODAS AS 14 LINHAS DISPONÍVEIS PARA COMEÇAR (CLÁSSICOS + EXPANSÃO 2.0 + EXPANSÃO 2.2) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {VPET_STARTER_LIST.map((line) => {
               const isSelected = selectedStarterId === line.id;
               const baby2 = line.stages.find((s) => s.tier === 'baby2') || line.stages[0];
@@ -37308,6 +38271,24 @@ function DigiviceVpetSection({
               {(vpetSnapshot.storage || []).some((sp) => sp.canEvolve) && (
                 <span title="Digimon pronto para evoluir no Digi-Banco!" className="text-[10px] leading-none">✨</span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('dna')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
+                subTab === 'dna' ? 'bg-fuchsia-500/25 text-fuchsia-100 border border-fuchsia-400/55' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Dna className="w-3.5 h-3.5" /> Lab DNA
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('worldboss')}
+              className={`relative px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 transition ${
+                subTab === 'worldboss' ? 'bg-rose-600/30 text-rose-100 border border-rose-400/60' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Skull className="w-3.5 h-3.5" /> World Boss
             </button>
             <button
               type="button"
@@ -37882,6 +38863,21 @@ function DigiviceVpetSection({
                         : `DIGIEVOLUIR PARA ${vpetSnapshot.nextStage.name.toUpperCase()} (NOVATO)!`}
                   </span>
                 </button>
+              )}
+
+              {vpetSnapshot.stage?.id === 'exveemon' && vpetSnapshot.level >= 10 && (
+                <div className="rounded-xl border border-fuchsia-400/50 bg-fuchsia-950/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-fuchsia-100">
+                  <span>
+                    🧬 <strong>Rota Dupla do ExVeemon:</strong> evolua solo para <strong>AeroVeedramon</strong> agora OU funda com <strong>Stingmon (Nv. 10+)</strong> em <strong>Paildramon</strong>!
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('dna')}
+                    className="px-2.5 py-1 rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 text-slate-950 font-black text-[10px] shrink-0"
+                  >
+                    Abrir Lab DNA
+                  </button>
+                </div>
               )}
 
               {/* BOTÕES DE CUIDADO CLÁSSICOS DO DIGIVICE */}
@@ -39891,8 +40887,8 @@ function DigiviceVpetSection({
               </div>
             </div>
 
-            {/* Digidex Miniaturas das 9 Espécies */}
-            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2">
+            {/* Digidex Miniaturas das 14 Espécies Base */}
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 gap-2">
               {VPET_STARTER_LIST.map((line) => {
                 const owned = vpetSnapshot.ownedSpeciesIds.includes(line.id);
                 const rookie = line.stages.find((s) => s.tier === 'rookie') || line.stages[0];
@@ -39919,7 +40915,37 @@ function DigiviceVpetSection({
               })}
             </div>
           
-            {/* TRILHA DE MARCOS DA DIGIDEX (3 / 6 / 9 ESPÉCIES) */}
+            {/* DIGIDEX ESPECIAL: 5 FORMAS JOGRESS */}
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="text-[11px] font-black uppercase text-purple-300 flex items-center gap-1.5">
+                🧬 Formas Especiais Jogress ({VPET_JOGRESS_DIGIDEX_ENTRIES.filter((je) => (vpetSnapshot.allOwnedPartners || []).some((p) => p.stageId === je.id)).length}/5)
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {VPET_JOGRESS_DIGIDEX_ENTRIES.map((je) => {
+                  const discovered = (vpetSnapshot.allOwnedPartners || []).some((p) => p.stageId === je.id);
+                  return (
+                    <div
+                      key={je.id}
+                      className={`rounded-xl border p-2 text-center space-y-1 ${
+                        discovered
+                          ? 'bg-purple-950/35 border-purple-400/60 text-white'
+                          : 'bg-slate-950/60 border-slate-800 text-slate-500 opacity-65'
+                      }`}
+                    >
+                      <div className="h-9 flex items-center justify-center">
+                        <div className={discovered ? '' : 'brightness-0 opacity-60'}>
+                          <VpetSpriteImage stage={je} className="w-8 h-8 object-contain" />
+                        </div>
+                      </div>
+                      <div className="text-[10px] font-black truncate">{je.name}</div>
+                      <div className="text-[8px] font-bold text-purple-300">{discovered ? '✓ Descoberto' : je.label}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* TRILHA DE MARCOS DA DIGIDEX (3 / 6 / 9 / 12 / 14 ESPÉCIES + DNA) */}
             <div className="pt-3 border-t border-slate-800 space-y-2">
               <div className="text-[11px] font-black uppercase text-amber-300 flex items-center gap-1.5">
                 🏆 Marcos da Digidex (Recompensas de Colecionador)
@@ -39928,7 +40954,9 @@ function DigiviceVpetSection({
                 {VPET_DIGIDEX_MILESTONES.map((ms) => {
                   const curCount = vpetSnapshot.ownedSpeciesIds.length;
                   const claimed = (vpetSnapshot.claimedDigidexMilestones || []).includes(ms.id);
-                  const ready = curCount >= ms.requiredSpecies && !claimed;
+                  const isJogressCond = ms.condition === 'firstJogressCompleted';
+                  const hasJogress = (vpetSnapshot.unlockedJogressRecipes?.length || 0) > 0 || (vpetSnapshot.allOwnedPartners || []).some((p) => p.isJogressResult);
+                  const ready = (isJogressCond ? hasJogress : curCount >= ms.requiredSpecies) && !claimed;
                   return (
                     <div
                       key={ms.id}
@@ -40107,7 +41135,15 @@ function DigiviceVpetSection({
                       </div>
                     </div>
 
-                    {vpetSnapshot.hasFreePartySlot ? (
+                    {sp.fusedIntoInstanceId ? (
+                      <button
+                        type="button"
+                        onClick={() => setSubTab('dna')}
+                        className="w-full py-2 rounded-xl bg-fuchsia-950/60 border border-fuchsia-400/55 text-fuchsia-200 text-xs font-black transition hover:bg-fuchsia-900/60"
+                      >
+                        🔒 Trancado em Fusão Jogress • Ver Lab DNA
+                      </button>
+                    ) : vpetSnapshot.hasFreePartySlot ? (
                       <button
                         type="button"
                         onClick={() => handleWithdrawPartner(sIdx)}
@@ -40147,6 +41183,331 @@ function DigiviceVpetSection({
       {/* =================================================================== */}
       {/* SUB-ABA 4: LOJA DIGITAL (PLUG-INS RPG + CONSUMÍVEIS + COSMÉTICOS)   */}
       {/* =================================================================== */}
+      {subTab === 'dna' && (() => {
+        const allPartners = vpetSnapshot.allOwnedPartners || [];
+        const freePartners = allPartners.filter((p) => !p.fusedIntoInstanceId);
+        const activeFusions = allPartners.filter((p) => p.isJogressResult && Array.isArray(p.jogressMaterials) && p.jogressMaterials.length > 0);
+        const nowMs = Date.now();
+        return (
+          <div className="space-y-4">
+            <section className="bg-slate-900/90 border border-fuchsia-400/45 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                    <Dna className="w-4 h-4 text-fuchsia-400" /> Laboratório DNA — Fusão Jogress Reversível (2.2)
+                  </h3>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Funda dois parceiros elegíveis em formas <strong>Ultimate Jogress</strong> ou <strong>Tier Ultra (136px)</strong>. Os materiais ficam protegidos no Digi-Banco e podem ser separados após 24h!
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-xl bg-slate-950 border border-purple-400/40 text-[11px] font-black text-purple-200">
+                    🧬 Chip Alfa: x{vpetSnapshot.dnaChips?.dna_chip_alpha || 0}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-xl bg-slate-950 border border-cyan-400/40 text-[11px] font-black text-cyan-200">
+                    💠 Chip Ômega: x{vpetSnapshot.dnaChips?.dna_chip_omega || 0}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('shop')}
+                    className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black shadow"
+                  >
+                    🛒 Comprar Chips
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {VPET_JOGRESS_RECIPES.map((recipe) => {
+                  const resStage = VPET_JOGRESS_STAGES[recipe.resultId];
+                  const unlocked = (vpetSnapshot.unlockedJogressRecipes || []).includes(recipe.recipeId);
+                  const chipQty = Math.max(0, Math.floor(Number(vpetSnapshot.dnaChips?.[recipe.requiredItemId]) || 0));
+                  const hasChipOrFree = unlocked || chipQty >= 1;
+
+                  const checkMat = (p, req) =>
+                    req.allowedStageIds.includes(p.stageId) &&
+                    (p.level || 0) >= req.minLevel &&
+                    (p.bond || 0) >= req.minBond &&
+                    (!req.requireJogressOrigin || Boolean(p.isJogressResult));
+
+                  const candA = freePartners.find((p) => checkMat(p, recipe.materials[0])) || null;
+                  const candB = freePartners.find((p) => p.uid !== candA?.uid && checkMat(p, recipe.materials[1])) || null;
+                  const canFuse = Boolean(candA && candB && hasChipOrFree);
+
+                  return (
+                    <div
+                      key={recipe.recipeId}
+                      className="rounded-2xl border-2 border-fuchsia-500/35 bg-slate-950/90 p-4 flex flex-col justify-between gap-4 shadow-lg"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-fuchsia-500/20 border border-fuchsia-400/55 text-fuchsia-200">
+                            {recipe.badge}
+                          </span>
+                          {unlocked && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/20 border border-emerald-400/55 text-emerald-200">
+                              ✓ Desbloqueada (Grátis)
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-fuchsia-400/40 flex items-center justify-center shrink-0 overflow-hidden">
+                            <VpetSpriteImage stage={resStage} animState="happy" className="w-14 h-14 object-contain" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-black text-white leading-tight">{recipe.resultName}</div>
+                            <div className="text-[10px] font-bold text-cyan-300 mt-0.5">
+                              {resStage.type} • {resStage.dualElements ? resStage.dualElements.join(' / ') : resStage.element}
+                            </div>
+                            <div className="text-[10px] font-bold text-amber-300 mt-0.5">
+                              Golpe: {resStage.attackName}
+                            </div>
+                          </div>
+                        </div>
+
+                        <p className="text-[11px] text-slate-300 leading-snug">{recipe.bonusSummary}</p>
+
+                        <div className="space-y-1.5 text-[11px]">
+                          <div className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${candA ? 'bg-emerald-950/30 border-emerald-500/45 text-emerald-200' : 'bg-slate-900/80 border-slate-800 text-slate-400'}`}>
+                            <span className="truncate">1. {recipe.materials[0].label}</span>
+                            <span className="font-black shrink-0">{candA ? `✓ Nv.${candA.level}` : '✗'}</span>
+                          </div>
+                          <div className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${candB ? 'bg-emerald-950/30 border-emerald-500/45 text-emerald-200' : 'bg-slate-900/80 border-slate-800 text-slate-400'}`}>
+                            <span className="truncate">2. {recipe.materials[1].label}</span>
+                            <span className="font-black shrink-0">{candB ? `✓ Nv.${candB.level}` : '✗'}</span>
+                          </div>
+                          <div className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${hasChipOrFree ? 'bg-emerald-950/30 border-emerald-500/45 text-emerald-200' : 'bg-slate-900/80 border-slate-800 text-amber-300'}`}>
+                            <span>3. {unlocked ? 'Chip DNA (Grátis — já desbloqueada!)' : (recipe.requiredItemId === 'dna_chip_alpha' ? '1× Chip DNA Alfa' : '1× Chip DNA Ômega')}</span>
+                            <span className="font-black shrink-0">{hasChipOrFree ? '✓ OK' : `x${chipQty}`}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!canFuse}
+                        onClick={() => handleExecuteJogress(recipe, candA?.uid, candB?.uid)}
+                        className="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-500 via-purple-500 to-cyan-500 hover:brightness-110 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white font-black text-xs shadow-lg transition"
+                      >
+                        {canFuse ? `🧬 Fundir em ${recipe.resultName}` : 'Requisitos pendentes'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* FUSÕES JOGRESS ATIVAS & SEPARAÇÃO REVERSÍVEL (COOLDOWN 24H) */}
+            <section className="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+              <h4 className="text-xs sm:text-sm font-black uppercase text-cyan-300 flex items-center gap-1.5">
+                🔓 Fusões Ativas & Separação Reversível ({activeFusions.length})
+              </h4>
+              {activeFusions.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Você ainda não possui nenhuma forma Jogress ativa. Quando fundir dois parceiros acima, ela aparecerá aqui para separação reversível (cooldown de 24h).
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {activeFusions.map((fp) => {
+                    const cdUntil = Number(vpetSnapshot.jogressCooldowns?.[fp.uid]) || 0;
+                    const remCdMs = Math.max(0, cdUntil - nowMs);
+                    return (
+                      <div key={fp.uid} className="rounded-2xl border border-fuchsia-400/40 bg-slate-950/85 p-3.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-12 h-12 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
+                            <VpetSpriteImage stage={fp.stage} animState="idle" className="w-11 h-11 object-contain" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white truncate">{fp.nickname} (Nv.{fp.level})</div>
+                            <div className="text-[10px] text-fuchsia-300 font-bold truncate">
+                              {fp.stage.stageLabel} • Vínculo {fp.bond}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={remCdMs > 0}
+                          onClick={() => handleUnfuseJogress(fp)}
+                          className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs font-black shrink-0 transition"
+                        >
+                          {remCdMs > 0 ? `⏳ ${formatVpetDuration(remCdMs)}` : '🔓 Separar DNA'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
+
+      {subTab === 'worldboss' && (() => {
+        const boss = wbInfo.boss;
+        const curHp = worldBossDoc ? Math.max(0, Number(worldBossDoc.currentHp) || 0) : boss.globalMaxHp;
+        const maxHp = boss.globalMaxHp;
+        const hpPct = Math.max(0, Math.min(100, Math.round((curHp / Math.max(1, maxHp)) * 100)));
+        const defeated = curHp <= 0;
+        const todayKey = getVpetDayKey(Date.now());
+        const myWeekPart = vpetSnapshot.worldBossParticipation?.[wbInfo.weekKey] || {};
+        const attacksToday = myWeekPart.dailyDate === todayKey ? (Number(myWeekPart.attacksToday) || 0) : 0;
+        const attacksLeft = Math.max(0, VPET_WORLD_BOSS_CONFIG.dailyFreeAttacks - attacksToday);
+        const canClaimChest = defeated && Boolean(myWeekPart.participated) && !myWeekPart.chestClaimed;
+        const squad = (vpetSnapshot.party || []).filter((p) => !p.isBaby2).slice(0, 3);
+        const leaderboard = Object.values(worldBossDoc?.contributors || {})
+          .sort((a, b) => (Number(b.totalDamage) || 0) - (Number(a.totalDamage) || 0))
+          .slice(0, 10);
+
+        return (
+          <div className="space-y-4">
+            <section className="bg-slate-900/95 border-2 border-rose-500/45 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-500/20 border border-rose-400/55 text-rose-200">
+                    <Skull className="w-3 h-3" /> World Boss Semanal da Guilda • {wbInfo.weekKey}
+                  </span>
+                  <h3 className="text-lg sm:text-xl font-black text-white mt-1">
+                    {boss.name} — <span className="text-rose-300">{boss.title}</span>
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    {boss.type} • {boss.element} • Golpe: {boss.attackName} • Rotação semanal (segunda 00h BRT)
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-black">
+                  <span className="px-3 py-1 rounded-xl bg-slate-950 border border-amber-400/45 text-amber-200">
+                    ⚔️ Ataques hoje: {attacksLeft}/{VPET_WORLD_BOSS_CONFIG.dailyFreeAttacks}
+                  </span>
+                  <span className="px-3 py-1 rounded-xl bg-slate-950 border border-cyan-400/45 text-cyan-200">
+                    Seu Dano Semanal: {(Number(myWeekPart.totalDamage) || 0).toLocaleString('pt-BR')}
+                  </span>
+                </div>
+              </div>
+
+              {/* ARENA DO WORLD BOSS + BARRA DE PV GLOBAL */}
+              <div className="rounded-2xl border border-rose-500/35 bg-gradient-to-b from-rose-950/50 via-slate-950 to-slate-950 p-4 flex flex-col items-center gap-3">
+                <div className="relative h-40 w-full flex items-center justify-center">
+                  <img
+                    src={wbAttacking ? boss.spriteAttack : boss.spriteIdle}
+                    alt={boss.name}
+                    className={`h-36 w-36 object-contain drop-shadow-[0_0_24px_rgba(244,63,94,0.65)] transition-transform ${
+                      wbAttacking ? 'scale-110' : ''
+                    } ${defeated ? 'grayscale opacity-50' : ''}`}
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                </div>
+
+                <div className="w-full max-w-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-black">
+                    <span className="text-rose-300">PV GLOBAL DA GUILDA</span>
+                    <span className="text-white">
+                      {curHp.toLocaleString('pt-BR')} / {maxHp.toLocaleString('pt-BR')} ({hpPct}%)
+                    </span>
+                  </div>
+                  <div className="h-4 rounded-full bg-slate-900 border border-rose-500/40 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-500"
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* ESQUADRÃO ATIVO DO JOGADOR (ATÉ 3 DIGIMONS) */}
+                <div className="w-full max-w-xl flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-black uppercase text-slate-400">Seu Esquadrão ({squad.length}/3):</span>
+                    {squad.map((m) => (
+                      <span key={m.uid} className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-bold text-cyan-200">
+                        {m.nickname} Nv.{m.level}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="text-[10px] font-bold text-emerald-300">
+                    Recompensa/ataque: +95 XP • +25 🪙 • +10 Vínculo
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                  {!defeated ? (
+                    <button
+                      type="button"
+                      disabled={wbAttacking || attacksLeft <= 0 || squad.length === 0}
+                      onClick={handleWorldBossAttack}
+                      className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 via-red-500 to-amber-500 hover:brightness-110 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white font-black text-xs shadow-lg transition"
+                    >
+                      {wbAttacking
+                        ? '⚔️ Atacando com Esquadrão...'
+                        : attacksLeft > 0
+                          ? `⚔️ Atacar ${boss.name} (-${VPET_WORLD_BOSS_CONFIG.energyCost} ⚡)`
+                          : '✓ 2/2 Ataques de Hoje Concluídos'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canClaimChest}
+                      onClick={handleClaimWorldBossChest}
+                      className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 hover:brightness-110 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-400 text-slate-950 font-black text-xs shadow-lg transition"
+                    >
+                      {myWeekPart.chestClaimed
+                        ? '✓ Baú Global Resgatado!'
+                        : myWeekPart.participated
+                          ? '🎁 Resgatar Baú Global (350 🪙 + 2× Banquete + 25% Chip Ômega!)'
+                          : 'Boss Derrotado (Sem participação nesta semana)'}
+                    </button>
+                  )}
+                </div>
+
+                {wbLastReport && (
+                  <div className="w-full max-w-xl rounded-xl bg-slate-900/90 border border-amber-400/40 p-3 text-xs space-y-1">
+                    <div className="font-black text-amber-300">
+                      💥 Última Investida: {wbLastReport.totalDealt.toLocaleString('pt-BR')} de dano total!
+                    </div>
+                    {wbLastReport.linesLog.map((ln, idx) => (
+                      <div key={idx} className="text-[11px] text-slate-300">• {ln}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* PLACAR SEMANAL DA GUILDA */}
+            <section className="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs sm:text-sm font-black uppercase text-amber-300 flex items-center gap-1.5">
+                  🏆 Placar Semanal da Guilda (Top 10 Dano)
+                </h4>
+                <span className="text-[10px] text-slate-400">
+                  Baú Global: 350 🪙 + 2× Banquete + 25% Chip DNA Ômega (ou +150 🪙)
+                </span>
+              </div>
+              {leaderboard.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Nenhum ataque registrado ainda esta semana. Seja o primeiro domador a golpear {boss.name}!
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {leaderboard.map((entry, idx) => (
+                    <div
+                      key={entry.uid || idx}
+                      className="rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 text-center font-black text-amber-300">#{idx + 1}</span>
+                        <span className="font-black text-white truncate">{entry.tamerName}</span>
+                        <span className="text-[10px] text-slate-400 truncate">({entry.topDigimon})</span>
+                      </div>
+                      <div className="font-black text-rose-300 shrink-0">
+                        {(Number(entry.totalDamage) || 0).toLocaleString('pt-BR')} dano
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
+
       {subTab === 'shop' && (
         <div className="space-y-5">
           {/* PRATELEIRA 0: PROGRESSÃO, CHOCADEIRA PORTÁTIL, EXPANSÃO DE TIME & DIGI-OVOS */}
@@ -40332,6 +41693,46 @@ function DigiviceVpetSection({
                         })}
                       </div>
                     )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* PRATELEIRA 0DNA: CHIPS DNA PARA FUSÃO JOGRESS (ATUALIZAÇÃO 2.2) */}
+          <section className="bg-slate-900/90 border border-purple-400/40 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                  🧬 Chips DNA — Laboratório Jogress
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Consumidos apenas na <strong>primeira vez</strong> que você conclui cada receita Jogress. Depois de desbloqueada, refazer a fusão é grátis!
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {VPET_DNA_CHIPS.map((chip) => {
+                const qty = Math.max(0, Math.floor(Number(vpetSnapshot.dnaChips?.[chip.id]) || 0));
+                return (
+                  <div key={chip.id} className="rounded-2xl border border-purple-500/35 bg-slate-950/85 p-3.5 flex flex-col justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="text-2xl shrink-0">{chip.emoji}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-white">{chip.name}</span>
+                          <span className="text-[10px] font-black text-purple-300">Em estoque: x{qty}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{chip.desc}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleBuyDnaChip(chip)}
+                      className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs shadow transition"
+                    >
+                      Comprar Chip DNA • {chip.price} 🪙
+                    </button>
                   </div>
                 );
               })}
@@ -40568,7 +41969,7 @@ function DigiviceVpetSection({
                           ? 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 cursor-default'
                           : owned
                             ? 'bg-cyan-600 hover:bg-cyan-500 text-white'
-                            : frame.unlockSource === 'digidex_milestone_9'
+                            : (frame.unlockSource === 'digidex_milestone_9' || frame.unlockSource === 'dex_14')
                               ? 'bg-purple-950/60 border border-purple-400/50 text-purple-200 hover:bg-purple-900/60'
                               : 'bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200'
                       }`}
@@ -40577,8 +41978,8 @@ function DigiviceVpetSection({
                         ? '✓ Equipada no VTT'
                         : owned
                           ? 'Equipar Moldura'
-                          : frame.unlockSource === 'digidex_milestone_9'
-                            ? '🏆 Exclusiva Digidex 9/9'
+                          : (frame.unlockSource === 'digidex_milestone_9' || frame.unlockSource === 'dex_14')
+                            ? (frame.unlockSource === 'dex_14' ? '✨ Exclusiva Digidex 14/14' : '🏆 Exclusiva Digidex 9/9')
                             : `Desbloquear • ${frame.price} 🪙`}
                     </button>
                   </div>
