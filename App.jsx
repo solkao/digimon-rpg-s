@@ -64,9 +64,9 @@ const VPET_ATTR_RESET_COOLDOWN_MS = 7 * 86400000; // Reset gratuito 1x a cada 7 
 const VPET_PVE_ENEMY_SCALE = 0.78; // Rebalanceamento PvE 2.0 (Arena + Dungeons)
 const VPET_SIGNAL_COOLDOWN_MS = 3 * 3600000; // Sinal aleatório a cada 3 horas
 const VPET_PRIMARY_STAT_LABELS = { forca: 'FOR', espirito: 'ESP', agilidade: 'AGI', resistencia: 'RES' };
-const VPET_BABY2_MIN_HOURS = 72; // 72h corridas p/ evoluir Bebê II -> Novato
+const VPET_BABY2_MIN_HOURS = 24; // 24h corridas p/ evoluir Bebê II -> Novato
 const VPET_BABY2_MIN_CARES = 6; // Mínimo 6 cuidados (alimentar/limpar/carinho)
-const VPET_BABY2_BLOCKED_MSG = 'Evolua seu parceiro para Novato (72h + 6 cuidados) para entrar em combate ou expedições.';
+const VPET_BABY2_BLOCKED_MSG = 'Evolua seu parceiro para Novato (24h + 6 cuidados) para entrar em combate ou expedições.';
 const VPET_STASIS_ENERGY_PER_HOUR = 6; // Parceiros inativos recuperam +6 ⚡/h sem decair fome/higiene
 const VPET_INCUBATOR_PRICE = 450;
 const VPET_INCUBATOR_HATCH_MS = 24 * 3600000;
@@ -2337,7 +2337,7 @@ const normalizeVpetState = (raw, nowMs = Date.now()) => {
   };
 };
 
-// Simula 1 parceiro do esquadrão (Ativo com decaimento real OU Inativo em Modo Estase: sem decaimento, +6 ⚡/h e timer de 72h do Bebê II ativo!)
+// Simula 1 parceiro do esquadrão (Ativo com decaimento real OU Inativo em Modo Estase: sem decaimento, +6 ⚡/h e timer de 24h do Bebê II ativo!)
 const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLastUpdatedAt = nowMs, activeFoodBuffs = {}, equippedHabitat = 'plains' } = {}) => {
   const lastUpd = Number(p.lastUpdatedAt || globalLastUpdatedAt) || nowMs;
   const elapsedMs = Math.max(0, nowMs - lastUpd);
@@ -2432,7 +2432,7 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
   const isBaby2 = stage.tier === 'baby2';
   const ageHours = Math.max(0, (nowMs - (Number(p.hatchedAt) || nowMs)) / 3600000) * habBabySpeedMult;
 
-  // Regra Bebê II -> Novato: 72h corridas (conta mesmo em Estase!) + 6 cuidados
+  // Regra Bebê II -> Novato: 24h corridas (conta mesmo em Estase!) + 6 cuidados
   const babyCareCount = Math.max(0, Math.floor(Number(p.babyCareCount) || 0));
   const babyHoursRemaining = Math.max(0, VPET_BABY2_MIN_HOURS - ageHours);
   const babyHoursRemainingMs = Math.max(0, babyHoursRemaining * 3600000);
@@ -2573,7 +2573,7 @@ const simulateVpetPartner = (p, { isActive = true, nowMs = Date.now(), globalLas
       remainingLevels: 1,
       remainingText: baby2Progress.ready
         ? 'Pronto p/ Evoluir p/ Novato! ✨'
-        : `${babyHoursRemaining > 0 ? `${formatVpetDuration(babyHoursRemainingMs)} restantes` : '72h OK ✓'} • ${babyCareCount}/${VPET_BABY2_MIN_CARES} cuidados`
+        : `${babyHoursRemaining > 0 ? `${formatVpetDuration(babyHoursRemainingMs)} restantes` : `${VPET_BABY2_MIN_HOURS}h OK ✓`} • ${babyCareCount}/${VPET_BABY2_MIN_CARES} cuidados`
     };
   } else if (nextStage) {
     const prevReqXp = VPET_XP_TABLE[stage.reqLevel || 1] || 0;
@@ -7889,6 +7889,7 @@ export default function App() {
   const [vpetClock, setVpetClock] = useState(() => Date.now());
   const [vpetInitialTab, setVpetInitialTab] = useState('care');
   const lastLocalVpetSaveAtRef = useRef(0);
+  const lastVpetCloudErrToastAtRef = useRef(0);
   const [damageRollModal, setDamageRollModal] = useState(null); // { atk, selectedMod }
   const [hitRollModal, setHitRollModal] = useState(null); // { title, sourceLabel, attrLabel, baseBonus, mode, extraBonus, rollFormula }
   const [crossComboModal, setCrossComboModal] = useState(null);
@@ -8220,15 +8221,28 @@ export default function App() {
             }
           }
         } else {
-          let seedVpet = createDefaultVpet();
+          // Só sobe um save local para a nuvem se ele tiver um parceiro realmente escolhido (evita que aba anônima sobrescreva a nuvem com save vazio)
+          let seedVpet = null;
           try {
             const localSaved = localStorage.getItem(LOCAL_VPET_KEY);
-            if (localSaved) seedVpet = normalizeVpetState(JSON.parse(localSaved));
+            if (localSaved) {
+              const parsedLocal = normalizeVpetState(JSON.parse(localSaved));
+              if (parsedLocal.starterChosen) seedVpet = parsedLocal;
+            }
           } catch {}
-          setDoc(
-            doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', VPET_DOC_ID),
-            sanitizeForFirestore(seedVpet)
-          ).catch(() => {});
+          if (seedVpet) {
+            setDoc(
+              doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', VPET_DOC_ID),
+              sanitizeForFirestore(seedVpet)
+            ).catch((err) => {
+              console.warn('Erro ao sincronizar V-Pet local com a nuvem:', err);
+              const nowErr = Date.now();
+              if (nowErr - lastVpetCloudErrToastAtRef.current > 15000) {
+                lastVpetCloudErrToastAtRef.current = nowErr;
+                showToast('⚠️ Não foi possível sincronizar seu Digivice com a nuvem. Verifique sua conexão/login.', 'error');
+              }
+            });
+          }
         }
         loaded.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         if (loaded.length > 0) {
@@ -12088,12 +12102,19 @@ export default function App() {
         setDoc(
           doc(db, 'artifacts', appId, 'users', user.uid, 'sheets', VPET_DOC_ID),
           sanitizeForFirestore(clean)
-        ).catch((err) => console.warn('Erro ao salvar V-Pet na nuvem:', err));
+        ).catch((err) => {
+          console.warn('Erro ao salvar V-Pet na nuvem:', err);
+          const nowErr = Date.now();
+          if (nowErr - lastVpetCloudErrToastAtRef.current > 15000) {
+            lastVpetCloudErrToastAtRef.current = nowErr;
+            showToast('⚠️ Falha ao salvar o Digivice na nuvem! Seu progresso ficou salvo apenas neste navegador por enquanto.', 'error');
+          }
+        });
       }
       return clean;
     });
     setVpetClock(now);
-  }, [user]);
+  }, [user, showToast]);
 
   const handleEvolveNormal = (stageId) => {
     const st = NORMAL_STAGES.find((x) => x.id === stageId);
@@ -37068,7 +37089,7 @@ function DigiviceVpetSection({
       setNickInput(newPartner.nickname);
       setWalkX(50);
       setSubTab('care');
-      showToast(`🐣 NASCEU! ${newPartner.nickname} (Bebê II) entrou para o seu esquadrão! Cuide dele por 72h + 6 cuidados para evoluir para Novato.`, 'success');
+      showToast(`🐣 NASCEU! ${newPartner.nickname} (Bebê II) entrou para o seu esquadrão! Cuide dele por 24h + 6 cuidados para evoluir para Novato.`, 'success');
     } else {
       setSubTab('storage');
       showToast(`🐣 NASCEU! ${newPartner.nickname} (Bebê II) foi guardado no seu Digi-Banco (esquadrão cheio). Troque quando quiser!`, 'success');
@@ -37934,7 +37955,7 @@ function DigiviceVpetSection({
     setStarterNickInput('');
     setNickInput(cleanNick);
     setSubTab('care');
-    showToast(`🥚 ${cleanNick} (Bebê II — linha ${chosenMeta.name}) nasceu no seu Digivice! Cuide por 72h + 6 cuidados para evoluir para Novato.`, 'success');
+    showToast(`🥚 ${cleanNick} (Bebê II — linha ${chosenMeta.name}) nasceu no seu Digivice! Cuide por 24h + 6 cuidados para evoluir para Novato.`, 'success');
   };
 
   // =========================================================================
@@ -38357,7 +38378,7 @@ function DigiviceVpetSection({
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-slate-950 border border-cyan-500/40 text-cyan-200">
               {vpetSnapshot.isBaby2
-                ? `🍼 Maturação: ${Math.min(72, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/72h • ${vpetSnapshot.baby2Progress.careCount}/6 cuidados`
+                ? `🍼 Maturação: ${Math.min(VPET_BABY2_MIN_HOURS, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/${VPET_BABY2_MIN_HOURS}h • ${vpetSnapshot.baby2Progress.careCount}/6 cuidados`
                 : vpetSnapshot.level >= 20
                   ? `${vpetSnapshot.xp} XP • Nível Máximo!`
                   : `${vpetSnapshot.xp} / ${vpetSnapshot.levelInfo.nextReq} XP (${vpetSnapshot.levelInfo.pct}%)`}
@@ -39313,7 +39334,7 @@ function DigiviceVpetSection({
                   <Lock className="w-4 h-4 text-pink-300" /> Modo Bloqueado no Estágio Bebê II ({vpetSnapshot.nickname})
                 </div>
                 <p className="text-xs text-slate-200">
-                  {VPET_BABY2_BLOCKED_MSG} Progresso atual: <strong>{Math.min(72, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/72h</strong> e <strong>{vpetSnapshot.baby2Progress.careCount}/6 cuidados</strong>.
+                  {VPET_BABY2_BLOCKED_MSG} Progresso atual: <strong>{Math.min(VPET_BABY2_MIN_HOURS, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/{VPET_BABY2_MIN_HOURS}h</strong> e <strong>{vpetSnapshot.baby2Progress.careCount}/6 cuidados</strong>.
                 </p>
               </div>
               <button
@@ -39691,7 +39712,7 @@ function DigiviceVpetSection({
                   <Lock className="w-4 h-4 text-pink-300" /> Modo Bloqueado no Estágio Bebê II ({vpetSnapshot.nickname})
                 </div>
                 <p className="text-xs text-slate-200">
-                  {VPET_BABY2_BLOCKED_MSG} Progresso atual: <strong>{Math.min(72, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/72h</strong> e <strong>{vpetSnapshot.baby2Progress.careCount}/6 cuidados</strong>.
+                  {VPET_BABY2_BLOCKED_MSG} Progresso atual: <strong>{Math.min(VPET_BABY2_MIN_HOURS, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/{VPET_BABY2_MIN_HOURS}h</strong> e <strong>{vpetSnapshot.baby2Progress.careCount}/6 cuidados</strong>.
                 </p>
               </div>
               <button
@@ -40207,7 +40228,7 @@ function DigiviceVpetSection({
                   <Lock className="w-4 h-4 text-pink-300" /> Modo Bloqueado no Estágio Bebê II ({vpetSnapshot.nickname})
                 </div>
                 <p className="text-xs text-slate-200">
-                  {VPET_BABY2_BLOCKED_MSG} Progresso atual: <strong>{Math.min(72, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/72h</strong> e <strong>{vpetSnapshot.baby2Progress.careCount}/6 cuidados</strong>.
+                  {VPET_BABY2_BLOCKED_MSG} Progresso atual: <strong>{Math.min(VPET_BABY2_MIN_HOURS, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/{VPET_BABY2_MIN_HOURS}h</strong> e <strong>{vpetSnapshot.baby2Progress.careCount}/6 cuidados</strong>.
                 </p>
               </div>
               <button
@@ -40759,7 +40780,7 @@ function DigiviceVpetSection({
                   <Lock className="w-4 h-4 text-pink-300" /> Modo Bloqueado no Estágio Bebê II ({vpetSnapshot.nickname})
                 </div>
                 <p className="text-xs text-slate-200">
-                  {VPET_BABY2_BLOCKED_MSG} Progresso atual: <strong>{Math.min(72, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/72h</strong> e <strong>{vpetSnapshot.baby2Progress.careCount}/6 cuidados</strong>.
+                  {VPET_BABY2_BLOCKED_MSG} Progresso atual: <strong>{Math.min(VPET_BABY2_MIN_HOURS, Math.floor(vpetSnapshot.baby2Progress.hoursElapsed))}h/{VPET_BABY2_MIN_HOURS}h</strong> e <strong>{vpetSnapshot.baby2Progress.careCount}/6 cuidados</strong>.
                 </p>
               </div>
               <button
@@ -41129,7 +41150,7 @@ function DigiviceVpetSection({
                         </div>
                         <div className="text-[10px] font-bold text-sky-300 mt-0.5">
                           {sp.isBaby2
-                            ? `🍼 Bebê II • ${sp.baby2Progress.overallPct}% (${Math.min(72, Math.floor(sp.baby2Progress.hoursElapsed))}h/72h • ${sp.baby2Progress.careCount}/6)`
+                            ? `🍼 Bebê II • ${sp.baby2Progress.overallPct}% (${Math.min(VPET_BABY2_MIN_HOURS, Math.floor(sp.baby2Progress.hoursElapsed))}h/${VPET_BABY2_MIN_HOURS}h • ${sp.baby2Progress.careCount}/6)`
                             : `Nv.${sp.level} • Poder ${sp.powerScore} • ⚡${sp.energy}% • 🏆 ${sp.battleWins}`}
                         </div>
                       </div>
