@@ -3216,20 +3216,51 @@ const isValidImageUrl = (url) => {
   return u.startsWith('http://') || u.startsWith('https://') || u.startsWith('data:image/');
 };
 
-// Converte links do Google Drive e limpa URLs da Wikia/Fandom para evitar imagens quebradas
+// Extrai o ID de arquivo de qualquer formato de link do Google Drive / Googleusercontent
+const extractGoogleDriveFileId = (rawUrl) => {
+  const u = String(rawUrl || '').trim();
+  if (!u) return '';
+  const m1 = u.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (m1) return m1[1];
+  const m2 = u.match(/drive\.google\.com\/(?:open|uc|thumbnail)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
+  if (m2) return m2[1];
+  const m3 = u.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/i);
+  if (m3) return m3[1];
+  const m4 = u.match(/drive\.usercontent\.google\.com\/download\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
+  if (m4) return m4[1];
+  return '';
+};
+
+// Converte links do Google Drive (thumbnail HD preserva transparência PNG e evita bloqueio 403) e limpa URLs da Wikia/Fandom
 const normalizeImageUrl = (rawUrl) => {
   let u = String(rawUrl || '').trim();
   if (!u) return '';
   if (u.startsWith('data:image/') || u.startsWith('/')) return u;
-  const driveFileMatch = u.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
-  if (driveFileMatch) return `https://lh3.googleusercontent.com/d/${driveFileMatch[1]}`;
-  const driveIdMatch = u.match(/drive\.google\.com\/(?:open|uc|thumbnail)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
-  if (driveIdMatch) return `https://lh3.googleusercontent.com/d/${driveIdMatch[1]}`;
+  const driveId = extractGoogleDriveFileId(u);
+  if (driveId) return `https://drive.google.com/thumbnail?id=${driveId}&sz=w1000`;
   // Limpa parâmetros quebrados de revisão da Fandom/Wikia (mantendo a imagem limpa)
   if (/static\.wikia\.nocookie\.net/i.test(u) && u.includes('/revision/latest')) {
     u = u.replace(/\/revision\/latest(?:\/[^?]*)?(?:\?.*)?$/i, '/revision/latest');
   }
   return u;
+};
+
+// Gera cadeia de URLs alternativas para links do Google Drive (caso um endpoint falhe no navegador)
+const buildImageUrlCandidates = (rawUrl) => {
+  const u = String(rawUrl || '').trim();
+  if (!u) return [];
+  if (u.startsWith('data:image/') || u.startsWith('/')) return [u];
+  const driveId = extractGoogleDriveFileId(u);
+  if (driveId) {
+    return [
+      `https://drive.google.com/thumbnail?id=${driveId}&sz=w1000`,
+      `https://lh3.googleusercontent.com/d/${driveId}=s1000`,
+      `https://lh3.googleusercontent.com/d/${driveId}`,
+      `https://drive.usercontent.google.com/download?id=${driveId}&export=view`
+    ];
+  }
+  const normalized = normalizeImageUrl(u);
+  return normalized ? [normalized] : [];
 };
 
 // Gera o nome de arquivo padrão para sprites em public/tokens/<slug>.png
@@ -4553,21 +4584,35 @@ const parseDigispiritCatalogSheetCSV = (csvText, stageId = 'h_spirit') => {
   return items;
 };
 
-// Parser da aba opcional "TOKENS" na planilha do Bestiário (Coluna A: Nome | Coluna B: Link Drive/PNG)
+// Parser da aba "TOKENS" do Bestiário (Coluna A: Nome | Coluna B: Token Normal | Coluna C: Token X-Antibody)
 const parseBestiaryTokensTabCSV = (csvText) => {
   const rows = parseCSV(csvText);
   const map = {};
   rows.forEach((r) => {
     const rawName = String(r[0] || '').trim();
     const rawUrl = String(r[1] || '').trim();
-    if (!rawName || !rawUrl) return;
+    const rawUrlX = String(r[2] || '').trim();
+    if (!rawName) return;
     const normName = normalizeText(rawName);
-    if (['NOME', 'DIGIMON', 'CRIATURA', 'TOKEN'].includes(normName)) return;
-    if (isValidImageUrl(rawUrl) || rawUrl.startsWith('/')) {
+    if (['NOME', 'DIGIMON', 'CRIATURA', 'TOKEN', 'TOKENS'].includes(normName)) return;
+    const slug = slugifyTokenName(rawName);
+
+    if (rawUrl && (isValidImageUrl(rawUrl) || rawUrl.startsWith('/'))) {
       const cleanUrl = normalizeImageUrl(rawUrl);
       map[normName] = cleanUrl;
-      const slug = slugifyTokenName(rawName);
       if (slug) map[slug] = cleanUrl;
+    }
+    if (rawUrlX && (isValidImageUrl(rawUrlX) || rawUrlX.startsWith('/'))) {
+      const cleanUrlX = normalizeImageUrl(rawUrlX);
+      const baseNorm = normalizeText(stripAnticorpoXName(rawName) || rawName);
+      const baseSlug = slugifyTokenName(baseNorm);
+      map[`${baseNorm} X`] = cleanUrlX;
+      map[`${baseNorm} (X)`] = cleanUrlX;
+      map[`${baseNorm} X-ANTIBODY`] = cleanUrlX;
+      if (baseSlug) {
+        map[`${baseSlug}x`] = cleanUrlX;
+        map[`${baseSlug}_x`] = cleanUrlX;
+      }
     }
   });
   return map;
@@ -6137,6 +6182,22 @@ const DIGIMON_IMAGE_ALIASES = {
   YUKIDARUMON: ['Yukidarumon', 'Frigimon'],
   ORGEMON: ['Ogremon'],
   GOBURIMON: ['Goblimon', 'Goburimon'],
+  GOBLIMON: ['Goblimon', 'Goburimon'],
+  GOTTSUMON: ['Gotsumon', 'Gottsumon'],
+  GOTSUMON: ['Gotsumon', 'Gottsumon'],
+  SCUMON: ['Sukamon', 'Scumon'],
+  SUKAMON: ['Sukamon', 'Scumon'],
+  PLATINUMSCUMON: ['PlatinumSukamon', 'PlatinumScumon'],
+  PLATINUMSUKAMON: ['PlatinumSukamon', 'PlatinumScumon'],
+  CANDMON: ['Candlemon', 'Candmon'],
+  CANDLEMON: ['Candlemon', 'Candmon'],
+  TYUMON: ['Chuumon', 'Tyumon'],
+  CHUUMON: ['Chuumon', 'Tyumon'],
+  MUSHMON: ['Mushroomon', 'Mushmon'],
+  MUSHROOMON: ['Mushroomon', 'Mushmon'],
+  DRACUMON: ['Dracmon', 'Dracumon'],
+  DRACMON: ['Dracmon', 'Dracumon'],
+  TOYAGUMON: ['ToyAgumon', 'Toy Agumon'],
   PICODEVIMON: ['PicoDevimon', 'DemiDevimon'],
   DEMIDEVIMON: ['PicoDevimon', 'DemiDevimon']
 };
@@ -8166,8 +8227,24 @@ export default function App() {
   const syncBestiary = useCallback(async (silent = false) => {
     setIsSyncingBestiary(true);
     try {
-      const tokensTabUrl = `https://docs.google.com/spreadsheets/d/${BESTIARY_SPREADSHEET_ID}/gviz/tq?tqx=out:csv&headers=0&sheet=TOKENS&_t=${Date.now()}`;
-      const [tabResults, tokensTabRes] = await Promise.all([
+      const fetchTokensTabFromSheet = async (spreadsheetId) => {
+        const tabNames = ['TOKENS', 'Tokens', 'tokens', 'TOKEN'];
+        for (const tName of tabNames) {
+          try {
+            const u = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tName)}&_t=${Date.now()}`;
+            const resp = await fetch(u);
+            if (!resp.ok) continue;
+            const txt = await resp.text();
+            const parsed = parseBestiaryTokensTabCSV(txt);
+            if (Object.keys(parsed).length > 0) return parsed;
+          } catch {
+            // tenta próximo nome de aba
+          }
+        }
+        return {};
+      };
+
+      const [tabResults, bestiaryTokensMap, catalogTokensMap] = await Promise.all([
         Promise.allSettled(
           BESTIARY_TABS.map((tab) => {
             const url = `https://docs.google.com/spreadsheets/d/${BESTIARY_SPREADSHEET_ID}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tab.sheet)}&_t=${Date.now()}`;
@@ -8176,28 +8253,41 @@ export default function App() {
               .then((text) => parseBestiarySheetCSV(text, tab.label, tab.defaultSize));
           })
         ),
-        fetch(tokensTabUrl)
-          .then((r) => (r.ok ? r.text() : ''))
-          .then((text) => parseBestiaryTokensTabCSV(text))
-          .catch(() => ({}))
+        fetchTokensTabFromSheet(BESTIARY_SPREADSHEET_ID),
+        fetchTokensTabFromSheet(DIGIMON_CATALOG_SPREADSHEET_ID)
       ]);
 
-      const tokenMap = tokensTabRes || {};
+      const tokenMap = { ...(catalogTokensMap || {}), ...(bestiaryTokensMap || {}) };
+      const lookupTokenInMap = (rawName, wantX = false) => {
+        const baseClean = stripAnticorpoXName(rawName) || rawName;
+        const baseSlug = slugifyTokenName(baseClean);
+        const aliasKey = baseSlug.toUpperCase();
+        const candNames = [baseClean, ...(DIGIMON_IMAGE_ALIASES[aliasKey] || [])];
+        for (const cand of candNames) {
+          const n = normalizeText(cand);
+          const s = slugifyTokenName(cand);
+          if (!wantX) {
+            if (tokenMap[n]) return tokenMap[n];
+            if (s && tokenMap[s]) return tokenMap[s];
+          } else {
+            const hit =
+              tokenMap[`${n} X`] ||
+              tokenMap[`${n} (X)`] ||
+              tokenMap[`${n} X-ANTIBODY`] ||
+              tokenMap[`${n} (X-ANTIBODY)`] ||
+              (s ? (tokenMap[`${s}x`] || tokenMap[`${s}_x`]) : '');
+            if (hit) return hit;
+          }
+        }
+        return '';
+      };
+
       const merged = [];
       tabResults.forEach((res) => {
         if (res.status === 'fulfilled' && Array.isArray(res.value)) {
           res.value.forEach((cr) => {
-            const baseNorm = normalizeText(cr.name);
-            const baseSlug = slugifyTokenName(cr.name);
-            const mappedToken = tokenMap[baseNorm] || tokenMap[baseSlug] || cr.tokenPhoto || '';
-            const mappedTokenX =
-              tokenMap[`${baseNorm} X`] ||
-              tokenMap[`${baseNorm} (X)`] ||
-              tokenMap[`${baseNorm} X-ANTIBODY`] ||
-              tokenMap[`${baseNorm} (X-ANTIBODY)`] ||
-              tokenMap[`${baseSlug}x`] ||
-              tokenMap[`${baseSlug}_x`] ||
-              '';
+            const mappedToken = lookupTokenInMap(cr.name, false) || cr.tokenPhoto || '';
+            const mappedTokenX = lookupTokenInMap(cr.name, true) || '';
             merged.push({ ...cr, tokenPhoto: mappedToken, tokenPhotoX: mappedTokenX });
           });
         }
@@ -8207,11 +8297,12 @@ export default function App() {
         const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
         setBestiaryLastSync(now);
         const linkedTokensCount = merged.filter((c) => Boolean(c.tokenPhoto)).length;
+        const linkedXCount = merged.filter((c) => Boolean(c.tokenPhotoX)).length;
         if (!silent) {
-          showToast(
-            `Bestiário sincronizado: ${merged.length} criaturas${linkedTokensCount > 0 ? ` (${linkedTokensCount} com token customizado)` : ''}!`,
-            'success'
-          );
+          const tokMsg = linkedTokensCount > 0 || linkedXCount > 0
+            ? ` (${linkedTokensCount} tokens${linkedXCount > 0 ? ` + ${linkedXCount} X` : ''})`
+            : '';
+          showToast(`Bestiário sincronizado: ${merged.length} criaturas${tokMsg}!`, 'success');
         }
       } else if (!silent) {
         showToast('Não foi possível ler criaturas do Bestiário agora.', 'error');
@@ -25055,18 +25146,20 @@ function TokenAvatar({
   name, photo, isDigimon = false, isAnticorpoX = false, pixelated = false,
   standee = false, color = '#22d3ee', isSelected = false, isHiddenByFog = false
 }) {
-  const normalizedPhoto = normalizeImageUrl(photo);
+  const explicitCandidates = useMemo(() => buildImageUrlCandidates(photo), [photo]);
+  const [candidateIdx, setCandidateIdx] = useState(0);
   const [localPixelSrc, setLocalPixelSrc] = useState('');
   const [apiPhoto, setApiPhoto] = useState('');
-  const [photoFailed, setPhotoFailed] = useState(false);
 
   useEffect(() => {
-    setPhotoFailed(false);
-  }, [normalizedPhoto]);
+    setCandidateIdx(0);
+  }, [photo]);
+
+  const currentExplicitSrc = explicitCandidates[candidateIdx] || '';
+  const explicitOk = Boolean(currentExplicitSrc && (isValidImageUrl(currentExplicitSrc) || currentExplicitSrc.startsWith('/')));
 
   useEffect(() => {
-    const hasExplicitPhoto = (isValidImageUrl(normalizedPhoto) || normalizedPhoto.startsWith('/')) && !photoFailed;
-    if (hasExplicitPhoto) {
+    if (explicitOk) {
       setLocalPixelSrc('');
       setApiPhoto('');
       return;
@@ -25140,11 +25233,15 @@ function TokenAvatar({
     })();
 
     return () => { cancelled = true; };
-  }, [name, normalizedPhoto, photoFailed, isDigimon, isAnticorpoX]);
+  }, [name, explicitOk, isDigimon, isAnticorpoX]);
 
-  const explicitOk = (isValidImageUrl(normalizedPhoto) || normalizedPhoto.startsWith('/')) && !photoFailed;
-  const src = explicitOk ? normalizedPhoto : (localPixelSrc || apiPhoto);
+  const src = explicitOk ? currentExplicitSrc : (localPixelSrc || apiPhoto);
   const usePixelated = Boolean(pixelated || localPixelSrc);
+  const handleImgError = () => {
+    if (explicitOk) {
+      setCandidateIdx((prev) => prev + 1);
+    }
+  };
 
   if (src) {
     if (standee) {
@@ -25156,8 +25253,9 @@ function TokenAvatar({
         <img
           src={src}
           alt={name}
+          referrerPolicy="no-referrer"
           draggable={false}
-          onError={() => { if (explicitOk) setPhotoFailed(true); }}
+          onError={handleImgError}
           className="w-full h-full object-contain object-bottom pointer-events-none select-none"
           style={{
             imageRendering: usePixelated ? 'pixelated' : 'auto',
@@ -25170,8 +25268,9 @@ function TokenAvatar({
       <img
         src={src}
         alt={name}
+        referrerPolicy="no-referrer"
         draggable={false}
-        onError={() => { if (explicitOk) setPhotoFailed(true); }}
+        onError={handleImgError}
         className={`w-full h-full pointer-events-none select-none ${usePixelated ? 'object-contain p-0.5' : 'object-cover'}`}
         style={usePixelated ? { imageRendering: 'pixelated' } : undefined}
       />
@@ -28607,7 +28706,20 @@ function TacticalBoard({
   const getLiveTokenView = useCallback((tk) => {
     if (!tk) return tk;
     const linked = resolveTokenLinkedSheet(tk);
-    if (!linked) return tk;
+    if (!linked) {
+      if (tk.linkedKind === 'bestiary' || tk.bestiaryData) {
+        const liveBest = resolveTokenBestiaryData(tk);
+        if (liveBest) {
+          const isX = Boolean(tk.xAntibodyData?.isX || tk.isAnticorpoX);
+          const liveBestPhoto = isX ? (liveBest.tokenPhotoX || '') : (liveBest.tokenPhoto || '');
+          const hasManualUpload = String(tk.photo || '').startsWith('data:image/');
+          if (liveBestPhoto && !hasManualUpload && tk.photo !== liveBestPhoto) {
+            return { ...tk, photo: liveBestPhoto, isPixelToken: true };
+          }
+        }
+      }
+      return tk;
+    }
     const sheetSys = getEntitySistema(linked);
     const stats = computeSheetTokenStats(linked, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
     const isOwner = !linked.ownerId || linked.ownerId === user?.uid;
@@ -28637,7 +28749,7 @@ function TacticalBoard({
       showPvin: Boolean(stats.showPvin),
       conditions: mergeUniqueConditions(stats.conditions, tk.conditions)
     };
-  }, [resolveTokenLinkedSheet, user]);
+  }, [resolveTokenLinkedSheet, resolveTokenBestiaryData, user]);
 
   // Atualização Bidirecional: editar PV, PVT ou PVin na barra do token também atualiza a Ficha vinculada!
   const handleUpdateTokenVitals = useCallback((rawTk, patch) => {
@@ -32798,7 +32910,7 @@ function TacticalBoard({
                   </>
                 ) : (
                   <span className="text-slate-400">
-                    Salve sprites X em <code className="px-1 py-0.2 rounded bg-slate-900 text-fuchsia-300 font-mono">public/tokens/x/&lt;nome&gt;.png</code> ou na aba <strong className="text-rose-200">TOKENS</strong> como <strong className="text-white">Nome X</strong>.
+                    Salve sprites X na <strong className="text-fuchsia-300">Coluna C</strong> da aba <strong className="text-rose-200">TOKENS</strong> (ou em <code className="px-1 py-0.2 rounded bg-slate-900 text-fuchsia-300 font-mono">public/tokens/x/&lt;nome&gt;.png</code>).
                   </span>
                 )}
               </div>
