@@ -3398,13 +3398,61 @@ const computeBossStats = ({ baseHpMax = 30, baseXp = 0, isBoss = false, numPlaye
   };
 };
 
-const applyBossDamageFormula = (formulaStr, isBoss = false) => {
+const applyBossDamageFormula = (formulaStr, isBoss = false, extraDice = 0) => {
   const raw = String(formulaStr || '').trim();
-  if (!isBoss || !raw) return raw;
+  const totalExtra = (isBoss ? 1 : 0) + Math.max(0, Math.floor(Number(extraDice) || 0));
+  if (totalExtra <= 0 || !raw) return raw;
   return raw.replace(/(\d*)\s*d\s*(\d+)/i, (_, cnt, sides) => {
     const baseCount = Math.max(1, parseInt(cnt || '1', 10));
-    return `${baseCount + 1}d${sides}`;
+    return `${baseCount + totalExtra}d${sides}`;
   });
+};
+
+// Helpers Oficiais de Evolução Anticorpo X (X-Antibody) para o Bestiário do VTT
+const stripAnticorpoXName = (rawName) =>
+  String(rawName || '')
+    .replace(/\s*\((?:X|X-Antibody)\)\s*$/i, '')
+    .replace(/\s+(?:X|X-Antibody)$/i, '')
+    .trim();
+
+const formatAnticorpoXName = (rawName, isX = false) => {
+  const base = stripAnticorpoXName(rawName) || String(rawName || '').trim();
+  return isX ? `${base} (X)` : base;
+};
+
+const isBestiarySpecialAttack = (atk, atkIdx = 0) => {
+  if (atkIdx > 0) return true;
+  const cdNorm = normalizeText(atk?.cooldown || '');
+  return Boolean(cdNorm && !/^[-–—0]+$/.test(cdNorm) && !cdNorm.includes('SEM'));
+};
+
+const computeBestiaryXStats = (bestiaryData, xData = null) => {
+  const baseAttrs = {
+    forca: Number(bestiaryData?.attrs?.forca) || 0,
+    espirito: Number(bestiaryData?.attrs?.espirito) || 0,
+    agilidade: Number(bestiaryData?.attrs?.agilidade) || 0,
+    resistencia: Number(bestiaryData?.attrs?.resistencia) || 0
+  };
+  const isX = Boolean(xData?.isX);
+  const validAttr = ['forca', 'espirito', 'agilidade', 'resistencia'].includes(xData?.attrBonus)
+    ? xData.attrBonus
+    : 'forca';
+  const attrs = { ...baseAttrs };
+  if (isX) {
+    attrs[validAttr] = (attrs[validAttr] || 0) + 3;
+  }
+  const baseArmor = Number(bestiaryData?.armor) || 12;
+  const baseCd = Number(bestiaryData?.cd) || 12;
+  return {
+    isX,
+    attrBonus: validAttr,
+    attrLabel: ({ forca: 'FOR', espirito: 'ESP', agilidade: 'AGI', resistencia: 'RES' })[validAttr] || 'FOR',
+    attrs,
+    armor: baseArmor + (isX && validAttr === 'agilidade' ? 3 : 0),
+    cd: baseCd + (isX && validAttr === 'espirito' ? 3 : 0),
+    specialExtraDice: isX ? 2 : 0,
+    immunities: isX ? ANTICORPO_X_IMMUNITIES : []
+  };
 };
 
 const getBestiaryAttackCooldownInfo = (atk, atkIdx = 0) => {
@@ -8139,8 +8187,18 @@ export default function App() {
       tabResults.forEach((res) => {
         if (res.status === 'fulfilled' && Array.isArray(res.value)) {
           res.value.forEach((cr) => {
-            const mappedToken = tokenMap[normalizeText(cr.name)] || tokenMap[slugifyTokenName(cr.name)] || cr.tokenPhoto || '';
-            merged.push({ ...cr, tokenPhoto: mappedToken });
+            const baseNorm = normalizeText(cr.name);
+            const baseSlug = slugifyTokenName(cr.name);
+            const mappedToken = tokenMap[baseNorm] || tokenMap[baseSlug] || cr.tokenPhoto || '';
+            const mappedTokenX =
+              tokenMap[`${baseNorm} X`] ||
+              tokenMap[`${baseNorm} (X)`] ||
+              tokenMap[`${baseNorm} X-ANTIBODY`] ||
+              tokenMap[`${baseNorm} (X-ANTIBODY)`] ||
+              tokenMap[`${baseSlug}x`] ||
+              tokenMap[`${baseSlug}_x`] ||
+              '';
+            merged.push({ ...cr, tokenPhoto: mappedToken, tokenPhotoX: mappedTokenX });
           });
         }
       });
@@ -9809,18 +9867,40 @@ export default function App() {
     }
   }, [activeCampaign, user, isGM, activeScene, boardScenes, gmLabel, writeVttState, showToast]);
 
-  const handleCreateScene = useCallback(async (sceneName) => {
+  const handleCreateScene = useCallback(async (sceneInput) => {
     if (!activeCampaign || !user || !db || !isGM) return false;
-    const cleanName = String(sceneName || '').trim() || `Cena ${boardScenes.length + 1}`;
+    const isObj = Boolean(sceneInput && typeof sceneInput === 'object');
+    const cleanName = String(isObj ? sceneInput.name : sceneInput || '').trim() || `Cena ${boardScenes.length + 1}`;
     const now = Date.now();
     const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const newSceneId = `scene-${now}-${Math.floor(Math.random() * 999)}`;
+    const initMapImage = isObj ? String(sceneInput.mapImage || '') : '';
+    const initMapAspect = isObj ? (Number(sceneInput.mapAspect) || 0) : 0;
+    const initFogEnabled = isObj ? Boolean(sceneInput.fogEnabled) : false;
+    const initVisionRadius = isObj ? Math.max(1, Math.min(12, Number(sceneInput.visionRadius) || 4)) : 4;
+
     const newScene = createDefaultScene({
       id: newSceneId,
       name: cleanName,
+      mapImage: initMapImage,
+      mapAspect: initMapAspect,
+      showGrid: isObj && sceneInput.showGrid !== undefined ? Boolean(sceneInput.showGrid) : true,
+      gridType: isObj && sceneInput.gridType ? sceneInput.gridType : 'isometric',
+      gridSize: isObj ? Math.max(24, Math.min(180, Number(sceneInput.gridSize) || 60)) : 60,
+      cols: isObj ? Math.max(6, Math.min(60, Number(sceneInput.cols) || 20)) : 20,
+      rows: isObj ? Math.max(6, Math.min(60, Number(sceneInput.rows) || 14)) : 14,
+      gridColor: isObj && sceneInput.gridColor ? sceneInput.gridColor : '#ffffff',
+      gridOpacity: isObj && sceneInput.gridOpacity !== undefined ? Number(sceneInput.gridOpacity) : 0.35,
+      fogEnabled: initFogEnabled,
+      fogPersist: true,
+      visionRadius: initVisionRadius,
+      revealedCells: [],
       createdAt: now,
       updatedAt: now
     });
+
+    const metaPayload = { ...newScene };
+    delete metaPayload.mapImage;
 
     setBoardScenes((prev) => [...prev, newScene]);
     try {
@@ -9837,16 +9917,63 @@ export default function App() {
           userId: user.uid,
           actorName: gmLabel,
           deleted: false,
-          ...newScene
+          ...metaPayload
         })
       );
       latestSceneMetaDocIdsRef.current[newSceneId] = metaDocId;
+
+      if (initMapImage) {
+        const mapDocId = `__scmap_${now + 1}-${Math.floor(Math.random() * 9999)}`;
+        await setDoc(
+          doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', mapDocId),
+          sanitizeForFirestore({
+            id: mapDocId,
+            type: 'board_scene_map',
+            sceneId: newSceneId,
+            title: `Mapa: ${cleanName}`,
+            detail: 'Mapa inicial da cena',
+            time,
+            createdAt: now + 1,
+            updatedAt: now + 1,
+            userId: user.uid,
+            actorName: gmLabel,
+            mapImage: initMapImage,
+            mapAspect: initMapAspect
+          })
+        );
+        latestSceneMapDocIdsRef.current[newSceneId] = mapDocId;
+      }
+
+      if (initFogEnabled) {
+        const fogDocId = `__scfog_${now + 2}-${Math.floor(Math.random() * 9999)}`;
+        await setDoc(
+          doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', fogDocId),
+          sanitizeForFirestore({
+            id: fogDocId,
+            type: 'board_scene_fog',
+            sceneId: newSceneId,
+            title: `Névoa: ${cleanName}`,
+            detail: 'Névoa inicial da cena',
+            time,
+            createdAt: now + 2,
+            updatedAt: now + 2,
+            userId: user.uid,
+            actorName: gmLabel,
+            fogEnabled: true,
+            fogPersist: true,
+            visionRadius: initVisionRadius,
+            revealedCells: []
+          })
+        );
+        latestSceneFogDocIdsRef.current[newSceneId] = fogDocId;
+      }
+
       await writeVttState(newSceneId, playersCanMove);
-      showToast(`Cena "${cleanName}" criada e ativada para a mesa!`, 'success');
+      showToast(`Cena "${cleanName}" criada${initMapImage ? ' com mapa & grade' : ''} e ativada para a mesa!`, 'success');
       return true;
     } catch (err) {
       console.error('Erro ao criar cena:', err);
-      showToast('Não foi possível criar a cena.', 'error');
+      showToast(`Não foi possível criar a cena (${err?.code || 'tamanho/permissão'}).`, 'error');
       return false;
     }
   }, [activeCampaign, user, isGM, boardScenes.length, gmLabel, playersCanMove, writeVttState, showToast]);
@@ -10024,20 +10151,30 @@ export default function App() {
     }
   }, [activeCampaign, user, activeScene, boardInitiatives, currentActorName, addLog, showToast]);
 
-  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro (suporta Modo Chefão/Boss + TR!)
-  const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit', creatureInfo = null, tokenObj = null) => {
+  // Rolagem direta de Ataque / Dano de uma criatura do Bestiário no Tabuleiro (suporta Boss + Anticorpo X + TR!)
+  const handleRollBestiaryAction = useCallback((monsterName, atk, kind = 'hit', creatureInfo = null, tokenObj = null, atkIdxOverride = null) => {
     const isBoss = Boolean(tokenObj?.bossData?.isBoss || creatureInfo?.isBoss);
+    const isX = Boolean(tokenObj?.xAntibodyData?.isX || tokenObj?.isAnticorpoX);
+    const xStats = computeBestiaryXStats(creatureInfo, tokenObj?.xAntibodyData);
+    const atkList = Array.isArray(creatureInfo?.attacks) ? creatureInfo.attacks : [];
+    const resolvedAtkIdx = atkIdxOverride !== null && atkIdxOverride !== undefined
+      ? Number(atkIdxOverride)
+      : Math.max(0, atkList.findIndex((a) => (a.id && atk?.id && a.id === atk.id) || a.name === atk?.name));
+    const isXSpecial = isX && isBestiarySpecialAttack(atk, resolvedAtkIdx);
+    const prefixTag = `${isBoss ? '👑 ' : ''}${isX ? '🧬 ' : ''}`;
+    const roleTag = isBoss && isX ? '👑 Boss • 🧬 X-Antibody' : isBoss ? '👑 Boss' : isX ? '🧬 X-Antibody' : 'Bestiário';
+
     const saveInfo = extractSavingThrowInfo(
       atk,
-      Number(creatureInfo?.cd) || 12,
-      creatureInfo?.attrs || null,
+      xStats.cd,
+      xStats.attrs,
       parseNum(creatureInfo?.proficiency, 2)
     );
     if (kind === 'hit') {
       const parsed = parseBestiaryRollFormula(atk.rollFormula || '1d20+2');
       setHitRollModal({
-        title: `${isBoss ? '👑 ' : ''}${monsterName}: ${atk.name} (Acerto)`,
-        sourceLabel: `${isBoss ? 'Chefão (Boss)' : 'Bestiário'} • ${monsterName}`,
+        title: `${prefixTag}${monsterName}: ${atk.name} (Acerto)`,
+        sourceLabel: `${roleTag} • ${monsterName}`,
         attrLabel: atk.rollFormula || `1d20${formatMod(parsed.bonus)}`,
         baseBonus: parsed.bonus,
         sides: parsed.sides || 20,
@@ -10052,12 +10189,14 @@ export default function App() {
       const creatureElem = creatureInfo?.element || 'Neutro';
       setDamageRollModal({
         source: 'bestiary',
-        sourceLabel: `${isBoss ? '👑 Boss' : 'Bestiário'} • ${monsterName}`,
-        monsterName: `${isBoss ? '👑 ' : ''}${monsterName}`,
+        sourceLabel: `${roleTag} • ${monsterName}`,
+        monsterName: `${prefixTag}${monsterName}`,
         digimonType: creatureType,
         digimonElement: creatureElem,
         attrBonus: parsed.bonus,
         ruinBonus: 0,
+        isAnticorpoX: isX,
+        xDiceBonus: isXSpecial ? 2 : 0,
         bossDiceBonus: isBoss ? 1 : 0,
         isBoss,
         pvinCurrent: 0,
@@ -24913,7 +25052,7 @@ const getCellsInRadius = (centerX, centerY, radius, cols, rows) => {
 };
 
 function TokenAvatar({
-  name, photo, isDigimon = false, pixelated = false,
+  name, photo, isDigimon = false, isAnticorpoX = false, pixelated = false,
   standee = false, color = '#22d3ee', isSelected = false, isHiddenByFog = false
 }) {
   const normalizedPhoto = normalizeImageUrl(photo);
@@ -24941,52 +25080,67 @@ function TokenAvatar({
     }
 
     let cancelled = false;
-    const slug = slugifyTokenName(clean);
-    const key = normalizeText(clean);
+    const wantX = Boolean(isAnticorpoX || /\(X\)|\bX-Antibody\b/i.test(clean));
+    const baseClean = stripAnticorpoXName(clean) || clean;
+    const baseSlug = slugifyTokenName(baseClean);
 
-    const loadDigiApiFallback = () => {
-      if (cancelled) return;
-      resolveDigimonImage(clean).then((img) => {
-        if (!cancelled && img) setApiPhoto(img);
-      });
-    };
+    const probeLocalUrl = (url) => new Promise((resolve) => {
+      const cached = localPixelTokenCache[url];
+      if (cached === 'ok') { resolve(true); return; }
+      if (cached === 'missing') { resolve(false); return; }
+      const img = new Image();
+      img.onload = () => { localPixelTokenCache[url] = 'ok'; resolve(true); };
+      img.onerror = () => { localPixelTokenCache[url] = 'missing'; resolve(false); };
+      img.src = url;
+    });
 
-    // 1. Tenta automaticamente /tokens/<slug>.png (pasta public/tokens/ do projeto!)
-    if (slug) {
-      const localUrl = `/tokens/${slug}.png`;
-      const cachedStatus = localPixelTokenCache[slug];
-      if (cachedStatus === 'ok') {
-        setLocalPixelSrc(localUrl);
-        setApiPhoto('');
-        return;
-      }
-      if (cachedStatus === 'missing') {
-        setLocalPixelSrc('');
-        loadDigiApiFallback();
-        return;
-      }
-      const probe = new Image();
-      probe.onload = () => {
-        localPixelTokenCache[slug] = 'ok';
-        if (!cancelled) {
-          setLocalPixelSrc(localUrl);
-          setApiPhoto('');
+    (async () => {
+      // 1. Modo Anticorpo X: procura primeiro em public/tokens/x/<slug>.png, depois _x.png / x.png, depois Digi-API X-Antibody
+      if (wantX && baseSlug) {
+        const xCandidates = [
+          `/tokens/x/${baseSlug}.png`,
+          `/tokens/${baseSlug}_x.png`,
+          `/tokens/${baseSlug}x.png`
+        ];
+        for (const url of xCandidates) {
+          const ok = await probeLocalUrl(url);
+          if (cancelled) return;
+          if (ok) {
+            setLocalPixelSrc(url);
+            setApiPhoto('');
+            return;
+          }
         }
-      };
-      probe.onerror = () => {
-        localPixelTokenCache[slug] = 'missing';
-        if (!cancelled) {
+        const xApiImg = await resolveDigimonImage(`${baseClean} (X-Antibody)`);
+        if (cancelled) return;
+        if (xApiImg) {
           setLocalPixelSrc('');
-          loadDigiApiFallback();
+          setApiPhoto(xApiImg);
+          return;
         }
-      };
-      probe.src = localUrl;
-    } else {
-      loadDigiApiFallback();
-    }
+      }
+
+      // 2. Forma normal (ou fallback se versão X ainda não existir): public/tokens/<slug>.png -> Digi-API
+      if (baseSlug) {
+        const normalUrl = `/tokens/${baseSlug}.png`;
+        const ok = await probeLocalUrl(normalUrl);
+        if (cancelled) return;
+        if (ok) {
+          setLocalPixelSrc(normalUrl);
+          setApiPhoto('');
+          return;
+        }
+      }
+
+      const normalApiImg = await resolveDigimonImage(baseClean);
+      if (!cancelled) {
+        setLocalPixelSrc('');
+        setApiPhoto(normalApiImg || '');
+      }
+    })();
 
     return () => { cancelled = true; };
-  }, [name, normalizedPhoto, photoFailed, isDigimon]);
+  }, [name, normalizedPhoto, photoFailed, isDigimon, isAnticorpoX]);
 
   const explicitOk = (isValidImageUrl(normalizedPhoto) || normalizedPhoto.startsWith('/')) && !photoFailed;
   const src = explicitOk ? normalizedPhoto : (localPixelSrc || apiPhoto);
@@ -26389,6 +26543,12 @@ function TokenMiniSheet({
     const hpPct = Math.round((hpCur / hpMax) * 100);
     const statusLabel = hpCur === 0 ? 'Derrotado' : hpPct <= 30 ? 'Crítico' : hpPct <= 65 ? 'Ferido' : 'Inteiro';
     const isBoss = Boolean(token.bossData?.isBoss);
+    const isX = Boolean(token.xAntibodyData?.isX || token.isAnticorpoX);
+    const xStats = computeBestiaryXStats(bestiaryData, {
+      isX,
+      attrBonus: token.xAntibodyData?.attrBonus || 'forca'
+    });
+    const baseCreatureName = token.xAntibodyData?.baseName || stripAnticorpoXName(token.name) || token.name;
     const bossPlayers = Math.max(1, Number(token.bossData?.numPlayers) || campaignPlayerCount || 4);
     const baseHp = Math.max(1, Number(token.bossData?.baseHpMax) || (isBoss ? Math.max(1, Math.round(hpMax / bossPlayers)) : hpMax));
     const baseXpNum = parseXpNumber(token.bossData?.baseXp ?? bestiaryData.xp);
@@ -26399,6 +26559,43 @@ function TokenMiniSheet({
     const resMax = Math.max(1, Number(token.bossData?.dataResistanceMax ?? 3));
     const activeCooldowns = token.cooldowns || {};
     const curFootprint = getTokenFootprint(token);
+
+    const handleToggleXAntibody = (nextX, nextAttrOverride = null) => {
+      const attrBonus = nextAttrOverride || token.xAntibodyData?.attrBonus || 'forca';
+      const basePhoto = token.xAntibodyData?.basePhoto ?? bestiaryData.tokenPhoto ?? (!isX ? (token.photo || '') : '');
+      const xPhoto = bestiaryData.tokenPhotoX || token.xAntibodyData?.xPhoto || '';
+      const nextName = formatAnticorpoXName(baseCreatureName, nextX);
+      const nextPhoto = nextX ? xPhoto : basePhoto;
+      const cleanedConditions = nextX
+        ? (token.conditions || []).filter((c) => !isConditionBlockedByAnticorpoX(c, true))
+        : (token.conditions || []);
+      const attrLbl = ({ forca: 'FOR', espirito: 'ESP', agilidade: 'AGI', resistencia: 'RES' })[attrBonus] || 'FOR';
+
+      onUpsertToken?.({
+        ...token,
+        name: nextName,
+        photo: nextPhoto,
+        isPixelToken: nextX ? Boolean(xPhoto) : Boolean(basePhoto),
+        isAnticorpoX: nextX,
+        color: isBoss ? '#f59e0b' : (nextX ? '#c026d3' : (token.xAntibodyData?.baseColor || '#f43f5e')),
+        conditions: cleanedConditions,
+        xAntibodyData: {
+          isX: nextX,
+          attrBonus,
+          baseName: baseCreatureName,
+          basePhoto,
+          xPhoto,
+          baseColor: token.xAntibodyData?.baseColor || (!isBoss && !isX ? (token.color || '#f43f5e') : '#f43f5e')
+        }
+      });
+      if (nextX && !isX) {
+        onAddLog?.({
+          type: 'evo',
+          title: `🧬 EVOLUÇÃO ANTICORPO X: ${nextName}`,
+          detail: `Potencial Latente (+3 ${attrLbl}) | Ataques Especiais +2 dados & Ignoram Resistência Elemental | Imune a Atordoado e Congelado/Paralisado.`
+        });
+      }
+    };
 
     const handleToggleBossMode = (nextBoss, nextPlayersOverride = null) => {
       const players = Math.max(1, Math.min(12, Number(nextPlayersOverride ?? bossPlayers) || 4));
@@ -26451,20 +26648,22 @@ function TokenMiniSheet({
     };
 
     return (
-      <div className={`absolute top-3 ${cornerClass} z-30 w-[330px] sm:w-[375px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-6.25rem)] bg-[#070b14]/95 backdrop-blur-xl border ${isBoss ? 'border-amber-400/75 shadow-amber-950/60' : 'border-rose-500/55'} rounded-2xl shadow-2xl shadow-black/70 flex flex-col overflow-hidden`}>
-        <div className={`shrink-0 px-3 py-2.5 bg-gradient-to-r ${isBoss ? 'from-amber-950/75 via-rose-950/65 to-slate-900 border-amber-400/40' : 'from-slate-900 via-rose-950/45 to-slate-900 border-rose-500/30'} border-b flex items-center justify-between gap-2`}>
+      <div className={`absolute top-3 ${cornerClass} z-30 w-[330px] sm:w-[375px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-6.25rem)] bg-[#070b14]/95 backdrop-blur-xl border ${isBoss ? 'border-amber-400/75 shadow-amber-950/60' : isX ? 'border-fuchsia-400/75 shadow-fuchsia-950/60' : 'border-rose-500/55'} rounded-2xl shadow-2xl shadow-black/70 flex flex-col overflow-hidden`}>
+        <div className={`shrink-0 px-3 py-2.5 bg-gradient-to-r ${isBoss ? 'from-amber-950/75 via-rose-950/65 to-slate-900 border-amber-400/40' : isX ? 'from-fuchsia-950/75 via-purple-950/65 to-slate-900 border-fuchsia-400/40' : 'from-slate-900 via-rose-950/45 to-slate-900 border-rose-500/30'} border-b flex items-center justify-between gap-2`}>
           <div className="flex items-center gap-2 min-w-0">
             <div
               className="w-9 h-9 rounded-full overflow-hidden bg-slate-900 flex items-center justify-center shrink-0"
-              style={{ border: `2px solid ${isBoss ? '#fbbf24' : (token.color || '#f43f5e')}` }}
+              style={{ border: `2px solid ${isBoss ? '#fbbf24' : isX ? '#e879f9' : (token.color || '#f43f5e')}` }}
             >
-              <TokenAvatar name={token.name} photo={token.photo} isDigimon pixelated={Boolean(token.isPixelToken)} />
+              <TokenAvatar name={token.name} photo={token.photo} isDigimon isAnticorpoX={isX} pixelated={Boolean(token.isPixelToken)} />
             </div>
             <div className="min-w-0">
               <div className="text-xs font-black text-white truncate flex items-center gap-1">
                 {isBoss && <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                {isX && <Dna className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />}
                 <span className="truncate">{token.name}</span>
                 {isBoss && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black shrink-0">BOSS</span>}
+                {isX && <span className="text-[9px] px-1.5 py-0.5 rounded bg-fuchsia-500 text-white font-black shrink-0">X</span>}
               </div>
               <div className="text-[10px] text-rose-300 truncate">
                 {isGM ? `${bestiaryData.stage} • ND ${bestiaryData.nd} • ${bestiaryData.type} • ${bestiaryData.element}` : `${isBoss ? 'Chefão (Boss)' : 'Ameaça'} • Estado: ${statusLabel}`}
@@ -26655,14 +26854,57 @@ function TokenMiniSheet({
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5 text-center">
-              <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
-                <span className="text-[9px] uppercase text-slate-400 block">CA</span>
-                <span className="text-sm font-black text-cyan-300">{bestiaryData.armor}</span>
+            {/* PAINEL EVOLUÇÃO ANTICORPO X (X-ANTIBODY) — MUTAÇÃO AO VIVO */}
+            <div className={`rounded-xl border p-2.5 space-y-2 ${isX ? 'bg-fuchsia-950/35 border-fuchsia-400/60' : 'bg-slate-950/80 border-slate-800'}`}>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handleToggleXAntibody(!isX)}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-black flex items-center gap-1.5 transition ${
+                    isX
+                      ? 'bg-gradient-to-r from-fuchsia-600 to-purple-600 border-fuchsia-300 text-white shadow'
+                      : 'bg-slate-900 hover:bg-fuchsia-950/50 border-fuchsia-500/40 text-fuchsia-200'
+                  }`}
+                >
+                  <Dna className="w-3.5 h-3.5" />
+                  <span>{isX ? '🧬 Anticorpo X ATIVO' : 'Ativar Anticorpo X'}</span>
+                </button>
+                {isX && (
+                  <div className="inline-flex bg-slate-950 p-0.5 rounded-lg border border-fuchsia-500/35 gap-0.5">
+                    {ANTICORPO_X_ATTR_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => handleToggleXAntibody(true, opt.key)}
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-black transition ${
+                          xStats.attrBonus === opt.key
+                            ? 'bg-fuchsia-600 text-white shadow'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        +3 {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
+              {isX && (
+                <div className="flex flex-wrap gap-1 text-[9px] font-bold pt-1 border-t border-fuchsia-500/25">
+                  <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200">+3 {xStats.attrLabel}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-purple-200">+2d Especiais</span>
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">Imune: Atordoado/Paralisado</span>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5 text-center">
+              <div className={`bg-slate-950 border rounded-lg py-1.5 ${isX && xStats.attrBonus === 'agilidade' ? 'border-fuchsia-400/70' : 'border-slate-800'}`}>
+                <span className="text-[9px] uppercase text-slate-400 block">CA</span>
+                <span className={`text-sm font-black ${isX && xStats.attrBonus === 'agilidade' ? 'text-fuchsia-300' : 'text-cyan-300'}`}>{xStats.armor}</span>
+              </div>
+              <div className={`bg-slate-950 border rounded-lg py-1.5 ${isX && xStats.attrBonus === 'espirito' ? 'border-fuchsia-400/70' : 'border-slate-800'}`}>
                 <span className="text-[9px] uppercase text-slate-400 block">CD</span>
-                <span className="text-sm font-black text-purple-300">{bestiaryData.cd}</span>
+                <span className={`text-sm font-black ${isX && xStats.attrBonus === 'espirito' ? 'text-fuchsia-300' : 'text-purple-300'}`}>{xStats.cd}</span>
               </div>
               <div className="bg-slate-950 border border-slate-800 rounded-lg py-1.5">
                 <span className="text-[9px] uppercase text-slate-400 block">Desl.</span>
@@ -26683,16 +26925,23 @@ function TokenMiniSheet({
                 { key: 'agilidade', label: 'AGI' },
                 { key: 'resistencia', label: 'RES' }
               ].map((a) => {
-                const v = Number(bestiaryData.attrs?.[a.key]) || 0;
+                const v = Number(xStats.attrs?.[a.key]) || 0;
+                const boostedByX = isX && xStats.attrBonus === a.key;
                 return (
                   <button
                     key={a.key}
                     type="button"
                     onClick={() => onRollD20?.(`${token.name}: ${a.label}`, v)}
-                    className="bg-slate-950 hover:bg-rose-950/60 border border-slate-800 hover:border-rose-400 rounded-lg py-1.5 text-center transition"
+                    className={`bg-slate-950 border rounded-lg py-1.5 text-center transition ${
+                      boostedByX
+                        ? 'border-fuchsia-400/75 hover:bg-fuchsia-950/60'
+                        : 'hover:bg-rose-950/60 border-slate-800 hover:border-rose-400'
+                    }`}
                   >
-                    <span className="text-[9px] font-bold text-slate-400 block">{a.label}</span>
-                    <span className="text-sm font-black text-rose-200">{formatMod(v)}</span>
+                    <span className={`text-[9px] font-bold block ${boostedByX ? 'text-fuchsia-300' : 'text-slate-400'}`}>
+                      {a.label}{boostedByX ? ' +3' : ''}
+                    </span>
+                    <span className={`text-sm font-black ${boostedByX ? 'text-fuchsia-200' : 'text-rose-200'}`}>{formatMod(v)}</span>
                   </button>
                 );
               })}
@@ -26700,14 +26949,17 @@ function TokenMiniSheet({
 
             {(bestiaryData.attacks || []).length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-[10px] font-black uppercase text-orange-400 flex items-center gap-1">
-                  <Swords className="w-3 h-3" /> Ataques ({bestiaryData.attacks.length}) {isBoss && <span className="text-amber-300">• +1 Dado Boss</span>}
+                <div className="text-[10px] font-black uppercase text-orange-400 flex items-center flex-wrap gap-1">
+                  <Swords className="w-3 h-3" /> Ataques ({bestiaryData.attacks.length})
+                  {isBoss && <span className="text-amber-300">• +1d Boss</span>}
+                  {isX && <span className="text-fuchsia-300">• +2d Especiais X</span>}
                 </div>
                 {bestiaryData.attacks.map((atk, atkIdx) => {
                   const cdInfo = getBestiaryAttackCooldownInfo(atk, atkIdx);
                   const cdRem = Number(activeCooldowns[atk.id || atkIdx]) || 0;
-                  const displayDmg = applyBossDamageFormula(atk.damageFormula, isBoss);
-                  const si = extractSavingThrowInfo(atk, bestiaryData.cd, bestiaryData.attrs, parseNum(bestiaryData.proficiency, 2));
+                  const isSpecialAtk = isBestiarySpecialAttack(atk, atkIdx);
+                  const displayDmg = applyBossDamageFormula(atk.damageFormula, isBoss, isX && isSpecialAtk ? 2 : 0);
+                  const si = extractSavingThrowInfo(atk, xStats.cd, xStats.attrs, parseNum(bestiaryData.proficiency, 2));
                   return (
                     <div key={atk.id || atkIdx} className={`bg-slate-950/90 border rounded-xl p-2 space-y-1 ${cdRem > 0 ? 'border-purple-500/45 opacity-80' : 'border-slate-800'}`}>
                       <div className="flex items-start justify-between gap-2">
@@ -26729,14 +26981,14 @@ function TokenMiniSheet({
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            onClick={() => onRollBestiaryAction?.(token.name, atk, 'hit', bestiaryData, token)}
+                            onClick={() => onRollBestiaryAction?.(token.name, atk, 'hit', bestiaryData, token, atkIdx)}
                             className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
                           >
                             Acerto
                           </button>
                           <button
                             type="button"
-                            onClick={() => onRollBestiaryAction?.(token.name, atk, 'damage', bestiaryData, token)}
+                            onClick={() => onRollBestiaryAction?.(token.name, atk, 'damage', bestiaryData, token, atkIdx)}
                             className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
                             title="Escolher Vantagem / Desvantagem e rolar Dano"
                           >
@@ -26970,6 +27222,27 @@ function TacticalBoard({
   const [bestiarySearch, setBestiarySearch] = useState('');
   const [expandedBestiaryId, setExpandedBestiaryId] = useState(null);
   const [spawnAsBoss, setSpawnAsBoss] = useState(false);
+  const [spawnAsXAntibody, setSpawnAsXAntibody] = useState(false);
+  const [spawnXAttrBonus, setSpawnXAttrBonus] = useState('forca');
+  const [copiedXSlugList, setCopiedXSlugList] = useState(false);
+  const [showCreateSceneModal, setShowCreateSceneModal] = useState(false);
+  const [uploadingNewSceneMap, setUploadingNewSceneMap] = useState(false);
+  const newSceneMapFileRef = useRef(null);
+  const [createSceneDraft, setCreateSceneDraft] = useState({
+    name: '',
+    mapImage: '',
+    mapUrl: '',
+    mapAspect: 0,
+    showGrid: true,
+    gridType: 'isometric',
+    gridSize: 60,
+    cols: 20,
+    rows: 14,
+    gridColor: '#ffffff',
+    gridOpacity: 0.35,
+    fogEnabled: false,
+    visionRadius: 4
+  });
   const [tokenCondReplaceModal, setTokenCondReplaceModal] = useState(null);
   const autoPlayerCount = useMemo(() => {
     const activePlayerTokens = (tokens || []).filter((t) => !t.isEnemy && !t.bestiaryData && t.linkedKind !== 'bestiary' && !isBoardObjectToken(t));
@@ -27302,19 +27575,23 @@ function TacticalBoard({
   const resolveTokenBestiaryData = useCallback((tk) => {
     if (!tk) return null;
     if (!tk.bestiaryData && tk.linkedKind !== 'bestiary') return null;
-    const liveMatch = bestiary.find((c) => normalizeText(c.name) === normalizeText(tk.name));
+    const lookupNorm = normalizeText(tk.xAntibodyData?.baseName || stripAnticorpoXName(tk.name));
+    const liveMatch = bestiary.find((c) => normalizeText(c.name) === lookupNorm);
     if (liveMatch) {
       return {
         stage: liveMatch.stage,
         element: liveMatch.element,
         type: liveMatch.type,
         nd: liveMatch.nd,
+        proficiency: liveMatch.proficiency || '+2',
         armor: liveMatch.armor,
         speed: liveMatch.speed,
         xp: liveMatch.xp,
         cd: liveMatch.cd,
         atkBonus: liveMatch.atkBonus,
         skillBonus: liveMatch.skillBonus,
+        tokenPhoto: liveMatch.tokenPhoto || '',
+        tokenPhotoX: liveMatch.tokenPhotoX || '',
         attrs: liveMatch.attrs,
         attacks: liveMatch.attacks || [],
         passives: liveMatch.passives || []
@@ -27351,29 +27628,10 @@ function TacticalBoard({
   }, [campaignSheets, personalSheets, user]);
 
   // Mantém os dados do Bestiário do token sempre sincronizados com a planilha ao vivo
-  const selectedTokenBestiary = useMemo(() => {
-    if (!selectedToken) return null;
-    if (!selectedToken.bestiaryData && selectedToken.linkedKind !== 'bestiary') return null;
-    const liveMatch = bestiary.find((c) => normalizeText(c.name) === normalizeText(selectedToken.name));
-    if (liveMatch) {
-      return {
-        stage: liveMatch.stage,
-        element: liveMatch.element,
-        type: liveMatch.type,
-        nd: liveMatch.nd,
-        armor: liveMatch.armor,
-        speed: liveMatch.speed,
-        xp: liveMatch.xp,
-        cd: liveMatch.cd,
-        atkBonus: liveMatch.atkBonus,
-        skillBonus: liveMatch.skillBonus,
-        attrs: liveMatch.attrs,
-        attacks: liveMatch.attacks || [],
-        passives: liveMatch.passives || []
-      };
-    }
-    return selectedToken.bestiaryData || null;
-  }, [selectedToken, bestiary]);
+  const selectedTokenBestiary = useMemo(
+    () => resolveTokenBestiaryData(selectedToken),
+    [selectedToken, resolveTokenBestiaryData]
+  );
 
   const canControlToken = useCallback((tk) => {
     if (!tk || !user) return false;
@@ -27845,7 +28103,7 @@ function TacticalBoard({
     if (!tk || !condName) return;
     const currentState = getEffectiveTokenConditionState(tk);
     const linked = resolveTokenLinkedSheet(tk);
-    let isAnticorpoX = false;
+    let isAnticorpoX = Boolean(tk.xAntibodyData?.isX || tk.isAnticorpoX);
     let isVeteranoActive = false;
 
     if (linked) {
@@ -28594,8 +28852,12 @@ function TacticalBoard({
     showToast(`Token "${stats.name}" adicionado à cena "${activeScene?.name || 'Cena'}"!`, 'success');
   };
 
-  const handleSpawnBestiaryCreature = (creature, asBossOverride = null) => {
+  const handleSpawnBestiaryCreature = (creature, asBossOverride = null, asXOverride = null) => {
     const asBoss = asBossOverride !== null ? Boolean(asBossOverride) : Boolean(spawnAsBoss);
+    const asX = asXOverride !== null ? Boolean(asXOverride) : Boolean(spawnAsXAntibody);
+    const xAttr = spawnXAttrBonus || 'forca';
+    const xStats = computeBestiaryXStats(creature, { isX: asX, attrBonus: xAttr });
+    const displayName = formatAnticorpoXName(creature.name, asX);
     const initialFootprint = Math.max(1, Math.min(4, Number(creature.defaultSize) >= 2 ? 2 : 1));
     const spot = findFreeSpot(initialFootprint);
     const stageColors = {
@@ -28605,22 +28867,25 @@ function TacticalBoard({
       Ultimate: '#a855f7',
       Mega: '#dc2626'
     };
+    const baseColor = stageColors[creature.stage] || '#f43f5e';
     const baseHp = Math.max(1, Number(creature.hpMax) || 30);
     const baseXp = parseXpNumber(creature.xp);
     const players = Math.max(1, Math.min(12, Number(bossPlayerCount) || autoPlayerCount || 4));
     const bossCalc = computeBossStats({ baseHpMax: baseHp, baseXp, isBoss: asBoss, numPlayers: players });
+    const resolvedPhoto = asX ? (creature.tokenPhotoX || '') : (creature.tokenPhoto || '');
+
     onUpsertToken({
       sceneId: activeScene?.id || DEFAULT_SCENE_ID,
       ownerId: user?.uid || 'gm',
-      ownerName: asBoss ? 'Chefão (Boss)' : 'Bestiário (Mestre)',
+      ownerName: asBoss && asX ? 'Chefão X-Antibody' : asBoss ? 'Chefão (Boss)' : asX ? 'Anticorpo X (Mestre)' : 'Bestiário (Mestre)',
       linkedSheetId: null,
       linkedKind: 'bestiary',
       hasVision: false,
       isEnemy: true,
-      name: creature.name,
-      photo: creature.tokenPhoto || '',
-      isPixelToken: Boolean(creature.tokenPhoto),
-      color: asBoss ? '#f59e0b' : (stageColors[creature.stage] || '#f43f5e'),
+      name: displayName,
+      photo: resolvedPhoto,
+      isPixelToken: Boolean(resolvedPhoto),
+      color: asBoss ? '#f59e0b' : asX ? '#c026d3' : baseColor,
       x: spot.x,
       y: spot.y,
       gridFootprint: initialFootprint,
@@ -28635,6 +28900,15 @@ function TacticalBoard({
       conditions: [],
       cooldowns: {},
       isDigimon: true,
+      isAnticorpoX: asX,
+      xAntibodyData: {
+        isX: asX,
+        attrBonus: xAttr,
+        baseName: creature.name,
+        basePhoto: creature.tokenPhoto || '',
+        xPhoto: creature.tokenPhotoX || '',
+        baseColor
+      },
       bossData: {
         isBoss: asBoss,
         numPlayers: players,
@@ -28657,19 +28931,24 @@ function TacticalBoard({
         cd: creature.cd,
         atkBonus: creature.atkBonus,
         skillBonus: creature.skillBonus,
+        tokenPhoto: creature.tokenPhoto || '',
+        tokenPhotoX: creature.tokenPhotoX || '',
         attrs: creature.attrs,
         attacks: creature.attacks || [],
         passives: creature.passives || []
       }
     });
-    if (asBoss) {
+    if (asBoss || asX) {
+      const parts = [];
+      if (asBoss) parts.push(`PV Boss: ${bossCalc.hpMax} (${baseHp} × ${players} jog.) | +1d Dano | 2 Ações Lendárias | 3 Resist. Dados${bossCalc.xp > 0 ? ` | XP 2× (${formatXpLabel(bossCalc.xp)})` : ''}`);
+      if (asX) parts.push(`Anticorpo X: +3 ${xStats.attrLabel} | +2d Especiais & Ignora Resist. Elemental | Imune: Atordoado/Paralisado`);
       onAddBoardLog?.({
         type: 'evo',
-        title: `👑 CHEFÃO (BOSS) ENTROU NO MAPA: ${creature.name}`,
-        detail: `PV Escalonado: ${bossCalc.hpMax} (${baseHp} × ${players} jogadores) | +1 dado em todos os ataques | 2 Ações Lendárias/rodada | 3 Resistências de Dados${bossCalc.xp > 0 ? ` | XP em dobro: ${formatXpLabel(bossCalc.xp)}` : ''}`
+        title: `${asBoss ? '👑 ' : ''}${asX ? '🧬 ' : ''}${asBoss && asX ? 'CHEFÃO ANTICORPO X' : asBoss ? 'CHEFÃO (BOSS)' : 'EVOLUÇÃO ANTICORPO X'} ENTROU NO MAPA: ${displayName}`,
+        detail: parts.join(' • ')
       });
     }
-    showToast(`${creature.name} (${creature.stage} • PV ${creature.hpMax} • CA ${creature.armor}) colocado no mapa!`, 'success');
+    showToast(`${displayName} (${creature.stage} • PV ${bossCalc.hpMax} • CA ${xStats.armor}) colocado no mapa!`, 'success');
   };
 
   const handleCreateCustomToken = (e) => {
@@ -29159,7 +29438,7 @@ function TacticalBoard({
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Grade</span>
+                <span className="hidden md:inline">Mapa/Grade</span>
               </button>
 
               <button
@@ -29836,10 +30115,26 @@ function TacticalBoard({
             </div>
 
             <form
-              onSubmit={async (e) => {
+              onSubmit={(e) => {
                 e.preventDefault();
-                const ok = await onCreateScene(newSceneName);
-                if (ok) setNewSceneName('');
+                const presetName = newSceneName.trim() || `Cena ${scenes.length + 1}`;
+                setCreateSceneDraft({
+                  name: presetName,
+                  mapImage: '',
+                  mapUrl: '',
+                  mapAspect: 0,
+                  showGrid: true,
+                  gridType: boardConfig.gridType || 'isometric',
+                  gridSize: Number(boardConfig.gridSize) || 60,
+                  cols: Number(boardConfig.cols) || 20,
+                  rows: Number(boardConfig.rows) || 14,
+                  gridColor: boardConfig.gridColor || '#ffffff',
+                  gridOpacity: boardConfig.gridOpacity ?? 0.35,
+                  fogEnabled: false,
+                  visionRadius: Number(boardConfig.visionRadius) || 4
+                });
+                setShowScenesPanel(false);
+                setShowCreateSceneModal(true);
               }}
               className="flex gap-1.5"
             >
@@ -29852,7 +30147,8 @@ function TacticalBoard({
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shrink-0 flex items-center gap-1"
+                className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shrink-0 flex items-center gap-1 shadow"
+                title="Criar nova cena já configurando mapa, grade e névoa"
               >
                 <Plus className="w-3.5 h-3.5" /> Nova Cena
               </button>
@@ -29936,7 +30232,22 @@ function TacticalBoard({
                       )}
                       <button
                         type="button"
+                        onClick={async () => {
+                          if (!isLiveScene) await onSelectScene(sc.id);
+                          setShowScenesPanel(false);
+                          setShowMapPanel(true);
+                          setMapUrlDraft(sc.mapImage?.startsWith('http') ? sc.mapImage : '');
+                        }}
+                        title="Configurar imagem do mapa e grade desta cena"
+                        className="px-2 py-1 rounded-lg bg-amber-950/70 hover:bg-amber-700/80 border border-amber-500/45 text-amber-200 hover:text-white text-[10px] font-bold flex items-center gap-1 transition"
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        <span>Mapa</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => { setRenamingSceneId(sc.id); setRenameSceneDraft(sc.name); }}
+                        title="Renomear cena"
                         className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800"
                       >
                         <Pencil className="w-3.5 h-3.5" />
@@ -30761,6 +31072,7 @@ function TacticalBoard({
               const tkKey = tk.tokenId || tk.id;
               const size = getTokenFootprint(tk); // Ocupação tática real no grid (1x1, 2x2, 3x3 ou 4x4)
               const isBossToken = Boolean(rawTk.bossData?.isBoss);
+              const isXToken = Boolean(rawTk.xAntibodyData?.isX || tk.isAnticorpoX);
               const isDragging = dragState?.tokenId === tkKey && dragState.moved;
               const isResizingThis = resizeState?.tokenId === tkKey;
               const isSelected = selectedTokenId === tkKey;
@@ -30967,7 +31279,7 @@ function TacticalBoard({
                           }}
                         >
                           <div className="w-full h-full flex items-center justify-center" style={imgTransformStyle}>
-                            <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={isDigimonToken} pixelated={Boolean(tk.isPixelToken)} />
+                            <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={isDigimonToken} isAnticorpoX={isXToken} pixelated={Boolean(tk.isPixelToken)} />
                           </div>
                           {isDeadVisual && (
                             <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
@@ -30995,9 +31307,10 @@ function TacticalBoard({
                             name={tk.name}
                             photo={tk.photo}
                             isDigimon={isDigimonToken}
+                            isAnticorpoX={isXToken}
                             pixelated={Boolean(tk.isPixelToken)}
                             standee
-                            color={hasVpetFrame ? frameMeta.borderColor : (tk.color || '#22d3ee')}
+                            color={hasVpetFrame ? frameMeta.borderColor : (isXToken && !isBossToken ? '#e879f9' : (tk.color || '#22d3ee'))}
                             isSelected={isSelected}
                             isHiddenByFog={Boolean(isGM && fogEnabled && !revealed)}
                           />
@@ -31024,12 +31337,19 @@ function TacticalBoard({
                     );
                   })()}
 
-                  {/* SELO VISUAL DE CHEFÃO (BOSS) NO MAPA */}
-                  {isBossToken && (
-                    <div className={`pointer-events-none absolute ${isActiveTurn ? '-top-9' : '-top-5'} left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 border border-amber-200 text-[8px] font-black text-white whitespace-nowrap shadow-lg z-30 flex items-center gap-0.5`}>
-                      <span>👑 BOSS</span>
-                      {isGM && (
-                        <span className="text-amber-100 ml-0.5">
+                  {/* SELO VISUAL DE CHEFÃO (BOSS) E/OU ANTICORPO X NO MAPA */}
+                  {(isBossToken || isXToken) && (
+                    <div className={`pointer-events-none absolute ${isActiveTurn ? '-top-9' : '-top-5'} left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full border text-[8px] font-black text-white whitespace-nowrap shadow-lg z-30 flex items-center gap-1 ${
+                      isBossToken && isXToken
+                        ? 'bg-gradient-to-r from-amber-500 via-fuchsia-600 to-purple-700 border-fuchsia-200'
+                        : isBossToken
+                          ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 border-amber-200'
+                          : 'bg-gradient-to-r from-fuchsia-600 via-purple-600 to-indigo-600 border-fuchsia-200'
+                    }`}>
+                      {isBossToken && <span>👑 BOSS</span>}
+                      {isXToken && <span>🧬 X</span>}
+                      {isGM && isBossToken && (
+                        <span className="text-amber-100">
                           ⚡{rawTk.bossData?.legendaryActionsCurrent ?? 2} 🛡️{rawTk.bossData?.dataResistanceCurrent ?? 3}
                         </span>
                       )}
@@ -31469,7 +31789,7 @@ function TacticalBoard({
                   className="w-9 h-9 rounded-full overflow-hidden bg-slate-950 flex items-center justify-center shrink-0"
                   style={{ border: `2.5px solid ${liveSelectedToken.color || '#22d3ee'}` }}
                 >
-                  <TokenAvatar name={liveSelectedToken.name} photo={liveSelectedToken.photo} isDigimon={Boolean(liveSelectedToken.isDigimon)} pixelated={Boolean(liveSelectedToken.isPixelToken)} />
+                  <TokenAvatar name={liveSelectedToken.name} photo={liveSelectedToken.photo} isDigimon={Boolean(liveSelectedToken.isDigimon)} isAnticorpoX={Boolean(selectedToken.xAntibodyData?.isX || liveSelectedToken.isAnticorpoX)} pixelated={Boolean(liveSelectedToken.isPixelToken)} />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -32031,15 +32351,18 @@ function TacticalBoard({
             })()}
 
             {/* STATBLOCK & ROLAGEM DIRETA DO INIMIGO DO BESTIÁRIO */}
-            {isGM && showTokenStatblock && selectedTokenBestiary && (
+            {isGM && showTokenStatblock && selectedTokenBestiary && (() => {
+              const selX = Boolean(selectedToken.xAntibodyData?.isX || selectedToken.isAnticorpoX);
+              const selXStats = computeBestiaryXStats(selectedTokenBestiary, selectedToken.xAntibodyData);
+              return (
               <div className="bg-slate-950/95 border border-orange-500/35 rounded-xl p-2.5 space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                   <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-bold">{selectedTokenBestiary.type}</span>
                   <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-200 font-bold">{selectedTokenBestiary.element}</span>
                   <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
-                    FOR {selectedTokenBestiary.attrs?.forca ?? 0} • ESP {selectedTokenBestiary.attrs?.espirito ?? 0} • AGI {selectedTokenBestiary.attrs?.agilidade ?? 0} • RES {selectedTokenBestiary.attrs?.resistencia ?? 0}
+                    FOR {selXStats.attrs.forca} • ESP {selXStats.attrs.espirito} • AGI {selXStats.attrs.agilidade} • RES {selXStats.attrs.resistencia}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">CD {selectedTokenBestiary.cd}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">CD {selXStats.cd}</span>
                   {selectedTokenBestiary.xp && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
                       {selectedToken.bossData?.isBoss
@@ -32050,6 +32373,11 @@ function TacticalBoard({
                   {selectedToken.bossData?.isBoss && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black">
                       👑 BOSS (+1d Dano • ⚡{selectedToken.bossData.legendaryActionsCurrent ?? 2}/{selectedToken.bossData.legendaryActionsMax ?? 2} • 🛡️{selectedToken.bossData.dataResistanceCurrent ?? 3}/{selectedToken.bossData.dataResistanceMax ?? 3})
+                    </span>
+                  )}
+                  {selX && (
+                    <span className="px-1.5 py-0.5 rounded bg-fuchsia-600 text-white font-black">
+                      🧬 X-ANTIBODY (+3 {selXStats.attrLabel} • +2d Especiais • Imune Atordoado/Paralisado)
                     </span>
                   )}
                 </div>
@@ -32083,13 +32411,17 @@ function TacticalBoard({
 
                 {(selectedTokenBestiary.attacks || []).length > 0 && (
                   <div className="space-y-1.5">
-                    {selectedTokenBestiary.attacks.map((atk) => (
+                    {selectedTokenBestiary.attacks.map((atk, atkIdx) => {
+                      const isSpecial = isBestiarySpecialAttack(atk, atkIdx);
+                      const effDmg = applyBossDamageFormula(atk.damageFormula, Boolean(selectedToken.bossData?.isBoss), selX && isSpecial ? 2 : 0);
+                      const extraDiceCount = (selectedToken.bossData?.isBoss ? 1 : 0) + (selX && isSpecial ? 2 : 0);
+                      return (
                       <div key={atk.id} className="bg-slate-900/90 border border-slate-800 rounded-lg p-2 flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-bold text-white">{atk.name}</span>
                             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300">{atk.rollFormula}</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300">{atk.damageFormula}</span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300">{effDmg}</span>
                             {atk.cooldown && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-semibold">
                                 Recarga: {atk.cooldown}
@@ -32102,22 +32434,23 @@ function TacticalBoard({
                         <div className="flex items-center gap-1 shrink-0 pt-0.5">
                           <button
                             type="button"
-                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'hit', selectedTokenBestiary, selectedToken)}
+                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'hit', selectedTokenBestiary, selectedToken, atkIdx)}
                             className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
                           >
                             Acerto
                           </button>
                           <button
                             type="button"
-                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage', selectedTokenBestiary, selectedToken)}
+                            onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage', selectedTokenBestiary, selectedToken, atkIdx)}
                             className="px-2.5 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
                             title="Abre seletor de Vantagem / Desvantagem antes de rolar o dano"
                           >
-                            Dano ±{selectedToken.bossData?.isBoss ? ' (+1d)' : ''}
+                            Dano ±{extraDiceCount > 0 ? ` (+${extraDiceCount}d)` : ''}
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -32131,7 +32464,8 @@ function TacticalBoard({
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {canControlToken(selectedToken) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-800">
@@ -32328,7 +32662,7 @@ function TacticalBoard({
                   <BookMarked className="w-5 h-5 text-rose-400" /> Bestiário Oficial (Google Sheets Ao Vivo)
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  {bestiary.length} criaturas sincronizadas{bestiaryLastSync ? ` às ${bestiaryLastSync}` : ''} • Tokens pixelados: aba <strong className="text-rose-200">TOKENS</strong> na planilha ou <strong className="text-cyan-300">public/tokens/&lt;nome&gt;.png</strong>
+                  {bestiary.length} criaturas sincronizadas{bestiaryLastSync ? ` às ${bestiaryLastSync}` : ''} • Tokens normais: <strong className="text-cyan-300">public/tokens/&lt;nome&gt;.png</strong> • Tokens X: <strong className="text-fuchsia-300">public/tokens/x/&lt;nome&gt;.png</strong> (ou aba <strong className="text-rose-200">TOKENS</strong>)
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -32396,6 +32730,80 @@ function TacticalBoard({
               </div>
             </div>
 
+            {/* BARRA EVOLUÇÃO ANTICORPO X (X-ANTIBODY — TROCA AUTOMÁTICA DE TOKEN & STATUS) */}
+            <div className={`rounded-xl border p-2.5 flex flex-wrap items-center justify-between gap-2.5 transition ${
+              spawnAsXAntibody
+                ? 'bg-gradient-to-r from-fuchsia-950/65 via-purple-950/55 to-slate-950 border-fuchsia-400/70 shadow-lg shadow-fuchsia-950/40'
+                : 'bg-slate-950/85 border-slate-800'
+            }`}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setSpawnAsXAntibody((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 transition ${
+                    spawnAsXAntibody
+                      ? 'bg-gradient-to-r from-fuchsia-600 to-purple-600 border-fuchsia-200 text-white shadow'
+                      : 'bg-slate-900 hover:bg-fuchsia-950/40 border-fuchsia-500/40 text-fuchsia-200'
+                  }`}
+                >
+                  <Dna className="w-4 h-4" />
+                  <span>{spawnAsXAntibody ? '🧬 Evolução Anticorpo X: ATIVO' : 'Evolução Anticorpo X (X-Antibody)'}</span>
+                </button>
+                {spawnAsXAntibody && (
+                  <div className="inline-flex bg-slate-900 p-0.5 rounded-xl border border-fuchsia-500/40 gap-0.5">
+                    {ANTICORPO_X_ATTR_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setSpawnXAttrBonus(opt.key)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black transition ${
+                          spawnXAttrBonus === opt.key
+                            ? 'bg-fuchsia-600 text-white shadow'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        +3 {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const list = filteredBestiary.slice(0, 120).map((cr) => `${cr.name} (X) → public/tokens/x/${slugifyTokenName(cr.name)}.png`);
+                    navigator.clipboard?.writeText(list.join('\n'))
+                      .then(() => {
+                        setCopiedXSlugList(true);
+                        showToast(`${list.length} nomes de tokens X copiados (public/tokens/x/<nome>.png)!`, 'success');
+                        setTimeout(() => setCopiedXSlugList(false), 2400);
+                      })
+                      .catch(() => showToast('Não foi possível copiar a lista.', 'error'));
+                  }}
+                  title="Copia a lista exata de nomes .png para salvar os sprites X em public/tokens/x/"
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-fuchsia-500/35 text-fuchsia-200 text-[10px] font-bold flex items-center gap-1"
+                >
+                  {copiedXSlugList ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  <span>Copiar nomes X .png</span>
+                </button>
+              </div>
+              <div className="text-[10px] text-slate-300 flex flex-wrap gap-1.5">
+                {spawnAsXAntibody ? (
+                  <>
+                    <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/45 text-fuchsia-200 font-bold">
+                      +3 {({ forca: 'FOR', espirito: 'ESP', agilidade: 'AGI', resistencia: 'RES' })[spawnXAttrBonus] || 'FOR'}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/45 text-purple-200 font-bold">+2 Dados Especiais</span>
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/45 text-cyan-200 font-bold">Imune: Atordoado/Paralisado</span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-bold">Token X Automático</span>
+                  </>
+                ) : (
+                  <span className="text-slate-400">
+                    Salve sprites X em <code className="px-1 py-0.2 rounded bg-slate-900 text-fuchsia-300 font-mono">public/tokens/x/&lt;nome&gt;.png</code> ou na aba <strong className="text-rose-200">TOKENS</strong> como <strong className="text-white">Nome X</strong>.
+                  </span>
+                )}
+              </div>
+            </div>
+
             {/* Filtros de Estágio + Busca */}
             <div className="flex flex-wrap items-center gap-1.5">
               {['Todos', 'Bebê', 'Rookie', 'Champion', 'Ultimate', 'Mega'].map((st) => (
@@ -32445,16 +32853,27 @@ function TacticalBoard({
               ) : (
                 filteredBestiary.map((cr) => {
                   const isExp = expandedBestiaryId === cr.id;
+                  const crXStats = computeBestiaryXStats(cr, { isX: spawnAsXAntibody, attrBonus: spawnXAttrBonus });
+                  const previewPhoto = spawnAsXAntibody ? (cr.tokenPhotoX || '') : (cr.tokenPhoto || '');
                   return (
-                    <div key={cr.id} className="bg-slate-950/90 border border-slate-800 hover:border-rose-500/40 rounded-xl p-3 space-y-2 transition">
+                    <div key={cr.id} className={`bg-slate-950/90 border rounded-xl p-3 space-y-2 transition ${spawnAsXAntibody ? 'border-fuchsia-500/40 hover:border-fuchsia-400/70' : 'border-slate-800 hover:border-rose-500/40'}`}>
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-11 h-11 rounded-xl overflow-hidden bg-slate-900 border border-rose-500/50 flex items-center justify-center shrink-0">
-                            <TokenAvatar name={cr.name} photo={cr.tokenPhoto || ''} isDigimon pixelated={Boolean(cr.tokenPhoto)} />
+                          <div className={`w-11 h-11 rounded-xl overflow-hidden bg-slate-900 border flex items-center justify-center shrink-0 ${spawnAsXAntibody ? 'border-fuchsia-400/70' : 'border-rose-500/50'}`}>
+                            <TokenAvatar
+                              name={formatAnticorpoXName(cr.name, spawnAsXAntibody)}
+                              photo={previewPhoto}
+                              isDigimon
+                              isAnticorpoX={spawnAsXAntibody}
+                              pixelated={Boolean(previewPhoto)}
+                            />
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-sm font-black text-white">{cr.name}</span>
+                              <span className="text-sm font-black text-white">{formatAnticorpoXName(cr.name, spawnAsXAntibody)}</span>
+                              {spawnAsXAntibody && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-fuchsia-600 text-white font-black">🧬 X-ANTIBODY</span>
+                              )}
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">{cr.stage}</span>
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">ND {cr.nd}</span>
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200">{cr.type}</span>
@@ -32469,9 +32888,15 @@ function TacticalBoard({
                               ) : (
                                 <span><strong className="text-emerald-400">PV {cr.hpMax}</strong></span>
                               )}
-                              <span><strong className="text-cyan-300">CA {cr.armor}</strong></span>
+                              <span>
+                                <strong className={spawnAsXAntibody && spawnXAttrBonus === 'agilidade' ? 'text-fuchsia-300' : 'text-cyan-300'}>
+                                  CA {crXStats.armor}
+                                </strong>
+                              </span>
                               <span>Desl. {cr.speed}</span>
-                              <span>CD {cr.cd}</span>
+                              <span className={spawnAsXAntibody && spawnXAttrBonus === 'espirito' ? 'text-fuchsia-300 font-bold' : ''}>
+                                CD {crXStats.cd}
+                              </span>
                               {cr.xp && (
                                 <span className="text-amber-300 font-bold">
                                   {spawnAsBoss ? `${formatXpLabel(parseXpNumber(cr.xp) * 2)} (2×)` : cr.xp}
@@ -32493,12 +32918,22 @@ function TacticalBoard({
                             type="button"
                             onClick={() => handleSpawnBestiaryCreature(cr)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-extrabold shadow transition ${
-                              spawnAsBoss
-                                ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-slate-950'
-                                : 'bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white'
+                              spawnAsBoss && spawnAsXAntibody
+                                ? 'bg-gradient-to-r from-amber-400 via-fuchsia-500 to-purple-600 hover:from-amber-300 hover:to-purple-500 text-white'
+                                : spawnAsBoss
+                                  ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-slate-950'
+                                  : spawnAsXAntibody
+                                    ? 'bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white'
+                                    : 'bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white'
                             }`}
                           >
-                            {spawnAsBoss ? '👑 Invocar BOSS' : '+ Colocar no Mapa'}
+                            {spawnAsBoss && spawnAsXAntibody
+                              ? '👑🧬 Invocar BOSS X'
+                              : spawnAsBoss
+                                ? '👑 Invocar BOSS'
+                                : spawnAsXAntibody
+                                  ? '🧬 Invocar (X)'
+                                  : '+ Colocar no Mapa'}
                           </button>
                         </div>
                       </div>
@@ -32558,6 +32993,295 @@ function TacticalBoard({
       )}
 
       {/* MODAL: IMPORTAR TOKENS DAS FICHAS OU CRIAR TOKEN PERSONALIZADO */}
+      {/* MODAL: CRIAR NOVA CENA (MAPA + GRADE + NÉVOA NA CRIAÇÃO) */}
+      {isGM && showCreateSceneModal && (
+        <div className="fixed inset-0 z-[57] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-slate-900 border border-purple-500/55 rounded-2xl max-w-xl w-full p-4 sm:p-5 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <div>
+                <h3 className="text-base font-black text-purple-300 flex items-center gap-2">
+                  <Layers className="w-5 h-5 text-purple-400" /> Criar Nova Cena (Mapa & Grade)
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Configure o nome, envie a imagem do mapa e ajuste a grade já na criação da cena.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateSceneModal(false)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const finalMap = createSceneDraft.mapImage || (createSceneDraft.mapUrl.trim() ? normalizeImageUrl(createSceneDraft.mapUrl.trim()) : '');
+                const ok = await onCreateScene({
+                  name: createSceneDraft.name,
+                  mapImage: finalMap,
+                  mapAspect: createSceneDraft.mapImage ? createSceneDraft.mapAspect : 0,
+                  showGrid: createSceneDraft.showGrid,
+                  gridType: createSceneDraft.gridType,
+                  gridSize: createSceneDraft.gridSize,
+                  cols: createSceneDraft.cols,
+                  rows: createSceneDraft.rows,
+                  gridColor: createSceneDraft.gridColor,
+                  gridOpacity: createSceneDraft.gridOpacity,
+                  fogEnabled: createSceneDraft.fogEnabled,
+                  visionRadius: createSceneDraft.visionRadius
+                });
+                if (ok) {
+                  setNewSceneName('');
+                  setShowCreateSceneModal(false);
+                }
+              }}
+              className="flex-1 overflow-y-auto space-y-3.5 pr-1"
+            >
+              {/* Nome da Cena */}
+              <div>
+                <label className="text-[10px] uppercase text-slate-400 font-bold">Nome da Cena</label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={createSceneDraft.name}
+                  onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="Ex.: Floresta Digital, Arena do Chefe, Cidade..."
+                  className="mt-1 w-full bg-slate-950 border border-slate-700 focus:border-purple-400 rounded-xl px-3 py-2 text-xs font-bold outline-none"
+                />
+              </div>
+
+              {/* Imagem do Mapa */}
+              <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase text-cyan-300 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5" /> Imagem de Cenário / Mapa (opcional)
+                  </span>
+                  {(createSceneDraft.mapImage || createSceneDraft.mapUrl.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => setCreateSceneDraft((prev) => ({ ...prev, mapImage: '', mapUrl: '', mapAspect: 0 }))}
+                      className="text-[10px] font-bold text-rose-300 hover:text-rose-200 flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3 h-3" /> Limpar mapa
+                    </button>
+                  )}
+                </div>
+
+                {(createSceneDraft.mapImage || createSceneDraft.mapUrl.trim()) && (
+                  <div className="relative h-32 w-full rounded-xl overflow-hidden bg-slate-900 border border-cyan-500/40">
+                    <img
+                      src={createSceneDraft.mapImage || normalizeImageUrl(createSceneDraft.mapUrl.trim())}
+                      alt="Preview do Mapa"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={uploadingNewSceneMap}
+                    onClick={() => newSceneMapFileRef.current?.click()}
+                    className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingNewSceneMap ? 'Processando imagem...' : (createSceneDraft.mapImage ? 'Trocar Imagem do PC ✓' : 'Enviar Imagem do PC')}</span>
+                  </button>
+                  <input
+                    ref={newSceneMapFileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setUploadingNewSceneMap(true);
+                      try {
+                        const { dataUrl, width, height } = await compressMapImageFile(f);
+                        const aspect = Number((width / Math.max(1, height)).toFixed(4));
+                        setCreateSceneDraft((prev) => ({ ...prev, mapImage: dataUrl, mapUrl: '', mapAspect: aspect }));
+                        showToast('Mapa carregado! Agora confirme as opções de grade e clique em Criar Cena.', 'success');
+                      } catch {
+                        showToast('Não foi possível ler essa imagem.', 'error');
+                      } finally {
+                        setUploadingNewSceneMap(false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </div>
+
+                <input
+                  type="url"
+                  value={createSceneDraft.mapUrl}
+                  onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, mapUrl: e.target.value, mapImage: '' }))}
+                  placeholder="Ou cole URL direta da imagem / link do Google Drive..."
+                  className="w-full bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                />
+              </div>
+
+              {/* Configuração da Grade (Grid) */}
+              <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase text-amber-300 flex items-center gap-1.5">
+                    <LayoutGrid className="w-3.5 h-3.5" /> Configuração da Grade (1 qd = 1,5m)
+                  </span>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-200 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(createSceneDraft.showGrid)}
+                      onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, showGrid: e.target.checked }))}
+                      className="accent-cyan-400"
+                    />
+                    Mostrar Grade
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'isometric', label: 'Isométrico 2:1' },
+                    { id: 'horizontal', label: 'Horizontal 2.5D' },
+                    { id: 'square', label: 'Quadrado 1:1' }
+                  ].map((gt) => (
+                    <button
+                      key={gt.id}
+                      type="button"
+                      onClick={() => setCreateSceneDraft((prev) => ({ ...prev, gridType: gt.id }))}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition ${
+                        createSceneDraft.gridType === gt.id
+                          ? 'bg-purple-600 border-purple-400 text-white shadow'
+                          : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {gt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold flex items-center justify-between">
+                      <span>Tamanho (px)</span>
+                      <span className="font-mono text-cyan-300">{createSceneDraft.gridSize}px</span>
+                    </label>
+                    <input
+                      type="range"
+                      min={28}
+                      max={140}
+                      step={2}
+                      value={createSceneDraft.gridSize}
+                      onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, gridSize: Number(e.target.value) || 60 }))}
+                      className="mt-2 w-full accent-cyan-400 cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold">Colunas</label>
+                    <input
+                      type="number"
+                      min={6}
+                      max={60}
+                      value={createSceneDraft.cols}
+                      onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, cols: Math.max(6, Math.min(60, Number(e.target.value) || 20)) }))}
+                      className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-center outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold">Linhas</label>
+                    <input
+                      type="number"
+                      min={6}
+                      max={60}
+                      value={createSceneDraft.rows}
+                      onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, rows: Math.max(6, Math.min(60, Number(e.target.value) || 14)) }))}
+                      className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-center outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] uppercase text-slate-400 font-bold">Cor:</span>
+                    {GRID_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c.value}
+                        type="button"
+                        title={c.label}
+                        onClick={() => setCreateSceneDraft((prev) => ({ ...prev, gridColor: c.value }))}
+                        className={`w-5 h-5 rounded-full border-2 ${
+                          createSceneDraft.gridColor === c.value ? 'border-purple-400 scale-110' : 'border-slate-700'
+                        }`}
+                        style={{ backgroundColor: c.value }}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase text-slate-400 font-bold">Opacidade: {Math.round(createSceneDraft.gridOpacity * 100)}%</span>
+                    <input
+                      type="range"
+                      min={10}
+                      max={90}
+                      step={5}
+                      value={Math.round(createSceneDraft.gridOpacity * 100)}
+                      onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, gridOpacity: Number(e.target.value) / 100 }))}
+                      className="w-20 accent-purple-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Névoa de Guerra Inicial */}
+              <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-bold text-indigo-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(createSceneDraft.fogEnabled)}
+                    onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, fogEnabled: e.target.checked }))}
+                    className="accent-indigo-500"
+                  />
+                  <EyeOff className="w-3.5 h-3.5" />
+                  <span>Iniciar com Névoa de Guerra ativa</span>
+                </label>
+                {createSceneDraft.fogEnabled && (
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <span className="text-slate-400 font-bold">Visão:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={12}
+                      value={createSceneDraft.visionRadius}
+                      onChange={(e) => setCreateSceneDraft((prev) => ({ ...prev, visionRadius: Math.max(1, Math.min(12, Number(e.target.value) || 4)) }))}
+                      className="w-12 bg-slate-900 border border-indigo-500/50 rounded-lg px-1.5 py-0.5 text-center font-black text-indigo-200 outline-none"
+                    />
+                    <span className="text-slate-400">qds</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateSceneModal(false)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={uploadingNewSceneMap}
+                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 disabled:opacity-50 text-white text-xs font-black shadow-lg"
+                >
+                  ✨ Criar Cena & Ativar no Tabuleiro
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: BIBLIOTECA DE ASSETS & OBJETOS DO MESTRE */}
       {isGM && showAssetsModal && (
         <div className="fixed inset-0 z-[56] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
