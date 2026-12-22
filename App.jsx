@@ -3258,6 +3258,16 @@ const getTokenScale = (tk) => {
   return 1;
 };
 
+// Categorias da Biblioteca de Assets & Objetos do VTT (Mestre)
+const BOARD_ASSET_CATEGORIES = [
+  { id: 'Veículos', label: 'Veículos', emoji: '🚗' },
+  { id: 'Destrutíveis', label: 'Destrutíveis', emoji: '💥' },
+  { id: 'Cenário / Props', label: 'Cenário / Props', emoji: '🌳' },
+  { id: 'Efeitos', label: 'Efeitos', emoji: '✨' }
+];
+
+const isBoardObjectToken = (tk) => Boolean(tk && (tk.isObject || tk.linkedKind === 'object'));
+
 // ============================================================================
 // DETECTOR DE TESTE DE RESISTÊNCIA (TR) EM HABILIDADES (CATÁLOGO, BESTIÁRIO & CUSTOM)
 // ============================================================================
@@ -7739,6 +7749,7 @@ export default function App() {
   const [boardInitiatives, setBoardInitiatives] = useState({});
   const [boardPings, setBoardPings] = useState([]);
   const [boardAreas, setBoardAreas] = useState([]);
+  const [boardAssets, setBoardAssets] = useState([]);
   const [boardSheetDrawerOpen, setBoardSheetDrawerOpen] = useState(false);
   const [boardChatOpen, setBoardChatOpen] = useState(true);
   const [campaignsModalOpen, setCampaignsModalOpen] = useState(false);
@@ -7928,6 +7939,7 @@ export default function App() {
   const animatedRollIdsRef = useRef(new Set());
   const rollsInitializedRef = useRef(false);
   const boardTokensRef = useRef([]);
+  const boardAssetsRef = useRef([]);
   const boardInitiativesRef = useRef({});
   const activeCampaignIdRef = useRef(null);
   const latestVttStateDocIdRef = useRef(null);
@@ -7939,6 +7951,9 @@ export default function App() {
   useEffect(() => {
     boardTokensRef.current = boardTokens;
   }, [boardTokens]);
+  useEffect(() => {
+    boardAssetsRef.current = boardAssets;
+  }, [boardAssets]);
   useEffect(() => {
     boardInitiativesRef.current = boardInitiatives;
   }, [boardInitiatives]);
@@ -8439,6 +8454,7 @@ export default function App() {
       setThreatX(0);
       setAllySheetsBlockedByRules(false);
       setBoardTokens([]);
+      setBoardAssets([]);
       setBoardInitiatives({});
       return;
     }
@@ -8516,6 +8532,7 @@ export default function App() {
         const tokenByKey = new Map();
         const freshPings = [];
         const areaByKey = new Map();
+        const assetByKey = new Map();
         const pingCutoff = Date.now() - 6500;
 
         snapshot.forEach((d) => {
@@ -8589,6 +8606,18 @@ export default function App() {
                 id: areaId,
                 areaId,
                 sceneId: data?.sceneId || DEFAULT_SCENE_ID,
+                _docId: docId,
+                _ts: ts
+              });
+            }
+          } else if (data?.type === 'board_asset' || docId.startsWith('asset_ev_')) {
+            const logicalAssetId = data?.assetId || docId;
+            const prev = assetByKey.get(logicalAssetId);
+            if (!prev || ts >= prev._ts) {
+              assetByKey.set(logicalAssetId, {
+                ...data,
+                id: logicalAssetId,
+                assetId: logicalAssetId,
                 _docId: docId,
                 _ts: ts
               });
@@ -8696,7 +8725,12 @@ export default function App() {
           .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
         freshPings.sort((a, b) => (b._ts || 0) - (a._ts || 0));
 
+        const activeAssets = Array.from(assetByKey.values())
+          .filter((a) => !a.deleted)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
         setBoardTokens(activeTokens);
+        setBoardAssets(activeAssets);
         setBoardInitiatives(assembledInitiatives);
         setBoardPings(freshPings.slice(0, 12));
         setBoardAreas(activeAreas);
@@ -8812,7 +8846,7 @@ export default function App() {
     const sheetSys = getEntitySistema(sheet);
 
     const linked = allCurrentTokens.filter((tk) => {
-      if (tk.deleted || tk.isEnemy || tk.bestiaryData) return false;
+      if (tk.deleted || tk.isEnemy || tk.bestiaryData || isBoardObjectToken(tk)) return false;
       if (tk.linkedSheetId === sheet.id) return true;
       // Recuperação automática de vínculo para tokens antigos salvos sem linkedSheetId
       if (!tk.linkedSheetId && tk.ownerId === ownerUid) {
@@ -10626,6 +10660,92 @@ export default function App() {
       showToast('Erro ao remover token.', 'error');
     }
   }, [activeCampaign, user, isGM, currentActorName, showToast]);
+
+  const handleUpsertBoardAsset = useCallback(async (assetObj) => {
+    if (!activeCampaign || !user || !db || !isGM) return false;
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const logicalId = assetObj.assetId || assetObj.id || `asset-${now}-${Math.floor(Math.random() * 9999)}`;
+    const prevDocId = assetObj._docId || boardAssetsRef.current.find((a) => (a.assetId || a.id) === logicalId)?._docId || null;
+    const evDocId = `asset_ev_${now}-${Math.floor(Math.random() * 9999)}`;
+
+    const cleanAsset = { ...assetObj };
+    delete cleanAsset._docId;
+    delete cleanAsset._ts;
+
+    const fullAsset = {
+      ...cleanAsset,
+      id: logicalId,
+      assetId: logicalId,
+      type: 'board_asset',
+      title: cleanAsset.name || 'Asset',
+      detail: 'Asset da biblioteca do Mestre',
+      time,
+      userId: user.uid,
+      actorName: gmLabel,
+      deleted: false,
+      createdAt: cleanAsset.createdAt || now,
+      updatedAt: now
+    };
+
+    const localAsset = { ...fullAsset, _docId: evDocId, _ts: now };
+    setBoardAssets((prev) => {
+      const exists = prev.some((a) => (a.assetId || a.id) === logicalId);
+      return exists ? prev.map((a) => ((a.assetId || a.id) === logicalId ? localAsset : a)) : [localAsset, ...prev];
+    });
+
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', evDocId),
+        sanitizeForFirestore({ ...fullAsset, id: evDocId })
+      );
+      if (prevDocId && prevDocId !== evDocId) {
+        deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevDocId)).catch(() => {});
+      }
+      return localAsset;
+    } catch (err) {
+      console.error('Erro ao salvar asset na biblioteca:', err);
+      showToast(`Não foi possível salvar o asset na nuvem (${err?.code || 'erro'}).`, 'error');
+      return false;
+    }
+  }, [activeCampaign, user, isGM, gmLabel, showToast]);
+
+  const handleDeleteBoardAsset = useCallback(async (asset) => {
+    if (!activeCampaign || !user || !db || !isGM || !asset) return;
+    const logicalId = asset.assetId || asset.id;
+    if (!logicalId) return;
+    const prevDocId = asset._docId || null;
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const evDocId = `asset_ev_${now}-${Math.floor(Math.random() * 9999)}`;
+
+    setBoardAssets((prev) => prev.filter((a) => (a.assetId || a.id) !== logicalId));
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', evDocId),
+        sanitizeForFirestore({
+          id: evDocId,
+          assetId: logicalId,
+          type: 'board_asset',
+          title: asset.name || 'Asset',
+          detail: 'Asset removido da biblioteca',
+          time,
+          userId: user.uid,
+          actorName: gmLabel,
+          deleted: true,
+          createdAt: asset.createdAt || now,
+          updatedAt: now
+        })
+      );
+      if (prevDocId && prevDocId !== evDocId) {
+        deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevDocId)).catch(() => {});
+      }
+      showToast(`Asset "${asset.name}" removido da biblioteca.`, 'info');
+    } catch (err) {
+      console.error('Erro ao excluir asset:', err);
+      showToast('Erro ao remover asset da biblioteca.', 'error');
+    }
+  }, [activeCampaign, user, isGM, gmLabel, showToast]);
 
   const handleOpenQuickSheetFromBoard = useCallback(() => {
     if (!activeCampaignSheetId && campaignSheets.length > 0) {
@@ -13131,6 +13251,9 @@ export default function App() {
               onSelectScene={handleSelectScene}
               onRenameScene={handleRenameScene}
               onDeleteScene={handleDeleteScene}
+              boardAssets={boardAssets}
+              onUpsertAsset={handleUpsertBoardAsset}
+              onDeleteAsset={handleDeleteBoardAsset}
               onUpsertToken={handleUpsertBoardToken}
               onDeleteToken={handleDeleteBoardToken}
               onExitBoard={() => { setBoardSheetDrawerOpen(false); setCampaignView('dashboard'); }}
@@ -26788,6 +26911,7 @@ function TacticalBoard({
   onBoardRollD20, onBoardRollSheetHit, onBoardRollSheetDamage, onBoardUseSheetPower, onBoardUseArchetypeAction, onBoardQuickUpdateSheet, onBoardOpenFullSheet,
   onOpenCrossCombo, onSelectedTokenChange, onSpendBossDataResistance, equippedTokenFrame = 'none',
   onUpdateConfig, onUpdateFog, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
+  boardAssets = [], onUpsertAsset, onDeleteAsset,
   onUpsertToken, onDeleteToken, onExitBoard, onCopyCode,
   sheetDrawerOpen, onToggleSheetDrawer, chatOpen, onToggleChat, onOpenMobileRoller, showToast
 }) {
@@ -26822,13 +26946,33 @@ function TacticalBoard({
   const [showThreatXPanel, setShowThreatXPanel] = useState(false);
   const [fogBrushSize, setFogBrushSize] = useState(3); // 1 | 3 | 5
   const [showBestiaryModal, setShowBestiaryModal] = useState(false);
+  const [showAssetsModal, setShowAssetsModal] = useState(false);
+  const [assetCategoryFilter, setAssetCategoryFilter] = useState('Todos');
+  const [assetSearch, setAssetSearch] = useState('');
+  const [editingAssetId, setEditingAssetId] = useState(null);
+  const [assetUrlDraft, setAssetUrlDraft] = useState('');
+  const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [assetForm, setAssetForm] = useState({
+    name: '',
+    category: 'Veículos',
+    photo: '',
+    isPixelToken: false,
+    hasHp: true,
+    hpMax: 200,
+    gridFootprint: 2,
+    tokenScale: 1,
+    layer: 'props',
+    color: '#f59e0b',
+    notes: ''
+  });
+  const assetFileRef = useRef(null);
   const [bestiaryStageFilter, setBestiaryStageFilter] = useState('Todos');
   const [bestiarySearch, setBestiarySearch] = useState('');
   const [expandedBestiaryId, setExpandedBestiaryId] = useState(null);
   const [spawnAsBoss, setSpawnAsBoss] = useState(false);
   const [tokenCondReplaceModal, setTokenCondReplaceModal] = useState(null);
   const autoPlayerCount = useMemo(() => {
-    const activePlayerTokens = (tokens || []).filter((t) => !t.isEnemy && !t.bestiaryData && t.linkedKind !== 'bestiary');
+    const activePlayerTokens = (tokens || []).filter((t) => !t.isEnemy && !t.bestiaryData && t.linkedKind !== 'bestiary' && !isBoardObjectToken(t));
     const uniqueOwners = new Set(activePlayerTokens.map((t) => t.linkedSheetId || t.ownerId).filter(Boolean));
     if (uniqueOwners.size > 0) return Math.min(12, uniqueOwners.size);
     const nonGmSheets = (campaignSheets || []).filter((s) => s.ownerId && s.ownerId !== campaign?.gmId);
@@ -26962,18 +27106,19 @@ function TacticalBoard({
   }, [activeInitiative.active, activeScene?.id]);
 
   // Helper central de seleção + detecção de 2º clique / duplo clique para abrir Ficha Reduzida no canto
-  const handleTokenTapSelection = useCallback((tkKey) => {
+  const handleTokenTapSelection = useCallback((tkKey, isObj = false) => {
     const now = Date.now();
     const prevTap = lastTokenTapRef.current;
     const isRapidDoubleTap = prevTap.tokenId === tkKey && (now - prevTap.time) < 480;
     const isAlreadySelected = selectedTokenIdRef.current === tkKey;
 
-    if (isRapidDoubleTap || isAlreadySelected) {
+    if (!isObj && (isRapidDoubleTap || isAlreadySelected)) {
       setSelectedTokenId(tkKey);
       setMiniSheetTokenId(tkKey);
       lastTokenTapRef.current = { tokenId: null, time: 0 };
     } else {
       setSelectedTokenId(tkKey);
+      if (isObj) setMiniSheetTokenId(null);
       lastTokenTapRef.current = { tokenId: tkKey, time: now };
     }
   }, []);
@@ -27254,6 +27399,7 @@ function TacticalBoard({
 
   const canDragToken = useCallback((tk) => {
     if (!canControlToken(tk)) return false;
+    if (tk?.locked) return false;
     if (!isGM && boardConfig.playersCanMove === false) return false;
     if (!isGM && !isTokenAllowedInTurn(tk)) return false;
     return true;
@@ -27261,6 +27407,7 @@ function TacticalBoard({
 
   const isAllyVisionToken = useCallback((tk) => {
     if (!tk) return false;
+    if (isBoardObjectToken(tk)) return tk.hasVision === true;
     if (tk.hasVision === true) return true;
     if (tk.hasVision === false) return false;
     if (tk.isEnemy) return false;
@@ -27545,7 +27692,8 @@ function TacticalBoard({
             revealAroundToken(tk, ds.curX, ds.curY);
           }
         } else {
-          handleTokenTapSelection(ds.tokenId);
+          const tappedTk = tokens.find((t) => (t.tokenId || t.id) === ds.tokenId);
+          handleTokenTapSelection(ds.tokenId, isBoardObjectToken(tappedTk));
         }
         return;
       }
@@ -27868,11 +28016,12 @@ function TacticalBoard({
 
   const handleRollAllInitiative = useCallback(async () => {
     if (!isGM) return;
-    if (tokens.length === 0) {
-      showToast('Coloque pelo menos 1 token na cena antes de rolar iniciativa.', 'info');
+    const combatantTokens = tokens.filter((tk) => !isBoardObjectToken(tk));
+    if (combatantTokens.length === 0) {
+      showToast('Coloque pelo menos 1 combatente na cena antes de rolar iniciativa.', 'info');
       return;
     }
-    const rolledEntries = sortInitEntries(tokens.map((tk) => buildInitEntryForToken(tk)));
+    const rolledEntries = sortInitEntries(combatantTokens.map((tk) => buildInitEntryForToken(tk)));
     const summary = rolledEntries
       .map((e, i) => `${i + 1}º ${e.name}: ${e.value} (${e.die !== null ? `d20=${e.die}` : 'fixo'}${e.bonus !== 0 ? ` ${formatMod(e.bonus)}` : ''})`)
       .join(' • ');
@@ -28569,6 +28718,181 @@ function TacticalBoard({
     showToast(`Token "${cleanName}" colocado no tabuleiro!`, 'success');
   };
 
+  // ============================================================================
+  // BIBLIOTECA DE ASSETS & OBJETOS DO MESTRE (VEÍCULOS, DESTRUTÍVEIS, PROPS)
+  // ============================================================================
+  const filteredBoardAssets = useMemo(() => {
+    const q = normalizeText(assetSearch);
+    return (boardAssets || []).filter((a) => {
+      if (assetCategoryFilter !== 'Todos' && (a.category || 'Cenário / Props') !== assetCategoryFilter) return false;
+      if (q && !normalizeText(a.name).includes(q) && !normalizeText(a.category).includes(q) && !normalizeText(a.notes).includes(q)) return false;
+      return true;
+    });
+  }, [boardAssets, assetCategoryFilter, assetSearch]);
+
+  const resetAssetForm = () => {
+    setEditingAssetId(null);
+    setAssetUrlDraft('');
+    setAssetForm({
+      name: '',
+      category: 'Veículos',
+      photo: '',
+      isPixelToken: false,
+      hasHp: true,
+      hpMax: 200,
+      gridFootprint: 2,
+      tokenScale: 1,
+      layer: 'props',
+      color: '#f59e0b',
+      notes: ''
+    });
+  };
+
+  const handleAssetFileUpload = async (file) => {
+    if (!file) return;
+    setUploadingAsset(true);
+    try {
+      const [dataUrl, isSmallSprite] = await Promise.all([
+        compressTokenImageFile(file, 512, 185000),
+        detectIsPixelArtFile(file)
+      ]);
+      setAssetForm((prev) => ({
+        ...prev,
+        photo: dataUrl,
+        isPixelToken: isSmallSprite,
+        name: prev.name.trim() ? prev.name : file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 32)
+      }));
+      setAssetUrlDraft('');
+      showToast('Imagem PNG/WebP carregada com transparência preservada!', 'success');
+    } catch {
+      showToast('Erro ao processar imagem do asset.', 'error');
+    } finally {
+      setUploadingAsset(false);
+    }
+  };
+
+  const handleSpawnAssetToken = (asset) => {
+    if (!asset) return;
+    const foot = Math.max(1, Math.min(4, Math.floor(Number(asset.gridFootprint) || 1)));
+    const scale = Math.max(0.35, Math.min(4.0, Number(asset.tokenScale) || 1));
+    const hasHp = asset.hasHp !== false;
+    const hpMax = hasHp ? Math.max(1, Math.floor(Number(asset.hpMax) || 100)) : 1;
+    const spot = findFreeSpot(foot);
+
+    const newObjTk = {
+      sceneId: activeScene?.id || DEFAULT_SCENE_ID,
+      ownerId: user?.uid || 'gm',
+      ownerName: user?.displayName || 'Mestre',
+      linkedSheetId: null,
+      linkedKind: 'object',
+      isObject: true,
+      assetId: asset.assetId || asset.id || null,
+      assetCategory: asset.category || 'Cenário / Props',
+      notes: asset.notes || '',
+      hasVision: false,
+      isEnemy: false,
+      isDigimon: false,
+      name: asset.name || 'Objeto',
+      photo: asset.photo || '',
+      isPixelToken: Boolean(asset.isPixelToken),
+      tokenShape: 'sprite',
+      color: asset.color || '#f59e0b',
+      x: spot.x,
+      y: spot.y,
+      size: foot,
+      gridFootprint: foot,
+      tokenScale: scale,
+      layer: asset.layer === 'tokens' ? 'tokens' : 'props',
+      rotation: 0,
+      flipX: false,
+      locked: false,
+      showHpBar: hasHp,
+      hp: hpMax,
+      hpMax,
+      hpTemp: 0,
+      pvin: 0,
+      pvinMax: 0,
+      showPvin: false,
+      conditions: []
+    };
+    onUpsertToken(newObjTk);
+    showToast(`📦 "${newObjTk.name}"${hasHp ? ` (${hpMax} PV)` : ' (Decorativo)'} colocado no mapa!`, 'success');
+  };
+
+  const handleSaveAsset = async (andSpawn = false) => {
+    if (!isGM) return;
+    const cleanName = assetForm.name.trim();
+    if (!cleanName) {
+      showToast('Digite um nome para o asset/objeto.', 'error');
+      return;
+    }
+    const finalPhoto = assetForm.photo || (assetUrlDraft.trim() ? normalizeImageUrl(assetUrlDraft.trim()) : '');
+    if (!finalPhoto) {
+      showToast('Envie um PNG/imagem do PC ou cole um link de imagem para o asset.', 'error');
+      return;
+    }
+    const existing = editingAssetId ? boardAssets.find((a) => (a.assetId || a.id) === editingAssetId) : null;
+    const payload = {
+      ...(existing || {}),
+      name: cleanName,
+      category: assetForm.category || 'Cenário / Props',
+      photo: finalPhoto,
+      isPixelToken: Boolean(assetForm.isPixelToken),
+      hasHp: Boolean(assetForm.hasHp),
+      hpMax: Math.max(1, Math.floor(Number(assetForm.hpMax) || 100)),
+      gridFootprint: Math.max(1, Math.min(4, Math.floor(Number(assetForm.gridFootprint) || 1))),
+      tokenScale: Math.max(0.35, Math.min(4.0, Number(assetForm.tokenScale) || 1)),
+      layer: assetForm.layer === 'tokens' ? 'tokens' : 'props',
+      color: assetForm.color || '#f59e0b',
+      notes: String(assetForm.notes || '').trim().slice(0, 140)
+    };
+    const saved = await onUpsertAsset?.(payload);
+    if (saved) {
+      showToast(editingAssetId ? `Asset "${cleanName}" atualizado!` : `Asset "${cleanName}" salvo na biblioteca da mesa!`, 'success');
+      if (andSpawn) {
+        handleSpawnAssetToken(saved);
+        setShowAssetsModal(false);
+      }
+      resetAssetForm();
+    }
+  };
+
+  const handleStartEditAsset = (asset) => {
+    setEditingAssetId(asset.assetId || asset.id);
+    setAssetUrlDraft(asset.photo?.startsWith('http') ? asset.photo : '');
+    setAssetForm({
+      name: asset.name || '',
+      category: asset.category || 'Cenário / Props',
+      photo: asset.photo || '',
+      isPixelToken: Boolean(asset.isPixelToken),
+      hasHp: asset.hasHp !== false,
+      hpMax: Math.max(1, Math.floor(Number(asset.hpMax) || 100)),
+      gridFootprint: Math.max(1, Math.min(4, Math.floor(Number(asset.gridFootprint) || 1))),
+      tokenScale: Math.max(0.35, Math.min(4.0, Number(asset.tokenScale) || 1)),
+      layer: asset.layer === 'tokens' ? 'tokens' : 'props',
+      color: asset.color || '#f59e0b',
+      notes: asset.notes || ''
+    });
+  };
+
+  const handleDuplicateToken = (tk) => {
+    if (!tk) return;
+    const foot = getTokenFootprint(tk);
+    const spot = findFreeSpot(foot);
+    const clone = { ...tk };
+    delete clone.id;
+    delete clone.tokenId;
+    delete clone._docId;
+    delete clone._ts;
+    delete clone.createdAt;
+    delete clone.updatedAt;
+    clone.x = spot.x;
+    clone.y = spot.y;
+    clone.locked = false;
+    onUpsertToken(clone);
+    showToast(`Cópia de "${tk.name}" colocada no mapa!`, 'success');
+  };
+
   const handleToggleFogEnabled = async (enable) => {
     if (!enable) {
       await onUpdateFog({ fogEnabled: false });
@@ -28800,13 +29124,24 @@ function TacticalBoard({
             <>
               <button
                 type="button"
-                onClick={() => { setShowBestiaryModal(true); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
+                onClick={() => { setShowBestiaryModal(true); setShowAssetsModal(false); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
                 className="px-2.5 py-1.5 rounded-lg bg-rose-950/75 hover:bg-rose-800/80 border border-rose-500/50 text-rose-200 text-xs font-extrabold flex items-center gap-1.5 shadow"
                 title="Abrir Bestiário Oficial (Google Sheets Ao Vivo)"
               >
                 <BookMarked className="w-3.5 h-3.5 text-rose-400" />
                 <span className="hidden sm:inline">Bestiário</span>
                 <span className="bg-black/35 px-1.5 rounded text-[10px]">{bestiary.length}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setShowAssetsModal(true); setShowBestiaryModal(false); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-950/75 hover:bg-amber-800/80 border border-amber-500/50 text-amber-200 text-xs font-extrabold flex items-center gap-1.5 shadow"
+                title="Biblioteca de Assets & Objetos do Mestre (Veículos, Destrutíveis com PV, Cenário/Props)"
+              >
+                <Layers className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Assets</span>
+                <span className="bg-black/35 px-1.5 rounded text-[10px]">{boardAssets.length}</span>
               </button>
 
               <button
@@ -30444,11 +30779,20 @@ function TacticalBoard({
               const hpCur = Math.max(0, Number(tk.hp ?? hpMax));
               const hpPct = Math.max(0, Math.min(100, (hpCur / hpMax) * 100));
               const hpBarColor = hpPct > 50 ? 'bg-rose-500' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-600';
-              const isFrontierToken = Boolean(tk.isFrontier || tk.sistema === SISTEMA_FRONTIER);
-              const isDigimonToken = isFrontierToken
-                ? Boolean(tk.isDigimon)
-                : Boolean(tk.isDigimon || tk.linkedKind === 'digimon');
-              const hasPvin = Boolean((isFrontierToken || !isDigimonToken) && tk.showPvin && Number(tk.pvinMax) > 0);
+              const isObjectToken = isBoardObjectToken(tk);
+              const showHpBar = !isObjectToken || tk.showHpBar !== false;
+              const isPropsLayer = isObjectToken && tk.layer === 'props';
+              const isLockedToken = Boolean(tk.locked);
+              const rotationDeg = Number(tk.rotation) || 0;
+              const flipX = Boolean(tk.flipX);
+              const isObjectDestroyed = isObjectToken && showHpBar && hpCur === 0;
+              const isFrontierToken = !isObjectToken && Boolean(tk.isFrontier || tk.sistema === SISTEMA_FRONTIER);
+              const isDigimonToken = isObjectToken
+                ? false
+                : isFrontierToken
+                  ? Boolean(tk.isDigimon)
+                  : Boolean(tk.isDigimon || tk.linkedKind === 'digimon');
+              const hasPvin = !isObjectToken && Boolean((isFrontierToken || !isDigimonToken) && tk.showPvin && Number(tk.pvinMax) > 0);
               const pvinMax = Math.max(1, Number(tk.pvinMax) || 1);
               const pvinCur = Math.max(0, Number(tk.pvin ?? 0));
               const pvinPct = Math.max(0, Math.min(100, (pvinCur / pvinMax) * 100));
@@ -30548,8 +30892,10 @@ function TacticalBoard({
                     if (tool !== 'move') return;
                     e.stopPropagation();
                     if (!canDragToken(tk)) {
-                      handleTokenTapSelection(tkKey);
-                      if (!isGM && tk.ownerId === user?.uid) {
+                      handleTokenTapSelection(tkKey, isObjectToken);
+                      if (isLockedToken && canControlToken(tk)) {
+                        showToast(`🔒 "${tk.name}" está travado no mapa. Clique em Destravar na barra inferior para mover.`, 'info');
+                      } else if (!isGM && tk.ownerId === user?.uid) {
                         if (boardConfig.playersCanMove === false) {
                           showToast('O Mestre travou o movimento dos jogadores temporariamente.', 'info');
                         } else if (turnLockActive && !isTokenAllowedInTurn(tk)) {
@@ -30580,23 +30926,39 @@ function TacticalBoard({
                     width: `${tokenW}px`,
                     height: `${tokenH}px`,
                     touchAction: 'none',
-                    zIndex: (isDragging || isResizingThis) ? 50 : isActiveTurn ? 45 : (turnLockActive && !isGM && !isTokenAllowedInTurn(tk)) ? (12 + Math.min(10, Math.max(0, Math.round((Number(tk.y) || 0) / 3)))) : isSelected ? 32 : (20 + Math.min(16, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
+                    zIndex: (isDragging || isResizingThis)
+                      ? 50
+                      : isPropsLayer
+                        ? (isSelected ? 31 : 13)
+                        : isActiveTurn
+                          ? 45
+                          : (turnLockActive && !isGM && !isTokenAllowedInTurn(tk))
+                            ? (12 + Math.min(10, Math.max(0, Math.round((Number(tk.y) || 0) / 3))))
+                            : isSelected
+                              ? 32
+                              : (20 + Math.min(16, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
                   }}
                   className={`group absolute overflow-visible flex flex-col items-center justify-end ${
+                    !isGM && isPropsLayer && !showHpBar ? 'pointer-events-none' : ''
+                  } ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                   } ${isDragging ? 'scale-105 opacity-95' : ''} ${isGM && fogEnabled && !revealed ? 'opacity-65' : ''}`}
                 >
                   {/* IMAGEM LIVRE DO TOKEN (SPRITE DIRETO NO MAPA SEM CÍRCULO, OU CÍRCULO OPCIONAL + MOLDURA V-PET) */}
                   {(() => {
-                    const effectiveFrameId = tk.vpetFrame || (!tk.isEnemy && tk.ownerId === user?.uid ? equippedTokenFrame : 'none');
+                    const effectiveFrameId = isObjectToken ? 'none' : (tk.vpetFrame || (!tk.isEnemy && tk.ownerId === user?.uid ? equippedTokenFrame : 'none'));
                     const frameMeta = getVpetTokenFrameStyle(effectiveFrameId);
                     const hasVpetFrame = frameMeta && frameMeta.id !== 'none';
+                    const imgTransformStyle = (rotationDeg !== 0 || flipX)
+                      ? { transform: `rotate(${rotationDeg}deg) scaleX(${flipX ? -1 : 1})` }
+                      : undefined;
+                    const isDeadVisual = showHpBar && hpCur === 0;
                     if (useCircleStyle) {
                       return (
                         <div
                           className={`relative rounded-full overflow-hidden flex items-center justify-center bg-slate-900 shadow-lg shrink-0 ${
                             isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''
-                          } ${hpCur === 0 ? 'grayscale opacity-60' : ''}`}
+                          } ${isDeadVisual ? 'grayscale opacity-60' : ''}`}
                           style={{
                             width: `${circlePx}px`,
                             height: `${circlePx}px`,
@@ -30604,10 +30966,12 @@ function TacticalBoard({
                             boxShadow: hasVpetFrame ? frameMeta.glow : `0 0 12px ${(tk.color || '#22d3ee')}66`
                           }}
                         >
-                          <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={isDigimonToken} pixelated={Boolean(tk.isPixelToken)} />
-                          {hpCur === 0 && (
+                          <div className="w-full h-full flex items-center justify-center" style={imgTransformStyle}>
+                            <TokenAvatar name={tk.name} photo={tk.photo} isDigimon={isDigimonToken} pixelated={Boolean(tk.isPixelToken)} />
+                          </div>
+                          {isDeadVisual && (
                             <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                              <Skull className="w-4 h-4 text-rose-400" />
+                              {isObjectDestroyed ? <span className="text-xs font-black">💥</span> : <Skull className="w-4 h-4 text-rose-400" />}
                             </div>
                           )}
                         </div>
@@ -30616,7 +30980,7 @@ function TacticalBoard({
                     return (
                       <div
                         className={`relative w-full h-full flex items-end justify-center shrink-0 ${
-                          hpCur === 0 ? 'grayscale opacity-60' : ''
+                          isDeadVisual ? 'grayscale opacity-65' : ''
                         }`}
                         style={hasVpetFrame ? { filter: frameMeta.standeeGlow } : undefined}
                       >
@@ -30626,21 +30990,34 @@ function TacticalBoard({
                             style={{ backgroundColor: hasVpetFrame ? frameMeta.borderColor : (tk.color || '#22d3ee') }}
                           />
                         )}
-                        <TokenAvatar
-                          name={tk.name}
-                          photo={tk.photo}
-                          isDigimon={isDigimonToken}
-                          pixelated={Boolean(tk.isPixelToken)}
-                          standee
-                          color={hasVpetFrame ? frameMeta.borderColor : (tk.color || '#22d3ee')}
-                          isSelected={isSelected}
-                          isHiddenByFog={Boolean(isGM && fogEnabled && !revealed)}
-                        />
-                        {hpCur === 0 && (
+                        <div className="w-full h-full flex items-end justify-center transition-transform duration-150" style={imgTransformStyle}>
+                          <TokenAvatar
+                            name={tk.name}
+                            photo={tk.photo}
+                            isDigimon={isDigimonToken}
+                            pixelated={Boolean(tk.isPixelToken)}
+                            standee
+                            color={hasVpetFrame ? frameMeta.borderColor : (tk.color || '#22d3ee')}
+                            isSelected={isSelected}
+                            isHiddenByFog={Boolean(isGM && fogEnabled && !revealed)}
+                          />
+                        </div>
+                        {isGM && isLockedToken && (
+                          <div title="Objeto travado no mapa" className="pointer-events-none absolute top-0 left-0 p-0.5 rounded-full bg-slate-950/90 border border-amber-400/70 text-amber-300 z-20">
+                            <Lock className="w-2.5 h-2.5" />
+                          </div>
+                        )}
+                        {isDeadVisual && (
                           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                            <div className="p-1 rounded-full bg-black/70 border border-rose-500/60">
-                              <Skull className="w-4 h-4 text-rose-400" />
-                            </div>
+                            {isObjectDestroyed ? (
+                              <span className="px-1.5 py-0.5 rounded-md bg-rose-950/90 border border-rose-400/80 text-[8px] font-black text-rose-100 uppercase shadow-lg">
+                                💥 Destruído
+                              </span>
+                            ) : (
+                              <div className="p-1 rounded-full bg-black/70 border border-rose-500/60">
+                                <Skull className="w-4 h-4 text-rose-400" />
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -30736,20 +31113,22 @@ function TacticalBoard({
                     </>
                   )}
 
-                  {/* BARRAS DE VIDA (E PVin SOMENTE NO DOMADOR) POSICIONADAS ABAIXO DO TOKEN */}
+                  {/* BARRAS DE VIDA (E PVin SOMENTE NO DOMADOR — OBJETOS DECORATIVOS FICAM SEM BARRA) */}
                   <div
                     className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-0.5 z-20 flex flex-col items-center gap-[2px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)]"
                     style={{ width: `${barWidth}px` }}
                   >
-                    <div className="relative h-[11px] w-full rounded-full bg-slate-950/92 border border-black/85 overflow-hidden">
-                      <div className={`h-full ${hpBarColor} transition-all duration-300`} style={{ width: `${hpPct}%` }} />
-                      {Number(tk.hpTemp) > 0 && (
-                        <div className="absolute inset-y-0 right-0 w-1.5 bg-sky-300" title={`PVT: ${tk.hpTemp}`} />
-                      )}
-                      <span className="absolute inset-0 flex items-center justify-center text-[8px] font-black text-white leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,1)]">
-                        {hpCur}/{hpMax}{Number(tk.hpTemp) > 0 ? `+${tk.hpTemp}` : ''}
-                      </span>
-                    </div>
+                    {showHpBar && (
+                      <div className={`relative h-[11px] w-full rounded-full bg-slate-950/92 border ${isObjectToken ? 'border-amber-400/70' : 'border-black/85'} overflow-hidden`}>
+                        <div className={`h-full ${isObjectToken ? (hpPct > 50 ? 'bg-amber-500' : hpPct > 25 ? 'bg-orange-500' : 'bg-rose-600') : hpBarColor} transition-all duration-300`} style={{ width: `${hpPct}%` }} />
+                        {Number(tk.hpTemp) > 0 && (
+                          <div className="absolute inset-y-0 right-0 w-1.5 bg-sky-300" title={`PVT: ${tk.hpTemp}`} />
+                        )}
+                        <span className="absolute inset-0 flex items-center justify-center text-[8px] font-black text-white leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,1)]">
+                          {hpCur}/{hpMax}{Number(tk.hpTemp) > 0 ? `+${tk.hpTemp}` : ''}
+                        </span>
+                      </div>
+                    )}
 
                     {hasPvin && (
                       <div className="relative h-[9px] w-full rounded-full bg-slate-950/92 border border-cyan-500/70 overflow-hidden">
@@ -31078,8 +31457,10 @@ function TacticalBoard({
         {/* BARRA FLUTUANTE DO TOKEN SELECIONADO (+ ATAQUES DO BESTIÁRIO COM ROLAGEM 1-CLIQUE!) */}
         {selectedToken && (() => {
           const liveSelectedToken = getLiveTokenView(selectedToken);
-          const isSelectedFrontier = Boolean(liveSelectedToken.isFrontier || liveSelectedToken.sistema === SISTEMA_FRONTIER);
-          const isLivro1DigimonOnly = !isSelectedFrontier && Boolean(liveSelectedToken.isDigimon || liveSelectedToken.linkedKind === 'digimon') && !liveSelectedToken.showPvin;
+          const isSelectedObject = isBoardObjectToken(liveSelectedToken);
+          const selectedObjectHasHp = !isSelectedObject || liveSelectedToken.showHpBar !== false;
+          const isSelectedFrontier = !isSelectedObject && Boolean(liveSelectedToken.isFrontier || liveSelectedToken.sistema === SISTEMA_FRONTIER);
+          const isLivro1DigimonOnly = !isSelectedObject && !isSelectedFrontier && Boolean(liveSelectedToken.isDigimon || liveSelectedToken.linkedKind === 'digimon') && !liveSelectedToken.showPvin;
           return (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl bg-slate-900/95 backdrop-blur-xl border border-cyan-500/50 rounded-2xl p-3 shadow-2xl space-y-2.5 max-h-[65%] overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -31093,6 +31474,21 @@ function TacticalBoard({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs sm:text-sm font-black text-white truncate">{liveSelectedToken.name}</span>
+                    {isSelectedObject && (
+                      <>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200 font-extrabold">
+                          📦 {liveSelectedToken.assetCategory || 'Objeto'}
+                        </span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 font-bold">
+                          {liveSelectedToken.layer === 'props' ? 'Camada: Fundo' : 'Camada: Frente'}
+                        </span>
+                        {liveSelectedToken.locked && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-200 font-bold">
+                            🔒 Travado
+                          </span>
+                        )}
+                      </>
+                    )}
                     {isSelectedFrontier && (
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold">
                         Frontier
@@ -31116,21 +31512,23 @@ function TacticalBoard({
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const key = selectedToken.tokenId || selectedToken.id;
-                    setMiniSheetTokenId((prev) => (prev === key ? null : key));
-                  }}
-                  title="Abrir ou fechar a Ficha Reduzida no canto (ou clique 2x no token)"
-                  className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
-                    miniSheetTokenId === (selectedToken.tokenId || selectedToken.id)
-                      ? 'bg-cyan-600 border-cyan-400 text-white shadow'
-                      : 'bg-cyan-950/60 hover:bg-cyan-900/70 border-cyan-500/40 text-cyan-200'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" /> Mini Ficha
-                </button>
+                {!isSelectedObject && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const key = selectedToken.tokenId || selectedToken.id;
+                      setMiniSheetTokenId((prev) => (prev === key ? null : key));
+                    }}
+                    title="Abrir ou fechar a Ficha Reduzida no canto (ou clique 2x no token)"
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
+                      miniSheetTokenId === (selectedToken.tokenId || selectedToken.id)
+                        ? 'bg-cyan-600 border-cyan-400 text-white shadow'
+                        : 'bg-cyan-950/60 hover:bg-cyan-900/70 border-cyan-500/40 text-cyan-200'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" /> Mini Ficha
+                  </button>
+                )}
 
                 {isGM && selectedTokenBestiary && (
                   <button
@@ -31179,15 +31577,17 @@ function TacticalBoard({
                         <span>Condições{selConds.length > 0 ? ` (${selConds.length})` : ''}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleRollSingleInitiative(selectedToken)}
-                        title="Rolar 1d20 + Iniciativa para este token e adicionar à fila de turnos"
-                        className="px-2 py-1 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1 transition"
-                      >
-                        <Dices className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Inic.</span>
-                      </button>
+                      {!isSelectedObject && (
+                        <button
+                          type="button"
+                          onClick={() => handleRollSingleInitiative(selectedToken)}
+                          title="Rolar 1d20 + Iniciativa para este token e adicionar à fila de turnos"
+                          className="px-2 py-1 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center gap-1 transition"
+                        >
+                          <Dices className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Inic.</span>
+                        </button>
+                      )}
                     </>
                   );
                 })()}
@@ -31364,6 +31764,96 @@ function TacticalBoard({
                         e.target.value = '';
                       }}
                     />
+
+                    {/* CONTROLES TÁTICOS DE ROTAÇÃO, ESPELHO, CAMADA, TRAVA E DUPLICAR (OBJETOS & TOKENS DO MESTRE) */}
+                    {(isSelectedObject || isGM) && (
+                      <>
+                        <div className="inline-flex items-center gap-0.5 bg-slate-950 border border-slate-700 rounded-lg px-1 py-0.5" title="Girar imagem (45°)">
+                          <button
+                            type="button"
+                            onClick={() => onUpsertToken({ ...selectedToken, rotation: (((Number(selectedToken.rotation) || 0) - 45) % 360 + 360) % 360 })}
+                            className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-black"
+                            title="Girar -45°"
+                          >
+                            ↺
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpsertToken({ ...selectedToken, rotation: 0 })}
+                            className="px-1 py-0.5 text-[10px] font-mono font-bold text-amber-300 hover:text-white min-w-[28px] text-center"
+                            title="Zerar rotação (0°)"
+                          >
+                            {Number(selectedToken.rotation) || 0}°
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpsertToken({ ...selectedToken, rotation: ((Number(selectedToken.rotation) || 0) + 45) % 360 })}
+                            className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-black"
+                            title="Girar +45°"
+                          >
+                            ↻
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onUpsertToken({ ...selectedToken, flipX: !selectedToken.flipX })}
+                          title="Espelhar horizontalmente"
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-bold transition ${
+                            selectedToken.flipX
+                              ? 'bg-cyan-600/30 border-cyan-400 text-cyan-200'
+                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                          }`}
+                        >
+                          ⇄
+                        </button>
+                      </>
+                    )}
+
+                    {isSelectedObject && isGM && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onUpsertToken({
+                            ...selectedToken,
+                            layer: selectedToken.layer === 'props' ? 'tokens' : 'props'
+                          })}
+                          title="Alternar camada: Fundo (abaixo dos personagens) ou Frente (mesma camada dos tokens)"
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
+                            selectedToken.layer === 'props'
+                              ? 'bg-amber-600/25 border-amber-400/60 text-amber-200'
+                              : 'bg-indigo-600/25 border-indigo-400/60 text-indigo-200'
+                          }`}
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>{selectedToken.layer === 'props' ? 'Fundo' : 'Frente'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onUpsertToken({ ...selectedToken, locked: !selectedToken.locked })}
+                          title={selectedToken.locked ? 'Objeto travado no mapa. Clique para liberar movimento.' : 'Travar objeto no mapa para evitar arrastar sem querer.'}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
+                            selectedToken.locked
+                              ? 'bg-rose-600/30 border-rose-400/70 text-rose-200'
+                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {selectedToken.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                          <span>{selectedToken.locked ? 'Travado' : 'Livre'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicateToken(selectedToken)}
+                          title="Duplicar este objeto no mapa"
+                          className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-emerald-700/70 border border-slate-700 text-emerald-300 text-[11px] font-bold flex items-center gap-1 transition"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span className="hidden sm:inline">Duplicar</span>
+                        </button>
+                      </>
+                    )}
 
                     <button
                       type="button"
@@ -31645,61 +32135,97 @@ function TacticalBoard({
 
             {canControlToken(selectedToken) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-800">
-                {/* PV (Bidirecional: sincroniza Token ↔ Ficha!) */}
+                {/* PV (Bidirecional: sincroniza Token ↔ Ficha! Em Objetos, pode alternar Destrutível ↔ Decorativo) */}
                 <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-1 text-xs">
-                    <span className="font-bold text-emerald-400 flex items-center gap-1">
-                      <Heart className="w-3 h-3" /> {isSelectedFrontier ? (liveSelectedToken.isDigimon ? 'PV Espir.' : 'PV Hum.') : 'PV'}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        min={0}
-                        value={liveSelectedToken.hp ?? 0}
-                        onChange={(e) => handleUpdateTokenVitals(selectedToken, { hp: Math.max(0, Number(e.target.value) || 0) })}
-                        className="w-12 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-black text-white outline-none"
-                      />
-                      <span className="text-slate-500">/</span>
-                      <input
-                        type="number"
-                        min={1}
-                        value={liveSelectedToken.hpMax ?? 1}
-                        onChange={(e) => handleUpdateTokenVitals(selectedToken, { hpMax: Math.max(1, Number(e.target.value) || 1) })}
-                        className="w-12 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-bold text-slate-300 outline-none"
-                      />
-                      <label className="ml-1 text-[10px] text-sky-300 flex items-center gap-0.5">
-                        PVT:
+                    {isSelectedObject ? (
+                      <label className="font-bold text-amber-300 flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedObjectHasHp}
+                          onChange={(e) => {
+                            const nextHasHp = e.target.checked;
+                            const nextMax = nextHasHp ? Math.max(1, Number(liveSelectedToken.hpMax) > 1 ? Number(liveSelectedToken.hpMax) : 100) : Number(liveSelectedToken.hpMax) || 1;
+                            onUpsertToken({
+                              ...selectedToken,
+                              showHpBar: nextHasHp,
+                              hpMax: nextMax,
+                              hp: nextHasHp ? Math.min(nextMax, Math.max(1, Number(liveSelectedToken.hp) || nextMax)) : Number(liveSelectedToken.hp) || 0
+                            });
+                          }}
+                          className="accent-amber-400"
+                        />
+                        <Heart className="w-3 h-3" /> PV do Objeto
+                      </label>
+                    ) : (
+                      <span className="font-bold text-emerald-400 flex items-center gap-1">
+                        <Heart className="w-3 h-3" /> {isSelectedFrontier ? (liveSelectedToken.isDigimon ? 'PV Espir.' : 'PV Hum.') : 'PV'}
+                      </span>
+                    )}
+                    {selectedObjectHasHp ? (
+                      <div className="flex items-center gap-1">
                         <input
                           type="number"
                           min={0}
-                          value={liveSelectedToken.hpTemp ?? 0}
-                          onChange={(e) => handleUpdateTokenVitals(selectedToken, { hpTemp: Math.max(0, Number(e.target.value) || 0) })}
-                          className="w-10 bg-slate-900 border border-sky-500/40 rounded px-1 py-0.5 text-center font-bold outline-none"
+                          value={liveSelectedToken.hp ?? 0}
+                          onChange={(e) => handleUpdateTokenVitals(selectedToken, { hp: Math.max(0, Number(e.target.value) || 0) })}
+                          className="w-14 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-black text-white outline-none"
                         />
-                      </label>
+                        <span className="text-slate-500">/</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={liveSelectedToken.hpMax ?? 1}
+                          onChange={(e) => handleUpdateTokenVitals(selectedToken, { hpMax: Math.max(1, Number(e.target.value) || 1) })}
+                          className="w-14 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center font-bold text-slate-300 outline-none"
+                        />
+                        <label className="ml-1 text-[10px] text-sky-300 flex items-center gap-0.5">
+                          PVT:
+                          <input
+                            type="number"
+                            min={0}
+                            value={liveSelectedToken.hpTemp ?? 0}
+                            onChange={(e) => handleUpdateTokenVitals(selectedToken, { hpTemp: Math.max(0, Number(e.target.value) || 0) })}
+                            className="w-10 bg-slate-900 border border-sky-500/40 rounded px-1 py-0.5 text-center font-bold outline-none"
+                          />
+                        </label>
+                      </div>
+                    ) : (
+                      <span className="text-[10px] text-slate-500 font-semibold">Decorativo (sem barra)</span>
+                    )}
+                  </div>
+                  {selectedObjectHasHp && (
+                    <div className="flex flex-wrap gap-1">
+                      {(isSelectedObject && (Number(liveSelectedToken.hpMax) || 0) >= 80 ? [-50, -25, -10, -5, 10, 25] : [-10, -5, -1, 1, 5, 10]).map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => handleUpdateTokenVitals(selectedToken, {
+                            hp: Math.max(0, Math.min(Number(liveSelectedToken.hpMax) || 99999, (Number(liveSelectedToken.hp) || 0) + d))
+                          })}
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-bold border ${
+                            d < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
+                          }`}
+                        >
+                          {d > 0 ? `+${d}` : d}
+                        </button>
+                      ))}
                     </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {[-10, -5, -1, 1, 5, 10].map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => handleUpdateTokenVitals(selectedToken, {
-                          hp: Math.max(0, Math.min(Number(liveSelectedToken.hpMax) || 999, (Number(liveSelectedToken.hp) || 0) + d))
-                        })}
-                        className={`px-1.5 py-0.5 rounded text-[11px] font-bold border ${
-                          d < 0 ? 'bg-rose-950/60 border-rose-500/30 text-rose-300' : 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
-                        }`}
-                      >
-                        {d > 0 ? `+${d}` : d}
-                      </button>
-                    ))}
-                  </div>
+                  )}
                 </div>
 
-                {/* PVin (Domador Livro 1 & Guerreiro Frontier) + Cor de Destaque */}
+                {/* PVin (Domador Livro 1 & Guerreiro Frontier) OU Info/Cor do Objeto */}
                 <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5 flex flex-col justify-between">
-                  {isLivro1DigimonOnly ? (
+                  {isSelectedObject ? (
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-amber-300 flex items-center gap-1">
+                        <Layers className="w-3 h-3" /> Objeto do Cenário
+                      </span>
+                      <span className="text-[10px] text-slate-400 truncate max-w-[170px]" title={liveSelectedToken.notes || 'Sem notas'}>
+                        {liveSelectedToken.notes || 'Destrutível ou decorativo'}
+                      </span>
+                    </div>
+                  ) : isLivro1DigimonOnly ? (
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
                       <span className="font-bold text-orange-300 flex items-center gap-1">
                         <Flame className="w-3 h-3" /> Token de Digimon
@@ -31744,7 +32270,7 @@ function TacticalBoard({
                     </div>
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    {!isLivro1DigimonOnly && liveSelectedToken.showPvin ? (
+                    {!isSelectedObject && !isLivro1DigimonOnly && liveSelectedToken.showPvin ? (
                       <div className="flex gap-1">
                         {[-5, -1, 1, 5].map((d) => (
                           <button
@@ -31763,7 +32289,7 @@ function TacticalBoard({
                       </div>
                     ) : (
                       <span className="text-[10px] text-slate-500">
-                        {isLivro1DigimonOnly ? 'Cor do destaque:' : 'Ative PVin'}
+                        {isSelectedObject || isLivro1DigimonOnly ? 'Cor do destaque:' : 'Ative PVin'}
                       </span>
                     )}
                     <div className="flex items-center gap-1">
@@ -32032,16 +32558,435 @@ function TacticalBoard({
       )}
 
       {/* MODAL: IMPORTAR TOKENS DAS FICHAS OU CRIAR TOKEN PERSONALIZADO */}
+      {/* MODAL: BIBLIOTECA DE ASSETS & OBJETOS DO MESTRE */}
+      {isGM && showAssetsModal && (
+        <div className="fixed inset-0 z-[56] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-slate-900 border border-amber-500/45 rounded-2xl max-w-5xl w-full p-4 sm:p-5 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <div>
+                <h3 className="text-base font-black text-amber-300 flex items-center gap-2">
+                  <Layers className="w-5 h-5 text-amber-400" /> Biblioteca de Assets & Objetos do Mestre
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Salve carros, barricadas, árvores, portas ou efeitos PNG na mesa (com ou sem PV) e jogue no mapa com 1 clique.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAssetsModal(false)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-5 gap-4 overflow-hidden">
+              {/* COLUNA ESQUERDA: FORMULÁRIO DE CADASTRO / EDIÇÃO */}
+              <div className="lg:col-span-2 bg-slate-950/90 border border-slate-800 rounded-2xl p-3.5 space-y-3 overflow-y-auto">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black uppercase text-amber-300">
+                    {editingAssetId ? '✏️ Editando Asset' : '➕ Novo Asset / Objeto'}
+                  </span>
+                  {editingAssetId && (
+                    <button
+                      type="button"
+                      onClick={resetAssetForm}
+                      className="text-[10px] font-bold text-slate-400 hover:text-white underline"
+                    >
+                      Cancelar edição
+                    </button>
+                  )}
+                </div>
+
+                {/* Preview + Upload PNG/WebP */}
+                <div className="flex items-center gap-3">
+                  <div
+                    className="w-20 h-20 rounded-xl border border-amber-500/40 flex items-center justify-center overflow-hidden shrink-0 p-1.5"
+                    style={{
+                      backgroundImage: 'linear-gradient(45deg, #1e293b 25%, transparent 25%), linear-gradient(-45deg, #1e293b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1e293b 75%), linear-gradient(-45deg, transparent 75%, #1e293b 75%)',
+                      backgroundSize: '12px 12px',
+                      backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
+                      backgroundColor: '#0f172a'
+                    }}
+                  >
+                    {assetForm.photo || assetUrlDraft.trim() ? (
+                      <img
+                        src={assetForm.photo || normalizeImageUrl(assetUrlDraft.trim())}
+                        alt="Preview Asset"
+                        className="w-full h-full object-contain"
+                        style={{ imageRendering: assetForm.isPixelToken ? 'pixelated' : 'auto' }}
+                      />
+                    ) : (
+                      <ImageIcon className="w-7 h-7 text-slate-600" />
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-1.5 min-w-0">
+                    <button
+                      type="button"
+                      disabled={uploadingAsset}
+                      onClick={() => assetFileRef.current?.click()}
+                      className="w-full px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 shadow"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingAsset ? 'Carregando...' : 'Enviar PNG / WebP'}</span>
+                    </button>
+                    <input
+                      ref={assetFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (f) await handleAssetFileUpload(f);
+                        e.target.value = '';
+                      }}
+                    />
+                    <input
+                      type="url"
+                      value={assetUrlDraft}
+                      onChange={(e) => {
+                        setAssetUrlDraft(e.target.value);
+                        if (e.target.value.trim()) {
+                          setAssetForm((prev) => ({ ...prev, photo: normalizeImageUrl(e.target.value.trim()) }));
+                        }
+                      }}
+                      placeholder="Ou cole link PNG / Google Drive..."
+                      className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1 text-[11px] outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Nome & Categoria */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold">Nome do Objeto</label>
+                    <input
+                      type="text"
+                      placeholder="Ex.: Carro, Barricada..."
+                      value={assetForm.name}
+                      onChange={(e) => setAssetForm({ ...assetForm, name: e.target.value })}
+                      className="mt-1 w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold">Categoria</label>
+                    <select
+                      value={assetForm.category}
+                      onChange={(e) => setAssetForm({ ...assetForm, category: e.target.value })}
+                      className="mt-1 w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                    >
+                      {BOARD_ASSET_CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>{c.emoji} {c.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Modo Destrutível (PV) vs Decorativo */}
+                <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-emerald-300 flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(assetForm.hasHp)}
+                        onChange={(e) => setAssetForm({ ...assetForm, hasHp: e.target.checked })}
+                        className="accent-emerald-400"
+                      />
+                      <span>Destrutível (com barra de PV)</span>
+                    </label>
+                    {!assetForm.hasHp && (
+                      <span className="text-[10px] text-slate-400 font-semibold">Decorativo</span>
+                    )}
+                  </div>
+                  {assetForm.hasHp && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] uppercase font-bold text-slate-400">PV Máx:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={assetForm.hpMax}
+                          onChange={(e) => setAssetForm({ ...assetForm, hpMax: Math.max(1, Number(e.target.value) || 1) })}
+                          className="w-20 bg-slate-950 border border-emerald-500/45 rounded-lg px-2 py-1 text-xs font-black text-emerald-300 text-center outline-none"
+                        />
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[50, 100, 200, 500].map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              onClick={() => setAssetForm({ ...assetForm, hpMax: v })}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                Number(assetForm.hpMax) === v
+                                  ? 'bg-emerald-600 border-emerald-400 text-white'
+                                  : 'bg-slate-950 border-slate-700 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {v}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Grid Footprint + Escala + Camada */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold">Espaço no Grid</label>
+                    <div className="mt-1 grid grid-cols-4 gap-1">
+                      {TOKEN_FOOTPRINT_OPTIONS.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setAssetForm({ ...assetForm, gridFootprint: sz })}
+                          className={`py-1 rounded-lg text-[10px] font-black border transition ${
+                            Number(assetForm.gridFootprint) === sz
+                              ? 'bg-amber-500 border-amber-300 text-slate-950'
+                              : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {sz}×{sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 font-bold">Camada Padrão</label>
+                    <div className="mt-1 grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setAssetForm({ ...assetForm, layer: 'props' })}
+                        className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                          assetForm.layer === 'props'
+                            ? 'bg-amber-600/35 border-amber-400 text-amber-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Fundo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAssetForm({ ...assetForm, layer: 'tokens' })}
+                        className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                          assetForm.layer === 'tokens'
+                            ? 'bg-indigo-600/35 border-indigo-400 text-indigo-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Frente
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase text-slate-400 font-bold flex items-center justify-between">
+                    <span>Escala Visual da Imagem</span>
+                    <span className="font-mono text-amber-300">{Math.round((Number(assetForm.tokenScale) || 1) * 100)}%</span>
+                  </label>
+                  <input
+                    type="range"
+                    min={40}
+                    max={350}
+                    step={5}
+                    value={Math.round((Number(assetForm.tokenScale) || 1) * 100)}
+                    onChange={(e) => setAssetForm({ ...assetForm, tokenScale: Number(e.target.value) / 100 })}
+                    className="mt-1 w-full accent-amber-400 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase text-slate-400 font-bold">Notas Rápidas (opcional)</label>
+                  <input
+                    type="text"
+                    placeholder="Ex.: Cobertura total, explode ao chegar a 0 PV..."
+                    value={assetForm.notes}
+                    onChange={(e) => setAssetForm({ ...assetForm, notes: e.target.value })}
+                    className="mt-1 w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-2.5 py-1.5 text-xs outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleSaveAsset(false)}
+                    className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-200 text-xs font-extrabold transition"
+                  >
+                    {editingAssetId ? 'Salvar Alterações' : 'Salvar na Biblioteca'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveAsset(true)}
+                    className="py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs font-black shadow transition"
+                  >
+                    Salvar + Colocar no Mapa
+                  </button>
+                </div>
+              </div>
+
+              {/* COLUNA DIREITA: BIBLIOTECA DE ASSETS SALVOS NA CAMPANHA */}
+              <div className="lg:col-span-3 flex flex-col min-h-0 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[{ id: 'Todos', label: `Todos (${boardAssets.length})`, emoji: '📦' }, ...BOARD_ASSET_CATEGORIES].map((cat) => {
+                    const count = cat.id === 'Todos'
+                      ? boardAssets.length
+                      : boardAssets.filter((a) => (a.category || 'Cenário / Props') === cat.id).length;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setAssetCategoryFilter(cat.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                          assetCategoryFilter === cat.id
+                            ? 'bg-amber-500 border-amber-300 text-slate-950 shadow'
+                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {cat.emoji} {cat.id === 'Todos' ? `Todos (${count})` : `${cat.label} (${count})`}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" />
+                  <input
+                    type="text"
+                    value={assetSearch}
+                    onChange={(e) => setAssetSearch(e.target.value)}
+                    placeholder="Buscar asset salvo (ex.: carro, barricada, árvore...)"
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl pl-9 pr-3 py-1.5 text-xs outline-none"
+                  />
+                </div>
+
+                <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 pr-1 content-start">
+                  {filteredBoardAssets.length === 0 ? (
+                    <div className="sm:col-span-2 rounded-2xl border border-dashed border-slate-800 bg-slate-950/60 p-8 text-center space-y-2">
+                      <Layers className="w-8 h-8 text-amber-500/50 mx-auto" />
+                      <p className="text-xs font-bold text-slate-300">
+                        {boardAssets.length === 0
+                          ? 'Nenhum asset salvo nesta mesa ainda.'
+                          : 'Nenhum asset encontrado com esse filtro.'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 max-w-sm mx-auto">
+                        Cadastre seu primeiro PNG ao lado (ex.: um carro com 200 PV ou props de cenário) para reutilizar em qualquer cena da campanha!
+                      </p>
+                    </div>
+                  ) : (
+                    filteredBoardAssets.map((asset) => {
+                      const aId = asset.assetId || asset.id;
+                      const isEditingThis = editingAssetId === aId;
+                      return (
+                        <div
+                          key={aId}
+                          className={`rounded-xl bg-slate-950/90 border p-2.5 flex items-center gap-3 transition ${
+                            isEditingThis ? 'border-amber-400 ring-1 ring-amber-400/50' : 'border-slate-800 hover:border-amber-500/45'
+                          }`}
+                        >
+                          <div
+                            className="w-14 h-14 rounded-xl border border-slate-700 flex items-center justify-center overflow-hidden shrink-0 p-1"
+                            style={{
+                              backgroundImage: 'linear-gradient(45deg, #1e293b 25%, transparent 25%), linear-gradient(-45deg, #1e293b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1e293b 75%), linear-gradient(-45deg, transparent 75%, #1e293b 75%)',
+                              backgroundSize: '10px 10px',
+                              backgroundPosition: '0 0, 0 5px, 5px -5px, -5px 0px',
+                              backgroundColor: '#0f172a'
+                            }}
+                          >
+                            {asset.photo ? (
+                              <img
+                                src={normalizeImageUrl(asset.photo)}
+                                alt={asset.name}
+                                className="w-full h-full object-contain"
+                                style={{ imageRendering: asset.isPixelToken ? 'pixelated' : 'auto' }}
+                              />
+                            ) : (
+                              <ImageIcon className="w-6 h-6 text-slate-600" />
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="text-xs font-black text-white truncate">{asset.name}</div>
+                            <div className="flex flex-wrap items-center gap-1 text-[9px] font-bold">
+                              <span className="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">{asset.category || 'Objeto'}</span>
+                              {asset.hasHp !== false ? (
+                                <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300">
+                                  ❤️ {asset.hpMax || 100} PV
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.2 rounded bg-slate-800 text-slate-400">Decorativo</span>
+                              )}
+                              <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300">
+                                {asset.gridFootprint || 1}×{asset.gridFootprint || 1}
+                              </span>
+                              <span className="px-1.5 py-0.2 rounded bg-indigo-500/15 text-indigo-300">
+                                {asset.layer === 'tokens' ? 'Frente' : 'Fundo'}
+                              </span>
+                            </div>
+                            {asset.notes && (
+                              <div className="text-[10px] text-slate-400 truncate" title={asset.notes}>{asset.notes}</div>
+                            )}
+                            <div className="flex items-center gap-1 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleSpawnAssetToken(asset)}
+                                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black transition"
+                              >
+                                + No Mapa
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditAsset(asset)}
+                                title="Editar asset"
+                                className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-cyan-300 transition"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (editingAssetId === aId) resetAssetForm();
+                                  onDeleteAsset?.(asset);
+                                }}
+                                title="Excluir asset da biblioteca"
+                                className="p-1 rounded-lg bg-slate-800 hover:bg-rose-900/80 text-slate-400 hover:text-rose-200 transition"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showAddModal && (
         <div className="fixed inset-0 z-[55] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl max-h-[88vh] flex flex-col">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-cyan-300 flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-emerald-400" /> Tokens na Cena: {activeScene?.name}
               </h3>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                {isGM && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowAddModal(false); setShowAssetsModal(true); }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-600/45 border border-amber-400/55 text-amber-200 text-[11px] font-extrabold flex items-center gap-1 transition"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Assets / Objetos ({boardAssets.length})</span>
+                  </button>
+                )}
+                <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
