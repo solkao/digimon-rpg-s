@@ -51,6 +51,7 @@ const LOCAL_SHEETS_KEY = 'digimon_rpg_s_local_sheets_v1';
 const LOCAL_DICE3D_KEY = 'digimon_rpg_s_dice3d_enabled_v1';
 const LOCAL_COMMUNITY_KEY = 'digimon_rpg_s_community_digimons_v1';
 const LOCAL_ONLINE_TABLES_KEY = 'digimon_rpg_s_online_tables_v1';
+const LOCAL_ONBOARDING_KEY = 'digimon_rpg_s_onboarding_v1';
 const VPET_SEASON_VERSION = 'vpet_s2_2027_reset';
 const VPET_CONTENT_PATCH = '2.2.0';
 const LOCAL_VPET_KEY = 'digimon_rpg_s_vpet_v1';
@@ -7943,6 +7944,46 @@ export default function App() {
   // Navegação e UI
   const [activeTab, setActiveTab] = useState('home');
   const [lastSheetSubTab, setLastSheetSubTab] = useState('tamer');
+  const [onboardingState, setOnboardingState] = useState(() => {
+    const fallback = { dismissed: false, exploredGuide: false, triedPlay: false, checkedCommunity: false };
+    try {
+      const saved = localStorage.getItem(LOCAL_ONBOARDING_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          return { ...fallback, ...parsed };
+        }
+      }
+    } catch {
+      // ignora erro de localStorage
+    }
+    return fallback;
+  });
+
+  const markOnboardingStep = useCallback((stepKey) => {
+    setOnboardingState((prev) => {
+      if (prev[stepKey]) return prev;
+      const next = { ...prev, [stepKey]: true };
+      try {
+        localStorage.setItem(LOCAL_ONBOARDING_KEY, JSON.stringify(next));
+      } catch {
+        // ignora erro de localStorage
+      }
+      return next;
+    });
+  }, []);
+
+  const dismissOnboarding = useCallback(() => {
+    setOnboardingState((prev) => {
+      const next = { ...prev, dismissed: true };
+      try {
+        localStorage.setItem(LOCAL_ONBOARDING_KEY, JSON.stringify(next));
+      } catch {
+        // ignora erro de localStorage
+      }
+      return next;
+    });
+  }, []);
   const [editingAttackIdx, setEditingAttackIdx] = useState(null);
 
   const isSheetTab = activeTab === 'tamer' || activeTab === 'digimon' || activeTab === 'inventory' || activeTab === 'lore';
@@ -7952,6 +7993,15 @@ export default function App() {
     setLastSheetSubTab(target);
     setActiveTab(target);
   }, [lastSheetSubTab]);
+
+  useEffect(() => {
+    if (activeTab === 'tamer' || activeTab === 'digimon' || activeTab === 'vpet' || Boolean(vpetSnapshot?.starterChosen)) {
+      markOnboardingStep('triedPlay');
+    }
+    if (activeTab === 'campaigns' || activeTab === 'community' || campaigns.length > 0) {
+      markOnboardingStep('checkedCommunity');
+    }
+  }, [activeTab, vpetSnapshot?.starterChosen, campaigns.length, markOnboardingStep]);
   const [activeDigimonIdx, setActiveDigimonIdx] = useState(0);
   const [autoEvoCost, setAutoEvoCost] = useState(true);
   const [showEvoConfig, setShowEvoConfig] = useState(false);
@@ -13240,12 +13290,14 @@ export default function App() {
                   DIGIMON RPG S
                 </button>
                 {(isSheetTab || activeCampaign) && <SystemBadge sistema={currentSistema} />}
-                <span className="hidden md:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-slate-700 bg-slate-900 text-slate-300">
-                  {syncStatus === 'saved' && <><Cloud className="w-3 h-3 text-emerald-400" /> Nuvem</>}
-                  {syncStatus === 'saving' && <><RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" /> Salvando</>}
-                  {syncStatus === 'local' && <><CloudOff className="w-3 h-3 text-amber-400" /> Local</>}
-                  {syncStatus === 'error' && <><AlertTriangle className="w-3 h-3 text-rose-400" /> Erro Nuvem</>}
-                </span>
+                {(user || isSheetTab || activeCampaign) && (
+                  <span className="hidden md:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-slate-700 bg-slate-900 text-slate-300">
+                    {syncStatus === 'saved' && <><Cloud className="w-3 h-3 text-emerald-400" /> Nuvem</>}
+                    {syncStatus === 'saving' && <><RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" /> Salvando</>}
+                    {syncStatus === 'local' && <><CloudOff className="w-3 h-3 text-amber-400" /> Local</>}
+                    {syncStatus === 'error' && <><AlertTriangle className="w-3 h-3 text-rose-400" /> Erro Nuvem</>}
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-slate-400 truncate max-w-[200px] sm:max-w-xs">
                 {isSheetTab || activeCampaign
@@ -13304,16 +13356,18 @@ export default function App() {
               </button>
             )}
 
-            {/* Sincronização das Planilhas */}
-            <button
-              onClick={() => setSyncModalOpen(true)}
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-950/50 hover:bg-emerald-900/50 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
-              title="Sincronização ao vivo das planilhas do Google Sheets"
-            >
-              <Database className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Planilhas</span>
-              <span className="bg-emerald-500/20 px-1.5 rounded text-[10px]">{liveCatalogCount}/9</span>
-            </button>
+            {/* Sincronização das Planilhas (exibida onde faz sentido: Ficha, Mesa ou O Sistema) */}
+            {(isSheetTab || activeCampaign || activeTab === 'system') && (
+              <button
+                onClick={() => setSyncModalOpen(true)}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-950/50 hover:bg-emerald-900/50 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
+                title="Sincronização ao vivo das planilhas do Google Sheets"
+              >
+                <Database className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Planilhas</span>
+                <span className="bg-emerald-500/20 px-1.5 rounded text-[10px]">{liveCatalogCount}/9</span>
+              </button>
+            )}
 
             <input ref={fileInputRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
 
@@ -13589,10 +13643,10 @@ export default function App() {
                 <nav className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 bg-slate-900/75 p-1.5 rounded-2xl border border-slate-800 shadow-lg">
                   {[
                     { id: 'home', label: 'Início', icon: Home, liveDot: onlineTables.some((t) => t.status === 'live') },
-                    { id: 'sheet', label: 'Ficha', icon: FileText, count: isViewingCampaignSheet ? null : sheets.length, countTone: 'cyan' },
-                    { id: 'campaigns', label: 'Mesas', icon: Users, count: campaigns.length, countTone: 'purple' },
-                    { id: 'vpet', label: 'V-Pet', icon: Sparkles, alertDot: vpetSnapshot.hasAlert },
-                    { id: 'community', label: 'Digi-Blog', icon: Dna, badge: communityPosts.length },
+                    { id: 'sheet', label: 'Ficha', icon: FileText, count: user && !isViewingCampaignSheet ? sheets.length : null, countTone: 'cyan' },
+                    { id: 'campaigns', label: 'Mesas', icon: Users, count: user ? campaigns.length : null, countTone: 'purple' },
+                    { id: 'vpet', label: 'V-Pet', icon: Sparkles, alertDot: Boolean(vpetSnapshot.starterChosen && vpetSnapshot.hasAlert) },
+                    { id: 'community', label: 'Digi-Blog', icon: Dna },
                     { id: 'system', label: 'O Sistema', icon: BookMarked }
                   ].map((tab) => {
                     const Icon = tab.icon;
@@ -13780,7 +13834,7 @@ export default function App() {
               )}
 
           {/* ============================================================== */}
-          {/* ABA 0: INÍCIO — PORTAL / BLOG, SISTEMA DE GUILDA & MESAS 24H   */}
+          {/* ABA 0: INÍCIO — PORTAL / GUIA INTERATIVO, GUILDA & MESAS 24H   */}
           {/* ============================================================== */}
           {activeTab === 'home' && (
             <HomePortalSection
@@ -13791,6 +13845,9 @@ export default function App() {
               communityDbStatus={communityDbStatus}
               sheetsCount={sheets.length}
               vpetSnapshot={vpetSnapshot}
+              onboardingState={onboardingState}
+              onMarkOnboardingStep={markOnboardingStep}
+              onDismissOnboarding={dismissOnboarding}
               onGoToTab={(tabId) => {
                 if (['tamer', 'digimon', 'inventory', 'lore'].includes(tabId)) {
                   openSheetTab(tabId);
@@ -34283,6 +34340,9 @@ function HomePortalSection({
   communityDbStatus = 'local',
   sheetsCount = 0,
   vpetSnapshot = null,
+  onboardingState = null,
+  onMarkOnboardingStep,
+  onDismissOnboarding,
   onGoToTab,
   onOpenSheets,
   onOpenCampaigns,
@@ -34301,6 +34361,29 @@ function HomePortalSection({
   const [editingTable, setEditingTable] = useState(null);
   const [savingTable, setSavingTable] = useState(false);
   const bannerFileRef = useRef(null);
+  const guideSectionRef = useRef(null);
+  const tablesSectionRef = useRef(null);
+
+  const isReturningPlayer = Boolean(user && (campaigns.length > 0 || vpetSnapshot?.starterChosen));
+  const [guideOpen, setGuideOpen] = useState(() => !isReturningPlayer);
+  const [guideStep, setGuideStep] = useState(0); // 0: RPG de Mesa | 1: VTT & Guilda | 2: Digivice V-Pet 24h
+  const [guideSystemPreview, setGuideSystemPreview] = useState(SISTEMA_LIVRO1);
+  const [guideVpetStarterId, setGuideVpetStarterId] = useState('agumon');
+  const [ecosystemTab, setEcosystemTab] = useState('guild'); // 'guild' | 'books' | 'blog'
+  const [showLivePixPanel, setShowLivePixPanel] = useState(false);
+
+  const scrollToSection = (refObj) => {
+    setTimeout(() => {
+      refObj?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
+
+  const openGuideAtStep = (stepIdx = 0) => {
+    setGuideOpen(true);
+    setGuideStep(stepIdx);
+    onMarkOnboardingStep?.('exploredGuide');
+    scrollToSection(guideSectionRef);
+  };
 
   const emptyDraft = {
     title: '',
@@ -34428,170 +34511,242 @@ function HomePortalSection({
   const recruitingCount = useMemo(() => onlineTables.filter((t) => t.status === 'recruiting').length, [onlineTables]);
   const recentPosts = useMemo(() => communityPosts.slice(0, 3), [communityPosts]);
 
+  const onboardingSteps = [
+    {
+      key: 'exploredGuide',
+      num: 1,
+      label: 'Conhecer o Sistema',
+      done: Boolean(onboardingState?.exploredGuide),
+      onClick: () => openGuideAtStep(0)
+    },
+    {
+      key: 'triedPlay',
+      num: 2,
+      label: 'Testar Ficha ou V-Pet',
+      done: Boolean(onboardingState?.triedPlay || vpetSnapshot?.starterChosen),
+      onClick: () => openGuideAtStep(2)
+    },
+    {
+      key: 'checkedCommunity',
+      num: 3,
+      label: 'Ver Mesas & Guilda',
+      done: Boolean(onboardingState?.checkedCommunity || campaigns.length > 0),
+      onClick: () => scrollToSection(tablesSectionRef)
+    }
+  ];
+  const onboardingDoneCount = onboardingSteps.filter((s) => s.done).length;
+  const selectedGuideStarter = getVpetStarterMeta(guideVpetStarterId);
+  const selectedGuideStarterRookie = selectedGuideStarter.stages.find((s) => s.tier === 'rookie') || selectedGuideStarter.stages[0];
+  const selectedGuideStarterMega = selectedGuideStarter.stages[selectedGuideStarter.stages.length - 1];
+
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-7 pb-10">
       {/* ================================================================== */}
-      {/* 1. HERO / CAPA DO PORTAL DIGIMON RPG S                             */}
+      {/* 1. HERO LIMPO (REGRA DOS 5 SEGUNDOS: 1 CTA DOMINANTE + 1 DISCRETO) */}
       {/* ================================================================== */}
-      <section className="relative overflow-hidden rounded-3xl border border-cyan-500/35 bg-[#070b14] shadow-2xl shadow-cyan-950/50">
+      <section className="relative overflow-hidden rounded-3xl border border-cyan-500/30 bg-[#070b14] shadow-2xl shadow-cyan-950/45">
         <img
           src={coverSrc}
           onError={handleCoverError}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center scale-105 opacity-35"
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center scale-105 opacity-25"
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#060c1a]/94 via-[#071124]/86 to-[#0b1020]/94 backdrop-blur-[2px]" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050914] via-transparent to-[#050914]/60" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#060c1a]/96 via-[#071124]/90 to-[#0b1020]/96 backdrop-blur-[2px]" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050914] via-transparent to-[#050914]/50" />
 
-        <div className="relative z-10 p-5 sm:p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-8 space-y-4">
+        <div className="relative z-10 p-6 sm:p-9 lg:p-11 grid grid-cols-1 lg:grid-cols-12 gap-7 items-center">
+          <div className="lg:col-span-8 space-y-5">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-1 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-black tracking-widest uppercase">
-                Portal Oficial • Digimon RPG S
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-orange-500/20 border border-orange-400/50 text-orange-200 text-[11px] font-black tracking-widest uppercase">
-                Formato Guilda
+              <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold tracking-wide uppercase">
+                RPG de Mesa Gratuito • Direto no Navegador
               </span>
               {liveCount > 0 && (
-                <span className="px-2.5 py-1 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-[11px] font-black uppercase flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => scrollToSection(tablesSectionRef)}
+                  className="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/55 text-rose-200 text-[11px] font-black uppercase flex items-center gap-1.5 transition"
+                >
                   <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping" />
                   {liveCount} {liveCount === 1 ? 'Mesa Ao Vivo' : 'Mesas Ao Vivo'}
-                </span>
+                </button>
               )}
             </div>
 
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight bg-gradient-to-r from-yellow-300 via-orange-400 to-cyan-300 bg-clip-text text-transparent drop-shadow">
-              Bem-vindo ao Digimundo!
-            </h2>
+            <div className="space-y-2.5">
+              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white leading-[1.1]">
+                Crie seu parceiro e jogue{' '}
+                <span className="bg-gradient-to-r from-amber-300 via-orange-400 to-cyan-300 bg-clip-text text-transparent">
+                  Digimon RPG
+                </span>{' '}
+                online.
+              </h2>
 
-            <p className="text-sm sm:text-base text-slate-200/90 leading-relaxed max-w-2xl">
-              Crie suas fichas do <strong>Livro 1 (Base)</strong> e <strong>Livro 2 (Expansão Frontier)</strong>, acompanhe as <strong>Mesas Online 24h</strong>, entre no nosso servidor do Discord e participe das missões no <strong>Sistema de Guilda</strong>.
-            </p>
+              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+                Fichas automatizadas, tabuleiro tático ao vivo com dados 3D e um Digivice V-Pet jogável 24 horas — tudo gratuito em um só lugar.
+              </p>
+            </div>
 
-            {/* Botões de Ação Principais */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <a
-                href={OFFICIAL_DISCORD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-indigo-950/60 transition"
-              >
-                <MessageSquare className="w-4 h-4" />
-                <span>Entrar no Discord</span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-              </a>
+            {/* 1 CTA PRINCIPAL DOMINANTE + 1 LINK SECUNDÁRIO CALMO */}
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              {isReturningPlayer ? (
+                <>
+                  {campaigns.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCampaignDirect?.(campaigns[0].id, 'dashboard')}
+                      className="px-6 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 text-sm font-black flex items-center gap-2 shadow-lg shadow-orange-950/60 transition"
+                    >
+                      <MapIcon className="w-4 h-4" />
+                      <span>Continuar na Mesa ({campaigns[0].name.slice(0, 22)})</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onGoToTab?.('vpet')}
+                      className="px-6 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 text-sm font-black flex items-center gap-2 shadow-lg shadow-orange-950/60 transition"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>Abrir meu Digivice V-Pet</span>
+                    </button>
+                  )}
 
-              <a
-                href={OFFICIAL_TWITCH_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2.5 rounded-xl bg-[#9146FF] hover:bg-[#7B2FFF] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-lg shadow-purple-950/60 transition"
-              >
-                <Tv className="w-4 h-4" />
-                <span>Acompanhar na Twitch</span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-              </a>
+                  <button
+                    type="button"
+                    onClick={() => openGuideAtStep(0)}
+                    className="px-4 py-3 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition"
+                  >
+                    <BookOpen className="w-4 h-4 text-cyan-400" />
+                    <span>Guia Interativo</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openGuideAtStep(0)}
+                    className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 text-sm sm:text-base font-black flex items-center gap-2 shadow-xl shadow-orange-950/60 transition"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Conhecer o Sistema em 1 Min</span>
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onJoinGuildCampaign?.(OFFICIAL_GUILD_CODE)}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 text-xs sm:text-sm font-black flex items-center gap-2 shadow-lg shadow-orange-950/50 transition"
-              >
-                <Crown className="w-4 h-4" />
-                <span>Entrar na Guilda ({OFFICIAL_GUILD_CODE})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onGoToTab?.('tamer')}
-                className="px-4 py-2.5 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-100 text-xs sm:text-sm font-bold flex items-center gap-2 transition"
-              >
-                <FileText className="w-4 h-4 text-cyan-300" />
-                <span>Abrir Minha Ficha</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onGoToTab?.('system')}
-                className="px-4 py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs sm:text-sm font-bold flex items-center gap-2 transition"
-              >
-                <BookMarked className="w-4 h-4 text-orange-400" />
-                <span>Livros & Catálogos</span>
-              </button>
+                  {!user ? (
+                    <button
+                      type="button"
+                      onClick={() => onRequireLogin?.()}
+                      className="px-4 py-3 rounded-2xl text-slate-300 hover:text-white hover:bg-slate-800/70 border border-slate-700/80 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition"
+                    >
+                      <LogIn className="w-4 h-4 text-cyan-400" />
+                      <span>Já tenho conta • Entrar</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onGoToTab?.('tamer')}
+                      className="px-4 py-3 rounded-2xl text-cyan-200 hover:text-white hover:bg-slate-800/70 border border-cyan-500/35 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition"
+                    >
+                      <FileText className="w-4 h-4 text-cyan-400" />
+                      <span>Abrir Minha Ficha</span>
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           </div>
 
-          {/* Card Lateral da Capa + Acesso Rápido */}
+          {/* Capa Limpa (Visual de Destaque — sem poluição de botões extras) */}
           <div className="lg:col-span-4 flex flex-col items-center">
-            <div className="w-full max-w-[260px] rounded-2xl overflow-hidden border-2 border-cyan-400/45 shadow-2xl shadow-cyan-950/70 bg-slate-950">
+            <div className="w-full max-w-[245px] rounded-2xl overflow-hidden border border-cyan-400/40 shadow-2xl shadow-cyan-950/70 bg-slate-950">
               <img
                 src={coverSrc}
                 onError={handleCoverError}
                 alt="Capa Oficial Digimon RPG S"
                 className="w-full h-auto block object-cover"
               />
-              <div className="p-3 bg-slate-950/95 border-t border-slate-800 space-y-2">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400 font-semibold">Código da Guilda</span>
-                  <button
-                    type="button"
-                    onClick={() => copyWithFeedback(OFFICIAL_GUILD_CODE, 'hero-code', `Código ${OFFICIAL_GUILD_CODE} copiado!`)}
-                    className="font-mono font-black text-cyan-300 hover:text-cyan-200 flex items-center gap-1"
-                  >
-                    {OFFICIAL_GUILD_CODE}
-                    {copiedId === 'hero-code' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 text-center">
-                  <button
-                    type="button"
-                    onClick={onOpenSheets}
-                    className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200"
-                  >
-                    Fichas ({sheetsCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenCampaigns}
-                    className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-purple-500/40 text-[11px] font-bold text-purple-200"
-                  >
-                    Mesas ({campaigns.length})
-                  </button>
-                </div>
-              </div>
             </div>
           </div>
         </div>
       </section>
 
       {/* ================================================================== */}
-      {/* 1.5 ACESSO RÁPIDO — MINHAS MESAS (QUANDO LOGADO E COM MESAS)       */}
+      {/* 1.2 ONBOARDING NÃO-INTRUSIVO — PRIMEIROS PASSOS DO DOMADOR         */}
       {/* ================================================================== */}
-      {user && campaigns.length > 0 && (
-        <section className="rounded-3xl border border-purple-500/30 bg-gradient-to-r from-purple-950/35 via-slate-900/85 to-cyan-950/30 p-4 sm:p-5 space-y-3 shadow-lg">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-purple-400" />
-              <h3 className="text-sm sm:text-base font-black text-white">
-                Suas Mesas — Acesso Rápido
-              </h3>
-              <span className="px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200 text-[10px] font-black">
-                {campaigns.length}
-              </span>
+      {!onboardingState?.dismissed && (
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="text-[11px] font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              Primeiros Passos ({onboardingDoneCount}/3)
+            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {onboardingSteps.map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={st.onClick}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 transition ${
+                    st.done
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : 'bg-slate-950/80 hover:bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {st.done ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <span className="w-4 h-4 rounded-full bg-slate-800 border border-slate-600 text-[10px] font-black flex items-center justify-center text-slate-300 shrink-0">
+                      {st.num}
+                    </span>
+                  )}
+                  <span className={st.done ? 'line-through opacity-85' : ''}>{st.label}</span>
+                </button>
+              ))}
             </div>
-            <button
-              type="button"
-              onClick={onOpenCampaigns}
-              className="px-3 py-1.5 rounded-xl bg-purple-600/25 hover:bg-purple-600/45 border border-purple-400/45 text-purple-100 text-xs font-extrabold flex items-center gap-1.5 transition"
-            >
-              <span>Abrir Central de Mesas</span>
-              <span aria-hidden="true">→</span>
-            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onDismissOnboarding?.()}
+            title="Ocultar barra de primeiros passos"
+            className="text-[11px] font-bold text-slate-500 hover:text-slate-200 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-800 transition shrink-0"
+          >
+            <span>{onboardingDoneCount === 3 ? 'Concluir' : 'Ocultar'}</span>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      )}
+
+      {/* ================================================================== */}
+      {/* 1.5 PAINEL DE RETORNO RÁPIDO (JOGADORES LOGADOS COM MESAS / V-PET) */}
+      {/* ================================================================== */}
+      {isReturningPlayer && (
+        <section className="rounded-3xl border border-purple-500/30 bg-gradient-to-r from-purple-950/30 via-slate-900/85 to-cyan-950/25 p-4 sm:p-5 space-y-3 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+              <Users className="w-4 h-4 text-purple-400" />
+              Retomar sua Jornada
+            </h3>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenSheets}
+                className="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition"
+              >
+                Fichas ({sheetsCount})
+              </button>
+              <button
+                type="button"
+                onClick={onOpenCampaigns}
+                className="px-2.5 py-1 rounded-xl bg-purple-600/25 hover:bg-purple-600/45 border border-purple-400/45 text-purple-100 text-xs font-extrabold transition"
+              >
+                Todas as Mesas →
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {campaigns.slice(0, 4).map((c) => {
+            {campaigns.slice(0, 3).map((c) => {
               const ownerIsMe = isUserCampaignGM(c, user);
               return (
                 <div
@@ -34605,9 +34760,9 @@ function HomePortalSection({
                         alt=""
                         aria-hidden="true"
                         referrerPolicy="no-referrer"
-                        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-25 group-hover:opacity-35 transition"
+                        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-20 group-hover:opacity-30 transition"
                       />
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/80 to-slate-950/60" />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-slate-950/65" />
                     </>
                   )}
                   <div className="relative z-10 p-3 space-y-2">
@@ -34646,14 +34801,434 @@ function HomePortalSection({
                 </div>
               );
             })}
+
+            {/* Card Rápido do Digivice V-Pet */}
+            {vpetSnapshot?.starterChosen && (
+              <div className="rounded-2xl border border-amber-500/35 hover:border-amber-400/65 bg-gradient-to-br from-amber-950/30 via-slate-950 to-slate-950 p-3 flex flex-col justify-between gap-2 transition">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-11 h-11 rounded-xl bg-slate-900 border border-amber-400/40 flex items-center justify-center shrink-0 overflow-hidden">
+                    <VpetSpriteImage stage={vpetSnapshot.stage} className="w-10 h-10 object-contain" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black uppercase text-amber-300 block">Digivice V-Pet</span>
+                    <p className="text-sm font-black text-white truncate">{vpetSnapshot.nickname || vpetSnapshot.stage?.name}</p>
+                    <p className="text-[10px] text-slate-400 truncate">
+                      {vpetSnapshot.isBaby2 ? 'Bebê II' : `Nv. ${vpetSnapshot.level}`} • {vpetSnapshot.stage?.stageLabel}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onGoToTab?.('vpet')}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black transition"
+                >
+                  Cuidar / Batalhar →
+                </button>
+              </div>
+            )}
           </div>
         </section>
       )}
 
       {/* ================================================================== */}
+      {/* 1.8 GUIA INTERATIVO — CONHEÇA O DIGIMON RPG S EM 1 MINUTO          */}
+      {/* ================================================================== */}
+      <section
+        id="guia-interativo"
+        ref={guideSectionRef}
+        className="rounded-3xl border border-cyan-500/30 bg-gradient-to-br from-slate-900/90 via-[#081020] to-slate-950 p-5 sm:p-6 shadow-xl space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <span className="text-[10px] font-black uppercase tracking-widest text-cyan-300">
+              Guia Interativo • 3 Passos
+            </span>
+            <h3 className="text-xl sm:text-2xl font-black text-white">
+              Como jogar e se divertir por aqui
+            </h3>
+          </div>
+          {isReturningPlayer && (
+            <button
+              type="button"
+              onClick={() => setGuideOpen((prev) => !prev)}
+              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <span>{guideOpen ? 'Recolher Guia' : 'Abrir Guia Interativo'}</span>
+              {guideOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          )}
+        </div>
+
+        {guideOpen && (
+          <div className="space-y-5">
+            {/* Navegador de 3 Passos do Funil */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                { idx: 0, num: '01', title: 'O RPG de Mesa', sub: 'Livro 1 Base & Frontier', icon: BookOpen, activeCls: 'border-cyan-400/70 bg-cyan-950/45 text-white' },
+                { idx: 1, num: '02', title: 'Jogue Ao Vivo', sub: 'Tabuleiro VTT & Guilda', icon: MapIcon, activeCls: 'border-purple-400/70 bg-purple-950/45 text-white' },
+                { idx: 2, num: '03', title: 'Digivice V-Pet 24h', sub: 'Jogue solo ou PvP agora', icon: Sparkles, activeCls: 'border-amber-400/70 bg-amber-950/40 text-white' }
+              ].map((step) => {
+                const StepIcon = step.icon;
+                const isAct = guideStep === step.idx;
+                return (
+                  <button
+                    key={step.idx}
+                    type="button"
+                    onClick={() => {
+                      setGuideStep(step.idx);
+                      onMarkOnboardingStep?.('exploredGuide');
+                    }}
+                    className={`rounded-2xl border p-3.5 text-left flex items-center gap-3 transition ${
+                      isAct
+                        ? `${step.activeCls} shadow-lg`
+                        : 'border-slate-800 bg-slate-950/70 hover:bg-slate-900 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 font-black text-xs border ${
+                      isAct
+                        ? 'bg-white/10 border-white/25 text-white'
+                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                    }`}>
+                      <StepIcon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-black uppercase tracking-wider opacity-70">Passo {step.num}</div>
+                      <div className="text-sm font-black truncate">{step.title}</div>
+                      <div className="text-[11px] opacity-75 truncate">{step.sub}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Conteúdo Interativo do Passo Selecionado */}
+            {guideStep === 0 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center rounded-2xl bg-slate-950/80 border border-slate-800/90 p-5">
+                <div className="lg:col-span-6 space-y-4">
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-cyan-300">
+                      Passo 1 • Conheça o Sistema de Mesa
+                    </span>
+                    <h4 className="text-xl font-black text-white">
+                      Duas formas oficiais de jogar — fichas 100% automatizadas
+                    </h4>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Você não precisa decorar contas nem planilhas: o site calcula PV, Defesa, PVin, evoluções, vantagens elementais e rolagens 3D por você. Escolha o estilo da sua campanha:
+                    </p>
+                  </div>
+
+                  <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span><strong>Evoluções em 1 clique:</strong> Novato até Mega, Armor, Jogress, Burst e mutação <strong>Anticorpo X</strong>.</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span><strong>Combate em equipe:</strong> Ataque Combinado (<strong>Cross-Combo</strong> de até 6 jogadores) com reações elementais.</span>
+                    </li>
+                  </ul>
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onMarkOnboardingStep?.('exploredGuide');
+                        onMarkOnboardingStep?.('triedPlay');
+                        onGoToTab?.('tamer');
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs sm:text-sm font-black flex items-center gap-2 shadow transition"
+                    >
+                      <FileText className="w-4 h-4" />
+                      <span>Experimentar Ficha Agora</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGuideStep(1);
+                        onMarkOnboardingStep?.('exploredGuide');
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition"
+                    >
+                      <span>Próximo: Jogar Ao Vivo</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mini Seletor Interativo: Livro 1 Base vs Expansão Frontier */}
+                <div className="lg:col-span-6 rounded-2xl bg-slate-900/90 border border-cyan-500/25 p-4 space-y-3.5">
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setGuideSystemPreview(SISTEMA_LIVRO1)}
+                      className={`py-2 px-3 rounded-lg text-xs font-black transition ${
+                        guideSystemPreview === SISTEMA_LIVRO1
+                          ? 'bg-cyan-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      📘 Livro 1 (Base)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGuideSystemPreview(SISTEMA_FRONTIER)}
+                      className={`py-2 px-3 rounded-lg text-xs font-black transition ${
+                        guideSystemPreview === SISTEMA_FRONTIER
+                          ? 'bg-orange-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      📕 Expansão Frontier
+                    </button>
+                  </div>
+
+                  {guideSystemPreview === SISTEMA_LIVRO1 ? (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-black text-cyan-200">Domador + Digimon Parceiro</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 font-bold">Clássico</span>
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        Você interpreta o <strong>Domador</strong> (Coragem, Intelecto, Coração + Arquétipo) e luta ao lado do seu <strong>Digimon</strong>, gastando Pontos de Vínculo (PVin) para digievoluir e disparar especiais.
+                      </p>
+                      <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+                        <div className="rounded-xl bg-slate-950 border border-slate-800 p-2">
+                          <div className="font-black text-white">2 Tokens</div>
+                          <div className="text-[10px] text-slate-400">Domador & Parceiro</div>
+                        </div>
+                        <div className="rounded-xl bg-slate-950 border border-slate-800 p-2">
+                          <div className="font-black text-cyan-300">Evoluções</div>
+                          <div className="text-[10px] text-slate-400">Mega, Armor, X</div>
+                        </div>
+                        <div className="rounded-xl bg-slate-950 border border-slate-800 p-2">
+                          <div className="font-black text-orange-300">Cross-Combo</div>
+                          <div className="text-[10px] text-slate-400">Até 6 aliados</div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-black text-orange-200">Guerreiro Escolhido (Digiespíritos)</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-400/40 text-orange-200 font-bold">Livro 2</span>
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        Em vez de um parceiro separado, <strong>você mesmo se transforma</strong> usando os Digiespíritos do seu elemento — alternando entre Forma Humana, <strong>H-Spirit</strong>, <strong>B-Spirit</strong> (Slide Evolution), A-Spirit, Z-Spirit e Ancestral.
+                      </p>
+                      <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+                        <div className="rounded-xl bg-slate-950 border border-slate-800 p-2">
+                          <div className="font-black text-white">1 Token</div>
+                          <div className="text-[10px] text-slate-400">Muda ao evoluir</div>
+                        </div>
+                        <div className="rounded-xl bg-slate-950 border border-slate-800 p-2">
+                          <div className="font-black text-orange-300">Slide Evo</div>
+                          <div className="text-[10px] text-slate-400">Humano ↔ Fera</div>
+                        </div>
+                        <div className="rounded-xl bg-slate-950 border border-slate-800 p-2">
+                          <div className="font-black text-amber-300">D-Tector</div>
+                          <div className="text-[10px] text-slate-400">Poderes únicos</div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {guideStep === 1 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center rounded-2xl bg-slate-950/80 border border-slate-800/90 p-5">
+                <div className="lg:col-span-6 space-y-4">
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-purple-300">
+                      Passo 2 • Tabuleiro Tático (VTT) & Guilda
+                    </span>
+                    <h4 className="text-xl font-black text-white">
+                      Jogue sessões ao vivo sem instalar nada
+                    </h4>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Cada mesa tem seu próprio <strong>Tabuleiro Tático</strong> em tempo real e chat de rolagens 3D. E se você ainda não tem grupo, nossa <strong>Guilda</strong> abre mini-campanhas fechadas (5 a 7 sessões) para todo mundo jogar.
+                    </p>
+                  </div>
+
+                  <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
+                      <span><strong>VTT Integrado:</strong> Mapa com grid isométrico ou quadrado, Névoa de Guerra, Régua, Área e Condições por turno.</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
+                      <span><strong>Para Mestres:</strong> Bestiário sincronizado com Modo Chefão (Boss), evolução Anticorpo X e biblioteca de Assets/Objetos.</span>
+                    </li>
+                  </ul>
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onMarkOnboardingStep?.('exploredGuide');
+                        onMarkOnboardingStep?.('checkedCommunity');
+                        scrollToSection(tablesSectionRef);
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs sm:text-sm font-black flex items-center gap-2 shadow transition"
+                    >
+                      <Users className="w-4 h-4" />
+                      <span>Ver Mesas Online</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGuideStep(2);
+                        onMarkOnboardingStep?.('exploredGuide');
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition"
+                    >
+                      <span>Próximo: Jogar Agora no V-Pet</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Fluxo Visual da Guilda em 3 Passos */}
+                <div className="lg:col-span-6 rounded-2xl bg-slate-900/90 border border-purple-500/25 p-4 space-y-3">
+                  <div className="text-xs font-black uppercase text-purple-200 flex items-center justify-between gap-2">
+                    <span>Como entrar em uma mesa da Guilda</span>
+                    <span className="font-mono text-[11px] text-cyan-300">{OFFICIAL_GUILD_CODE}</span>
+                  </div>
+                  <div className="space-y-2">
+                    {[
+                      { n: '1', t: 'Entre na Mesa Oficial da Guilda', d: 'Use o botão abaixo ou o código da Guilda para criar até 2 personagens.' },
+                      { n: '2', t: 'Escolha uma missão aberta', d: 'As novas aventuras (4 vagas) aparecem no mural logo abaixo e no Discord.' },
+                      { n: '3', t: 'Abra o Tabuleiro VTT na hora da sessão', d: 'Seu token muda de sprite sozinho ao evoluir na ficha!' }
+                    ].map((it) => (
+                      <div key={it.n} className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 flex items-start gap-2.5">
+                        <span className="w-6 h-6 rounded-lg bg-purple-500/20 border border-purple-400/40 text-purple-200 text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
+                          {it.n}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-white">{it.t}</div>
+                          <div className="text-[11px] text-slate-400 leading-snug">{it.d}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMarkOnboardingStep?.('checkedCommunity');
+                      onJoinGuildCampaign?.(OFFICIAL_GUILD_CODE);
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 border border-purple-400/50 text-purple-100 text-xs font-extrabold transition"
+                  >
+                    Entrar na Mesa Oficial da Guilda ({OFFICIAL_GUILD_CODE})
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {guideStep === 2 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center rounded-2xl bg-slate-950/80 border border-slate-800/90 p-5">
+                <div className="lg:col-span-6 space-y-4">
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                      Passo 3 • Jogo Web Independente (24h)
+                    </span>
+                    <h4 className="text-xl font-black text-white">
+                      Divirta-se agora mesmo no Digivice V-Pet!
+                    </h4>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Mesmo fora das sessões de RPG, você pode criar e treinar seu próprio esquadrão no nosso <strong>Digivice V-Pet</strong> (jogo web com motor próprio de <strong>FOR, ESP, AGI e RES</strong> do nível 1 ao 20).
+                    </p>
+                  </div>
+
+                  <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <span><strong>Evolução Completa:</strong> de Bebê II até Mega + fusão <strong>Jogress DNA</strong>, Chocadeira e Digi-Banco.</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <span><strong>Arena, PvP & World Boss Semanal:</strong> jogue com a guilda e desbloqueie <strong>molduras cosméticas</strong> para seus tokens no VTT.</span>
+                    </li>
+                  </ul>
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onMarkOnboardingStep?.('exploredGuide');
+                        onMarkOnboardingStep?.('triedPlay');
+                        onGoToTab?.('vpet');
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs sm:text-sm font-black flex items-center gap-2 shadow-lg shadow-amber-950/50 transition"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>{vpetSnapshot?.starterChosen ? 'Abrir meu Digivice V-Pet' : 'Chocar meu 1º Digimon Agora'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mini Seletor Interativo de Parceiros Iniciais do V-Pet */}
+                <div className="lg:col-span-6 rounded-2xl bg-slate-900/90 border border-amber-500/30 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase text-amber-300">Escolha um inicial para ver a linha</span>
+                    <span className="text-[10px] text-slate-400 font-semibold">+10 linhas desbloqueáveis</span>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {VPET_CLASSIC_LIST.map((st) => {
+                      const active = guideVpetStarterId === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setGuideVpetStarterId(st.id)}
+                          className={`py-1.5 px-2 rounded-xl text-[11px] font-black border transition ${
+                            active
+                              ? 'bg-amber-500 border-amber-300 text-slate-950 shadow'
+                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {st.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-3 flex items-center gap-3.5">
+                    <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-amber-500/35 flex items-center justify-center shrink-0 overflow-hidden">
+                      <VpetSpriteImage stage={selectedGuideStarterRookie} className="w-14 h-14 object-contain" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-sm font-black text-white">{selectedGuideStarter.name}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 font-bold">{selectedGuideStarter.type}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-200 font-bold">{selectedGuideStarter.element}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        Evolui até <strong className="text-amber-300">{selectedGuideStarterMega?.name}</strong> (Nv. 15)
+                      </p>
+                      <div className="flex items-center gap-2 text-[10px] font-mono text-slate-300 pt-0.5">
+                        <span>FOR {selectedGuideStarter.baseAttrs.forca}</span>
+                        <span>•</span>
+                        <span>ESP {selectedGuideStarter.baseAttrs.espirito}</span>
+                        <span>•</span>
+                        <span>AGI {selectedGuideStarter.baseAttrs.agilidade}</span>
+                        <span>•</span>
+                        <span>RES {selectedGuideStarter.baseAttrs.resistencia}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================== */}
       {/* 2. VITRINE DE MESAS ONLINE 24H                                     */}
       {/* ================================================================== */}
-      <section className="rounded-3xl border border-cyan-500/25 bg-slate-900/75 p-5 sm:p-6 space-y-4 shadow-xl">
+      <section id="mesas-online" ref={tablesSectionRef} className="rounded-3xl border border-cyan-500/25 bg-slate-900/75 p-5 sm:p-6 space-y-4 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
@@ -34935,337 +35510,212 @@ function HomePortalSection({
       </section>
 
       {/* ================================================================== */}
-      {/* 2.5. APOIE O PROJETO — LIVEPIX (QR CODE + META AO VIVO)            */}
+      {/* 3. MAIS DO ECOSSISTEMA (REVELAÇÃO PROGRESSIVA POR ABAS LIMPAS)     */}
       {/* ================================================================== */}
-      <section
-        id="apoie-livepix"
-        className="rounded-3xl border border-emerald-500/35 bg-gradient-to-br from-emerald-950/35 via-[#091220] to-cyan-950/35 p-5 sm:p-6 shadow-xl space-y-5"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5 max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black uppercase tracking-widest">
-              <Heart className="w-3 h-3 text-emerald-300" /> Apoie o Projeto • LivePix
-            </span>
-            <h3 className="text-xl sm:text-2xl font-black text-white">
-              Ajude a manter o <span className="text-emerald-300">Digimon RPG S</span> sempre no ar!
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              O site, o VTT, as fichas interativas e os livros oficiais são gratuitos para toda a comunidade. Qualquer apoio via <strong>LivePix</strong> ajuda a manter o domínio, evoluir o sistema e trazer novas atualizações nas lives da Twitch!
-            </p>
+      <section className="rounded-3xl border border-slate-800 bg-slate-900/75 p-5 sm:p-6 space-y-5 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div>
+            <h3 className="text-lg sm:text-xl font-black text-white">Explore Mais do Digimon RPG S</h3>
+            <p className="text-xs text-slate-400">Regras da Guilda, Livros Oficiais e criações da comunidade em um só lugar.</p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={OFFICIAL_LIVEPIX_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-lg shadow-emerald-950/50 transition"
-            >
-              <Heart className="w-4 h-4" /> Apoiar via LivePix <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-            <button
-              type="button"
-              onClick={() => copyWithFeedback(OFFICIAL_LIVEPIX_URL, 'livepix-link', 'Link do LivePix copiado!')}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5 transition"
-            >
-              {copiedId === 'livepix-link' ? <><Check className="w-3.5 h-3.5 text-emerald-400" /> Copiado</> : <><Copy className="w-3.5 h-3.5" /> Copiar Link</>}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          {/* Card QR Code LivePix */}
-          <div className="lg:col-span-4 rounded-2xl bg-slate-950/85 border border-emerald-500/30 p-4 flex flex-col items-center justify-center text-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-white shadow-lg shadow-emerald-950/60">
-              <img
-                src={OFFICIAL_LIVEPIX_QR_URL}
-                alt="QR Code LivePix Solkao"
-                width={176}
-                height={176}
-                className="w-40 h-40 sm:w-44 sm:h-44 object-contain rounded-lg"
-                loading="lazy"
-              />
-            </div>
-            <div className="space-y-0.5">
-              <div className="text-xs font-black text-emerald-300 uppercase tracking-wide">Escaneie com o celular</div>
-              <div className="text-[11px] font-mono text-slate-400">livepix.gg/solkao</div>
-            </div>
-          </div>
-
-          {/* Widget Ao Vivo da Meta do LivePix */}
-          <div className="lg:col-span-8 rounded-2xl bg-slate-950/85 border border-cyan-500/30 p-4 flex flex-col justify-between gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-xs font-black uppercase text-cyan-300 tracking-wide">
-                  Meta da Comunidade (Ao Vivo)
-                </span>
-              </div>
-              <a
-                href={OFFICIAL_LIVEPIX_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] font-bold text-emerald-300 hover:text-emerald-200 flex items-center gap-1"
-              >
-                Contribuir para a meta <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-
-            <div className="w-full rounded-xl overflow-hidden bg-slate-900/90 border border-slate-800 min-h-[150px] flex items-center justify-center">
-              <iframe
-                src={OFFICIAL_LIVEPIX_GOAL_URL}
-                title="Meta LivePix — Digimon RPG S"
-                className="w-full h-[170px] sm:h-[190px] border-0 bg-transparent"
-                allowTransparency="true"
-                loading="lazy"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-              <span>Progresso sincronizado automaticamente com o LivePix da Twitch.</span>
-              <a
-                href={OFFICIAL_LIVEPIX_GOAL_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-cyan-300 hover:underline"
-              >
-                Abrir widget em nova aba
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ================================================================== */}
-      {/* 3. ARTIGO / GUIA: SISTEMA DE GUILDA — DIGIMON RPG S                */}
-      {/* ================================================================== */}
-      <section className="rounded-3xl border border-orange-500/30 bg-gradient-to-br from-slate-900/90 via-[#0a1020] to-slate-900/90 p-5 sm:p-7 space-y-6 shadow-xl">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-5">
-          <div className="space-y-2 max-w-3xl">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-500/20 border border-orange-400/50 text-orange-200 text-[10px] font-black uppercase tracking-widest">
-              <Shield className="w-3 h-3" /> Guia Oficial do Servidor
-            </span>
-            <h3 className="text-2xl sm:text-3xl font-black text-white">
-              SISTEMA DE GUILDA — DIGIMON RPG S
-            </h3>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Fala, Digiescolhidos! A partir de agora, nossas mesas funcionarão no <strong>Formato Guilda</strong>: um modelo pensado para manter o servidor ativo, dar oportunidade para todo mundo jogar e permitir que vocês vivam várias histórias no Digimundo com personagens diferentes. Confira abaixo como tudo vai funcionar:
-            </p>
-          </div>
-
-          {/* Card Código da Guilda + Discord */}
-          <div className="w-full sm:w-auto sm:min-w-[270px] rounded-2xl bg-slate-950/90 border border-cyan-500/35 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] uppercase font-bold text-slate-400">Mesa Oficial da Guilda</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/35">Ativa</span>
-            </div>
-            <div className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2">
-              <span className="font-mono text-base font-black tracking-wider text-cyan-300">{OFFICIAL_GUILD_CODE}</span>
-              <button
-                type="button"
-                onClick={() => copyWithFeedback(OFFICIAL_GUILD_CODE, 'guild-code', `Código ${OFFICIAL_GUILD_CODE} copiado!`)}
-                className="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-200 text-xs font-bold flex items-center gap-1"
-              >
-                {copiedId === 'guild-code' ? <><Check className="w-3.5 h-3.5 text-emerald-400" /> Copiado</> : <><Copy className="w-3.5 h-3.5" /> Copiar</>}
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => onJoinGuildCampaign?.(OFFICIAL_GUILD_CODE)}
-                className="py-2 px-3 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1 transition"
-              >
-                <UserPlus className="w-3.5 h-3.5" /> Entrar Agora
-              </button>
-              <a
-                href={OFFICIAL_DISCORD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-2 px-3 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs font-extrabold flex items-center justify-center gap-1 transition"
-              >
-                <MessageSquare className="w-3.5 h-3.5" /> Discord
-              </a>
-            </div>
-          </div>
-        </div>
-
-        {/* 4 Blocos das Regras da Guilda */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Bloco 1 */}
-          <div className="rounded-2xl bg-slate-950/75 border border-cyan-500/25 p-5 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 font-black flex items-center justify-center text-sm shrink-0">1</span>
-              <h4 className="text-base font-black text-white">Criação de Personagens</h4>
-            </div>
-            <ul className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed list-disc pl-5">
-              <li>Cada jogador poderá criar até <strong>2 personagens</strong> no sistema, obrigatoriamente com <strong>linhas evolutivas diferentes</strong>.</li>
-              <li>
-                As fichas devem ser criadas diretamente no nosso site, dentro da mesa oficial da Guilda:
-                <div className="mt-2 rounded-xl bg-slate-900 border border-slate-800 p-2.5 space-y-1 text-xs">
-                  <p><strong className="text-cyan-300">Site:</strong> <a href={OFFICIAL_SITE_URL} className="text-sky-300 hover:underline">{OFFICIAL_SITE_URL}</a></p>
-                  <p><strong className="text-orange-300">Código de Convite:</strong> <span className="font-mono font-bold text-white">{OFFICIAL_GUILD_CODE}</span></p>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          {/* Bloco 2 */}
-          <div className="rounded-2xl bg-slate-950/75 border border-amber-500/25 p-5 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 font-black flex items-center justify-center text-sm shrink-0">2</span>
-              <h4 className="text-base font-black text-white">Regras da Guilda</h4>
-            </div>
-            <p className="text-xs text-slate-400">Para manter o jogo justo, criativo e divertido, temos duas regras principais por enquanto:</p>
-            <ul className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed list-disc pl-5">
-              <li>
-                <strong className="text-amber-200">Sem Linhas Evolutivas Repetidas:</strong> Nenhum jogador pode ter a linha evolutiva completa (Rookie, Champion, Ultimate, Mega, etc.) exatamente igual à de outro. Compartilhar alguns estágios ou ramificações está liberado, desde que a linha completa não seja idêntica.
-              </li>
-              <li>
-                <strong className="text-emerald-200">Boa Convivência:</strong> Respeito acima de tudo. Bom senso, educação no servidor e espírito de equipe dentro e fora das mesas são indispensáveis.
-              </li>
-            </ul>
-          </div>
-
-          {/* Bloco 3 */}
-          <div className="rounded-2xl bg-slate-950/75 border border-purple-500/25 p-5 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-400/40 text-purple-300 font-black flex items-center justify-center text-sm shrink-0">3</span>
-              <h4 className="text-base font-black text-white">Como Funcionam as Missões (Mesas)</h4>
-            </div>
-            <ul className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed list-disc pl-5">
-              <li><strong className="text-purple-200">Formato Mini-Campanha:</strong> Cada mesa será uma mini-aventura fechada com duração de <strong>5 a 7 sessões</strong> (aproximadamente 2 meses).</li>
-              <li><strong className="text-cyan-200">Vagas:</strong> Toda missão abrirá com <strong>4 vagas</strong>.</li>
-              <li><strong className="text-orange-200">Escolha Livre:</strong> Ao entrar em uma missão, você escolhe qual dos seus 2 personagens faz mais sentido levar para aquela aventura.</li>
-            </ul>
-          </div>
-
-          {/* Bloco 4 */}
-          <div className="rounded-2xl bg-slate-950/75 border border-emerald-500/25 p-5 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-black flex items-center justify-center text-sm shrink-0">4</span>
-              <h4 className="text-base font-black text-white">Inscrições e Seleção de Vagas</h4>
-            </div>
-            <p className="text-xs text-slate-400">Sempre que uma nova missão surgir, ela será postada no Discord e no mural acima acompanhada de um formulário de inscrição.</p>
-            <ul className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed list-disc pl-5">
-              <li><strong className="text-emerald-200">Prioridade para quem não jogou:</strong> Jogadores que ainda não participaram de nenhuma mesa terão preferência, garantindo que todos tenham espaço para jogar.</li>
-              <li><strong className="text-cyan-200">Veteranos continuam no páreo:</strong> Já jogou a missão anterior? Inscreva-se normalmente! Quem já participou continua com ótimas chances nas próximas aventuras.</li>
-              <li><strong className="text-orange-200">O que realmente pesa:</strong> Acima de tudo, avaliamos a convivência dentro do grupo, o envolvimento no roleplay, o estilo de jogo e a sinergia com a proposta da missão.</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      {/* ================================================================== */}
-      {/* 4. LIVROS, CATÁLOGOS OFICIAIS & DESTAQUES DO DIGI-BLOG             */}
-      {/* ================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Materiais Oficiais */}
-        <section className="lg:col-span-7 rounded-3xl border border-cyan-500/25 bg-slate-900/75 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-lg font-black text-white flex items-center gap-2">
-                <BookMarked className="w-5 h-5 text-orange-400" />
-                Livros & Materiais Oficiais
-              </h3>
-              <p className="text-xs text-slate-400">Links diretos do sistema para montar sua ficha e consultar regras.</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onGoToTab?.('system')}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-cyan-300 flex items-center gap-1"
-            >
-              Ver Página Completa <ExternalLink className="w-3 h-3" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {SYSTEM_OFFICIAL_BOOKS.map((book) => {
-              const isBlue = book.accent === 'blue';
+          <div className="inline-flex flex-wrap bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1">
+            {[
+              { id: 'guild', label: 'Sistema de Guilda', icon: Shield },
+              { id: 'books', label: 'Livros & Catálogos', icon: BookMarked },
+              { id: 'blog', label: 'Digi-Blog', icon: Dna }
+            ].map((t) => {
+              const TIcon = t.icon;
+              const isAct = ecosystemTab === t.id;
               return (
-                <a
-                  key={book.id}
-                  href={book.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`rounded-2xl border p-3.5 transition flex flex-col justify-between gap-2 ${
-                    isBlue
-                      ? 'bg-sky-950/50 hover:bg-sky-950/80 border-sky-400/40'
-                      : 'bg-rose-950/50 hover:bg-rose-950/80 border-rose-400/40'
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setEcosystemTab(t.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition ${
+                    isAct
+                      ? 'bg-cyan-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <div className="space-y-1">
-                    <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${isBlue ? 'bg-sky-500/20 border-sky-400/40 text-sky-200' : 'bg-rose-500/20 border-rose-400/40 text-rose-200'}`}>
-                      {book.badge}
-                    </span>
-                    <h4 className="text-sm font-black text-white">{book.title}</h4>
-                    <p className="text-[11px] text-slate-300 leading-relaxed">{book.subtitle}</p>
-                  </div>
-                  <span className="text-[11px] font-extrabold text-cyan-300 flex items-center gap-1">
-                    Abrir Documento <ExternalLink className="w-3 h-3" />
-                  </span>
-                </a>
+                  <TIcon className="w-3.5 h-3.5" />
+                  <span>{t.label}</span>
+                </button>
               );
             })}
           </div>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {SYSTEM_OFFICIAL_CATALOGS.map((cat) => (
-              <a
-                key={cat.id}
-                href={cat.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-xl bg-slate-950/80 hover:bg-slate-950 border border-slate-800 hover:border-cyan-500/40 p-3 space-y-1 transition"
-              >
-                <div className="text-xs font-extrabold text-white flex items-center justify-between gap-1">
-                  <span className="truncate">{cat.title}</span>
-                  <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
-                </div>
-                <p className="text-[11px] text-slate-400 line-clamp-2">{cat.subtitle}</p>
-              </a>
-            ))}
-          </div>
-        </section>
-
-        {/* Últimas Publicações do Digi-Blog */}
-        <section className="lg:col-span-5 rounded-3xl border border-fuchsia-500/25 bg-slate-900/75 p-5 space-y-4 flex flex-col justify-between">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-lg font-black text-white flex items-center gap-2">
-                  <Dna className="w-5 h-5 text-fuchsia-400" />
-                  Novidades do Digi-Blog
-                </h3>
-                <p className="text-xs text-slate-400">Criações recentes e linhas evolutivas da comunidade.</p>
+        {/* ABA A: GUIA COMPLETO DA GUILDA */}
+        {ecosystemTab === 'guild' && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <h4 className="text-lg sm:text-xl font-black text-white">
+                  SISTEMA DE GUILDA — DIGIMON RPG S
+                </h4>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Nossas mesas funcionam no <strong>Formato Guilda</strong>: mini-campanhas fechadas de 5 a 7 sessões para manter o servidor ativo e dar oportunidade para todo mundo jogar com personagens diferentes.
+                </p>
               </div>
+
+              <div className="w-full sm:w-auto sm:min-w-[260px] rounded-2xl bg-slate-950/90 border border-cyan-500/35 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="uppercase font-bold text-slate-400">Mesa Oficial da Guilda</span>
+                  <button
+                    type="button"
+                    onClick={() => copyWithFeedback(OFFICIAL_GUILD_CODE, 'guild-code', `Código ${OFFICIAL_GUILD_CODE} copiado!`)}
+                    className="font-mono font-black text-cyan-300 hover:text-cyan-200 flex items-center gap-1"
+                  >
+                    {OFFICIAL_GUILD_CODE}
+                    {copiedId === 'guild-code' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onMarkOnboardingStep?.('checkedCommunity');
+                    onJoinGuildCampaign?.(OFFICIAL_GUILD_CODE);
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition"
+                >
+                  <UserPlus className="w-3.5 h-3.5" /> Entrar na Mesa da Guilda
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="rounded-2xl bg-slate-950/75 border border-slate-800 p-4 space-y-2">
+                <h5 className="text-sm font-black text-cyan-300">1. Criação de Personagens</h5>
+                <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed list-disc pl-4">
+                  <li>Até <strong>2 personagens</strong> por jogador, com <strong>linhas evolutivas diferentes</strong>.</li>
+                  <li>Fichas criadas direto no site dentro da mesa oficial (<span className="font-mono text-white">{OFFICIAL_GUILD_CODE}</span>).</li>
+                </ul>
+              </div>
+
+              <div className="rounded-2xl bg-slate-950/75 border border-slate-800 p-4 space-y-2">
+                <h5 className="text-sm font-black text-amber-300">2. Regras da Guilda</h5>
+                <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed list-disc pl-4">
+                  <li><strong>Sem linhas repetidas:</strong> ninguém pode ter a linha evolutiva completa idêntica à de outro jogador.</li>
+                  <li><strong>Boa convivência:</strong> respeito e espírito de equipe dentro e fora das mesas.</li>
+                </ul>
+              </div>
+
+              <div className="rounded-2xl bg-slate-950/75 border border-slate-800 p-4 space-y-2">
+                <h5 className="text-sm font-black text-purple-300">3. Como Funcionam as Missões</h5>
+                <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed list-disc pl-4">
+                  <li><strong>Mini-campanhas fechadas:</strong> 5 a 7 sessões com <strong>4 vagas</strong> por mesa.</li>
+                  <li>Escolha qual dos seus 2 personagens faz mais sentido levar para a missão.</li>
+                </ul>
+              </div>
+
+              <div className="rounded-2xl bg-slate-950/75 border border-slate-800 p-4 space-y-2">
+                <h5 className="text-sm font-black text-emerald-300">4. Inscrições & Seleção</h5>
+                <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed list-disc pl-4">
+                  <li><strong>Prioridade para novatos:</strong> quem ainda não jogou tem preferência nas novas vagas.</li>
+                  <li>Veteranos continuam participando normalmente nas rodadas seguintes.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ABA B: LIVROS & CATÁLOGOS OFICIAIS */}
+        {ecosystemTab === 'books' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-400">Acesse os livros oficiais em Google Docs e as planilhas sincronizadas com o sistema.</p>
+              <button
+                type="button"
+                onClick={() => onGoToTab?.('system')}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-cyan-300 flex items-center gap-1"
+              >
+                Abrir página O Sistema <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {SYSTEM_OFFICIAL_BOOKS.map((book) => {
+                const isBlue = book.accent === 'blue';
+                return (
+                  <a
+                    key={book.id}
+                    href={book.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`rounded-2xl border p-4 transition flex flex-col justify-between gap-2 ${
+                      isBlue
+                        ? 'bg-sky-950/45 hover:bg-sky-950/75 border-sky-400/40'
+                        : 'bg-rose-950/45 hover:bg-rose-950/75 border-rose-400/40'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${isBlue ? 'bg-sky-500/20 border-sky-400/40 text-sky-200' : 'bg-rose-500/20 border-rose-400/40 text-rose-200'}`}>
+                        {book.badge}
+                      </span>
+                      <h4 className="text-sm font-black text-white">{book.title}</h4>
+                      <p className="text-xs text-slate-300 leading-relaxed">{book.subtitle}</p>
+                    </div>
+                    <span className="text-xs font-extrabold text-cyan-300 flex items-center gap-1">
+                      Abrir Documento <ExternalLink className="w-3 h-3" />
+                    </span>
+                  </a>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {SYSTEM_OFFICIAL_CATALOGS.map((cat) => (
+                <a
+                  key={cat.id}
+                  href={cat.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-xl bg-slate-950/80 hover:bg-slate-950 border border-slate-800 hover:border-cyan-500/40 p-3 space-y-1 transition"
+                >
+                  <div className="text-xs font-extrabold text-white flex items-center justify-between gap-1">
+                    <span className="truncate">{cat.title}</span>
+                    <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
+                  </div>
+                  <p className="text-[11px] text-slate-400 line-clamp-2">{cat.subtitle}</p>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ABA C: DIGI-BLOG DA COMUNIDADE */}
+        {ecosystemTab === 'blog' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-400">Criações recentes, builds e linhas evolutivas compartilhadas pelos jogadores.</p>
               <button
                 type="button"
                 onClick={() => onGoToTab?.('community')}
                 className="px-3 py-1.5 rounded-xl bg-fuchsia-950/60 hover:bg-fuchsia-900/60 border border-fuchsia-500/40 text-xs font-bold text-fuchsia-200"
               >
-                Ver Todos ({communityPosts.length})
+                Abrir Digi-Blog ({communityPosts.length})
               </button>
             </div>
 
             {recentPosts.length === 0 ? (
-              <div className="rounded-2xl bg-slate-950/60 border border-slate-800 p-5 text-center space-y-2">
+              <div className="rounded-2xl bg-slate-950/60 border border-slate-800 p-6 text-center space-y-2">
                 <p className="text-xs text-slate-400">Nenhuma criação publicada ainda no Digi-Blog.</p>
                 <button
                   type="button"
                   onClick={() => onGoToTab?.('community')}
-                  className="px-3 py-1.5 rounded-xl bg-fuchsia-600/30 hover:bg-fuchsia-600/50 border border-fuchsia-400/50 text-fuchsia-100 text-xs font-bold"
+                  className="px-3.5 py-1.5 rounded-xl bg-fuchsia-600/30 hover:bg-fuchsia-600/50 border border-fuchsia-400/50 text-fuchsia-100 text-xs font-bold"
                 >
                   Explorar ou Publicar no Digi-Blog
                 </button>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {recentPosts.map((post) => (
                   <button
                     key={post.id}
                     type="button"
                     onClick={() => onGoToTab?.('community')}
-                    className="w-full text-left rounded-2xl bg-slate-950/80 hover:bg-slate-950 border border-slate-800 hover:border-fuchsia-500/40 p-3 flex items-center gap-3 transition"
+                    className="text-left rounded-2xl bg-slate-950/80 hover:bg-slate-950 border border-slate-800 hover:border-fuchsia-500/40 p-3 flex items-center gap-3 transition"
                   >
                     <div className="w-12 h-12 rounded-xl bg-slate-900 border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center">
                       {isValidImageUrl(post.coverPhoto) ? (
@@ -35280,30 +35730,139 @@ function HomePortalSection({
                         por {post.authorName || 'Domador'} • {post.category || 'Linha Completa'}
                       </p>
                     </div>
-                    <span className="text-[11px] font-bold text-fuchsia-300 shrink-0">Abrir →</span>
                   </button>
                 ))}
               </div>
             )}
           </div>
+        )}
+      </section>
 
-          {/* Banner Discord Rodapé */}
-          <a
-            href={OFFICIAL_DISCORD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-2xl bg-gradient-to-r from-[#5865F2]/30 via-indigo-950/70 to-cyan-950/50 hover:from-[#5865F2]/45 border border-[#5865F2]/50 p-3.5 flex items-center justify-between gap-3 transition"
-          >
-            <div className="space-y-0.5">
-              <p className="text-xs font-black text-white">Servidor Oficial no Discord</p>
-              <p className="text-[11px] text-indigo-200/85">Inscrições das missões, tira-dúvidas e comunidade ativa!</p>
-            </div>
-            <span className="px-3 py-1.5 rounded-xl bg-[#5865F2] text-white text-xs font-extrabold shrink-0">
-              Entrar
+      {/* ================================================================== */}
+      {/* 4. RODAPÉ LIMPO — COMUNIDADE (DISCORD & TWITCH) + APOIO LIVEPIX    */}
+      {/* ================================================================== */}
+      <section
+        id="apoie-livepix"
+        className="rounded-3xl border border-slate-800 bg-slate-950/90 p-5 sm:p-6 space-y-4"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+          <div className="lg:col-span-6 space-y-2">
+            <span className="text-[10px] font-black uppercase tracking-widest text-indigo-300">
+              Comunidade Oficial
             </span>
-          </a>
-        </section>
-      </div>
+            <h3 className="text-base sm:text-lg font-black text-white">
+              Jogue com a galera no Discord e acompanhe as lives
+            </h3>
+            <p className="text-xs text-slate-400">
+              Tire dúvidas, inscreva-se nas missões da Guilda e assista às sessões ao vivo.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <a
+                href={OFFICIAL_DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onMarkOnboardingStep?.('checkedCommunity')}
+                className="px-4 py-2 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-xs font-extrabold flex items-center gap-1.5 transition"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>Discord Oficial</span>
+                <ExternalLink className="w-3 h-3 opacity-80" />
+              </a>
+              <a
+                href={OFFICIAL_TWITCH_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 rounded-xl bg-[#9146FF]/25 hover:bg-[#9146FF]/40 border border-[#9146FF]/60 text-purple-100 text-xs font-extrabold flex items-center gap-1.5 transition"
+              >
+                <Tv className="w-3.5 h-3.5" />
+                <span>Lives na Twitch</span>
+                <ExternalLink className="w-3 h-3 opacity-80" />
+              </a>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-xs font-black text-emerald-300">
+                <Heart className="w-4 h-4" />
+                <span>Apoie o Digimon RPG S (100% Gratuito)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLivePixPanel((p) => !p)}
+                className="text-[11px] font-bold text-cyan-300 hover:text-cyan-200 flex items-center gap-1"
+              >
+                <span>{showLivePixPanel ? 'Ocultar QR & Meta' : 'Ver QR Code & Meta Ao Vivo'}</span>
+                {showLivePixPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              Qualquer apoio via <strong>LivePix</strong> ajuda a manter o domínio no ar e financiar novas atualizações do VTT e do Digivice.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={OFFICIAL_LIVEPIX_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1.5 transition"
+              >
+                <Heart className="w-3.5 h-3.5" /> Apoiar via LivePix <ExternalLink className="w-3 h-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => copyWithFeedback(OFFICIAL_LIVEPIX_URL, 'livepix-link', 'Link do LivePix copiado!')}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-500/35 text-emerald-200 text-xs font-bold flex items-center gap-1 transition"
+              >
+                {copiedId === 'livepix-link' ? <><Check className="w-3 h-3 text-emerald-400" /> Copiado</> : <><Copy className="w-3 h-3" /> Copiar Link</>}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {showLivePixPanel && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch pt-3 border-t border-slate-800">
+            <div className="lg:col-span-4 rounded-2xl bg-slate-900/85 border border-emerald-500/30 p-4 flex flex-col items-center justify-center text-center gap-2.5">
+              <div className="p-2 rounded-2xl bg-white shadow-lg">
+                <img
+                  src={OFFICIAL_LIVEPIX_QR_URL}
+                  alt="QR Code LivePix Solkao"
+                  width={160}
+                  height={160}
+                  className="w-36 h-36 object-contain rounded-lg"
+                  loading="lazy"
+                />
+              </div>
+              <div className="text-[11px] font-mono text-emerald-300">livepix.gg/solkao</div>
+            </div>
+
+            <div className="lg:col-span-8 rounded-2xl bg-slate-900/85 border border-cyan-500/30 p-4 flex flex-col justify-between gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black uppercase text-cyan-300 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Meta da Comunidade (Ao Vivo)
+                </span>
+                <a
+                  href={OFFICIAL_LIVEPIX_GOAL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] text-cyan-300 hover:underline"
+                >
+                  Abrir em nova aba
+                </a>
+              </div>
+              <div className="w-full rounded-xl overflow-hidden bg-slate-950/90 border border-slate-800 min-h-[150px] flex items-center justify-center">
+                <iframe
+                  src={OFFICIAL_LIVEPIX_GOAL_URL}
+                  title="Meta LivePix — Digimon RPG S"
+                  className="w-full h-[170px] border-0 bg-transparent"
+                  allowTransparency="true"
+                  loading="lazy"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* ================================================================== */}
       {/* MODAL: ANUNCIAR / EDITAR MESA ONLINE 24H                           */}
