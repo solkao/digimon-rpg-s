@@ -7993,15 +7993,6 @@ export default function App() {
     setLastSheetSubTab(target);
     setActiveTab(target);
   }, [lastSheetSubTab]);
-
-  useEffect(() => {
-    if (activeTab === 'tamer' || activeTab === 'digimon' || activeTab === 'vpet' || Boolean(vpetSnapshot?.starterChosen)) {
-      markOnboardingStep('triedPlay');
-    }
-    if (activeTab === 'campaigns' || activeTab === 'community' || campaigns.length > 0) {
-      markOnboardingStep('checkedCommunity');
-    }
-  }, [activeTab, vpetSnapshot?.starterChosen, campaigns.length, markOnboardingStep]);
   const [activeDigimonIdx, setActiveDigimonIdx] = useState(0);
   const [autoEvoCost, setAutoEvoCost] = useState(true);
   const [showEvoConfig, setShowEvoConfig] = useState(false);
@@ -12313,6 +12304,15 @@ export default function App() {
   }, []);
 
   const vpetSnapshot = useMemo(() => simulateVpetElapsed(vpetData, vpetClock), [vpetData, vpetClock]);
+
+  useEffect(() => {
+    if (activeTab === 'tamer' || activeTab === 'digimon' || activeTab === 'vpet' || Boolean(vpetSnapshot?.starterChosen)) {
+      markOnboardingStep('triedPlay');
+    }
+    if (activeTab === 'campaigns' || activeTab === 'community' || campaigns.length > 0) {
+      markOnboardingStep('checkedCommunity');
+    }
+  }, [activeTab, vpetSnapshot?.starterChosen, campaigns.length, markOnboardingStep]);
 
   const syncVpetPvpProfile = useCallback(async (snapOrRaw = null, { force = false, silent = true } = {}) => {
     if (!user?.uid || !db) return false;
@@ -34598,7 +34598,7 @@ function HomePortalSection({
                       className="px-6 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 text-sm font-black flex items-center gap-2 shadow-lg shadow-orange-950/60 transition"
                     >
                       <MapIcon className="w-4 h-4" />
-                      <span>Continuar na Mesa ({campaigns[0].name.slice(0, 22)})</span>
+                      <span>Continuar na Mesa ({String(campaigns[0]?.name || 'Minha Mesa').slice(0, 22)})</span>
                     </button>
                   ) : (
                     <button
