@@ -6932,7 +6932,7 @@ const createDefaultInitiative = (overrides = {}) => ({
   round: 1,
   currentIndex: 0,
   entries: [],
-  lockMoveToActiveTurn: true,
+  lockMoveToActiveTurn: false,
   updatedAt: 0,
   ...overrides
 });
@@ -8889,7 +8889,7 @@ export default function App() {
             round: Math.max(1, Number(ev?.round) || 1),
             currentIndex: Math.max(0, Number(ev?.currentIndex) || 0),
             entries: Array.isArray(ev?.entries) ? ev.entries : [],
-            lockMoveToActiveTurn: ev?.lockMoveToActiveTurn !== undefined ? Boolean(ev.lockMoveToActiveTurn) : true,
+            lockMoveToActiveTurn: ev?.lockMoveToActiveTurn !== undefined ? Boolean(ev.lockMoveToActiveTurn) : false,
             updatedAt: ev?._ts || 0
           });
         });
@@ -9036,10 +9036,10 @@ export default function App() {
     const sheetSys = getEntitySistema(sheet);
 
     const linked = allCurrentTokens.filter((tk) => {
-      if (tk.deleted || tk.isEnemy || tk.bestiaryData || isBoardObjectToken(tk)) return false;
+      if (tk.deleted || tk.isEnemy || tk.bestiaryData || tk.linkedKind === 'bestiary' || isBoardObjectToken(tk) || tk.linkedKind === 'npc' || tk.isCustomToken) return false;
       if (tk.linkedSheetId === sheet.id) return true;
       // Recuperação automática de vínculo para tokens antigos salvos sem linkedSheetId
-      if (!tk.linkedSheetId && tk.ownerId === ownerUid) {
+      if (!tk.linkedSheetId && (tk.linkedKind === 'tamer' || tk.linkedKind === 'digimon') && tk.ownerId === ownerUid) {
         const tName = normalizeText(sheet.tamer?.name);
         const tkName = normalizeText(tk.name);
         if (tkName && tName && tkName === tName) return true;
@@ -9066,11 +9066,13 @@ export default function App() {
       const stats = computeSheetTokenStats(sheet, tk.linkedKind || 'tamer', tk.linkedDigimonIdx || 0);
       const formChanged = Boolean(tk.linkedFormKey && tk.linkedFormKey !== stats.formKey);
       const nameChanged = tk.name !== stats.name;
+      const hasManualOverride = Boolean(tk.customPhotoOverride);
       const syncedPhotoChanged = tk.lastSyncedPhoto !== undefined
         ? tk.lastSyncedPhoto !== stats.photo
-        : (Boolean(stats.photo) && tk.photo !== stats.photo);
-      const shouldUpdatePhoto = formChanged || nameChanged || syncedPhotoChanged;
+        : (!hasManualOverride && Boolean(stats.photo) && tk.photo !== stats.photo);
+      const shouldUpdatePhoto = formChanged || (!hasManualOverride && (nameChanged || syncedPhotoChanged));
       const nextPhoto = shouldUpdatePhoto ? (stats.photo || '') : (tk.photo || '');
+      const nextPixelFlag = (hasManualOverride && !formChanged) ? Boolean(tk.isPixelToken) : Boolean(stats.isPixelToken);
       const nextConds = Array.isArray(stats.conditions) ? stats.conditions : [];
       const condsChanged = JSON.stringify(Array.isArray(tk.conditions) ? tk.conditions : []) !== JSON.stringify(nextConds);
       const needsLinkHeal = tk.linkedSheetId !== sheet.id;
@@ -9093,7 +9095,7 @@ export default function App() {
         isDigimonChanged ||
         sistemaChanged ||
         nextPhoto !== (tk.photo || '') ||
-        Boolean(tk.isPixelToken) !== Boolean(stats.isPixelToken)
+        Boolean(tk.isPixelToken) !== nextPixelFlag
       ) {
         const evNow = evBaseNow + idx;
         const evDocId = `__tkev_${evNow}-${Math.floor(Math.random() * 9999)}`;
@@ -9109,9 +9111,10 @@ export default function App() {
           isDigimon: Boolean(stats.isDigimon),
           linkedFormKey: stats.formKey,
           lastSyncedPhoto: stats.photo || '',
+          customPhotoOverride: formChanged ? false : Boolean(tk.customPhotoOverride),
           name: stats.name,
           photo: nextPhoto,
-          isPixelToken: Boolean(stats.isPixelToken),
+          isPixelToken: nextPixelFlag,
           hp: stats.hp,
           hpMax: stats.hpMax,
           hpTemp: stats.hpTemp,
@@ -10245,7 +10248,7 @@ export default function App() {
       entries: nextEntries,
       lockMoveToActiveTurn: initPatch.lockMoveToActiveTurn !== undefined
         ? Boolean(initPatch.lockMoveToActiveTurn)
-        : (prevInit.lockMoveToActiveTurn !== undefined ? Boolean(prevInit.lockMoveToActiveTurn) : true),
+        : Boolean(prevInit.lockMoveToActiveTurn),
       updatedAt: now
     });
 
@@ -27380,6 +27383,8 @@ function TacticalBoard({
   const [spawnAsBoss, setSpawnAsBoss] = useState(false);
   const [spawnAsXAntibody, setSpawnAsXAntibody] = useState(false);
   const [spawnXAttrBonus, setSpawnXAttrBonus] = useState('forca');
+  const [spawnBestiaryHidden, setSpawnBestiaryHidden] = useState(false);
+  const [spawnAssetHidden, setSpawnAssetHidden] = useState(false);
   const [copiedXSlugList, setCopiedXSlugList] = useState(false);
   const [showCreateSceneModal, setShowCreateSceneModal] = useState(false);
   const [uploadingNewSceneMap, setUploadingNewSceneMap] = useState(false);
@@ -27528,7 +27533,7 @@ function TacticalBoard({
     return activeInitiative.entries[idx] || null;
   }, [activeInitiative]);
   const activeTurnTokenId = activeTurnEntry?.tokenId || null;
-  const turnLockActive = Boolean(activeInitiative.active && activeInitiative.lockMoveToActiveTurn !== false && activeTurnTokenId);
+  const turnLockActive = Boolean(activeInitiative.active && activeInitiative.lockMoveToActiveTurn === true && activeTurnTokenId);
 
   useEffect(() => {
     if (activeInitiative.active) setShowInitiativeBar(true);
@@ -27757,25 +27762,28 @@ function TacticalBoard({
   }, [bestiary]);
 
   const resolveTokenLinkedSheet = useCallback((tk) => {
-    if (!tk || tk.linkedKind === 'bestiary' || tk.bestiaryData) return null;
+    if (!tk || tk.linkedKind === 'bestiary' || tk.bestiaryData || isBoardObjectToken(tk) || tk.linkedKind === 'npc' || tk.isCustomToken) {
+      return null;
+    }
     if (tk.linkedSheetId) {
       const fromCamp = campaignSheets.find((s) => s.id === tk.linkedSheetId);
       if (fromCamp) return fromCamp;
       const fromPers = personalSheets.find((s) => s.id === tk.linkedSheetId);
       if (fromPers) return fromPers;
     }
-    if (!tk.isEnemy && tk.ownerId) {
+    // Recuperação legada APENAS para tokens de Domador/Digimon sem linkedSheetId (nunca vincula Objetos/Assets/NPCs!)
+    if (!tk.isEnemy && tk.ownerId && (tk.linkedKind === 'tamer' || tk.linkedKind === 'digimon')) {
       const ownerCampSheets = campaignSheets.filter((s) => s.ownerId === tk.ownerId);
-      if (ownerCampSheets.length === 1) return ownerCampSheets[0];
+      const tkNorm = normalizeText(tk.name);
       const byName = ownerCampSheets.find((s) =>
-        normalizeText(s.tamer?.name) === normalizeText(tk.name) ||
-        (s.digimons || []).some((d) => normalizeText(computeDigimonCalc(d, s.tamer).activeForm?.name) === normalizeText(tk.name))
+        normalizeText(s.tamer?.name) === tkNorm ||
+        (s.digimons || []).some((d) => normalizeText(computeDigimonCalc(d, s.tamer).activeForm?.name) === tkNorm)
       );
       if (byName) return byName;
       if (tk.ownerId === user?.uid) {
         const persMatch = personalSheets.find((s) =>
-          normalizeText(s.tamer?.name) === normalizeText(tk.name) ||
-          (s.digimons || []).some((d) => normalizeText(computeDigimonCalc(d, s.tamer).activeForm?.name) === normalizeText(tk.name))
+          normalizeText(s.tamer?.name) === tkNorm ||
+          (s.digimons || []).some((d) => normalizeText(computeDigimonCalc(d, s.tamer).activeForm?.name) === tkNorm)
         );
         if (persMatch) return persMatch;
       }
@@ -27794,6 +27802,16 @@ function TacticalBoard({
     if (isGM) return true;
     return tk.ownerId === user.uid;
   }, [isGM, user]);
+
+  // Furtividade: Mestre vê tudo; jogadores não veem inimigos/objetos/outros tokens marcados como furtivos
+  const canSeeToken = useCallback((tk) => {
+    if (!tk) return false;
+    if (isGM) return true;
+    if (tk.hidden) {
+      return !tk.isEnemy && !isBoardObjectToken(tk) && Boolean(user?.uid && tk.ownerId === user.uid);
+    }
+    return true;
+  }, [isGM, user?.uid]);
 
   const isTokenAllowedInTurn = useCallback((tk) => {
     if (!tk) return false;
@@ -28568,25 +28586,31 @@ function TacticalBoard({
       }
     }
 
+    const isHiddenEnemyTurn = Boolean(targetTk?.hidden && targetTk?.isEnemy);
     await onUpdateInitiative?.(
       { active: true, round: nextRound, currentIndex: nextIdx, entries },
       activeScene?.id,
-      {
-        type: 'power',
-        title: `⚔️ Turno de ${nextEntry?.name || 'Combatente'} — Rodada ${nextRound}`,
-        detail: [
-          `Iniciativa ${nextEntry?.value}`,
-          endTurnNotes.length > 0 ? `Fim de Turno: ${endTurnNotes.join(' • ')}` : '',
-          reminders.length > 0 ? `Início de Turno: ${reminders.join(' | ')}` : 'Sua vez de agir no tabuleiro!'
-        ].filter(Boolean).join(' • ')
-      }
+      isHiddenEnemyTurn
+        ? null
+        : {
+            type: 'power',
+            title: `⚔️ Turno de ${nextEntry?.name || 'Combatente'} — Rodada ${nextRound}`,
+            detail: [
+              `Iniciativa ${nextEntry?.value}`,
+              endTurnNotes.length > 0 ? `Fim de Turno: ${endTurnNotes.join(' • ')}` : '',
+              reminders.length > 0 ? `Início de Turno: ${reminders.join(' | ')}` : 'Sua vez de agir no tabuleiro!'
+            ].filter(Boolean).join(' • ')
+          }
     );
+    if (isHiddenEnemyTurn) {
+      showToast(`👁️‍🗨️ Turno de ${nextEntry?.name || 'Inimigo'} (Furtivo — oculto do chat público).`, 'info');
+    }
     if (targetTk) focusTokenOnMap(targetTk);
   }, [isGM, activeInitiative, tokens, getEffectiveTokenConditions, resolveTokenBestiaryData, handleAdvanceTokenEndOfTurn, onUpdateInitiative, onUpsertToken, activeScene, focusTokenOnMap]);
 
   const handleToggleTurnLock = useCallback(async () => {
     if (!isGM) return;
-    const nextLock = activeInitiative.lockMoveToActiveTurn === false;
+    const nextLock = !Boolean(activeInitiative.lockMoveToActiveTurn);
     await onUpdateInitiative?.({ lockMoveToActiveTurn: nextLock }, activeScene?.id);
     showToast(
       nextLock
@@ -28737,6 +28761,7 @@ function TacticalBoard({
       ownerName: isGM ? 'Mestre' : (user?.displayName || 'Domador'),
       linkedSheetId: null,
       linkedKind: 'digimon',
+      isCustomToken: true,
       hasVision: !isGM,
       isEnemy: isGM,
       name: item.name,
@@ -28762,6 +28787,7 @@ function TacticalBoard({
   // Overlay Ao Vivo: mantém nome, sprite, PV, PVin, condições e forma 100% em sincronia imediata com a ficha vinculada!
   const getLiveTokenView = useCallback((tk) => {
     if (!tk) return tk;
+    if (isBoardObjectToken(tk)) return tk;
     const linked = resolveTokenLinkedSheet(tk);
     if (!linked) {
       if (tk.linkedKind === 'bestiary' || tk.bestiaryData) {
@@ -28769,7 +28795,7 @@ function TacticalBoard({
         if (liveBest) {
           const isX = Boolean(tk.xAntibodyData?.isX || tk.isAnticorpoX);
           const liveBestPhoto = isX ? (liveBest.tokenPhotoX || '') : (liveBest.tokenPhoto || '');
-          const hasManualUpload = String(tk.photo || '').startsWith('data:image/');
+          const hasManualUpload = Boolean(tk.customPhotoOverride) || String(tk.photo || '').startsWith('data:image/');
           if (liveBestPhoto && !hasManualUpload && tk.photo !== liveBestPhoto) {
             return { ...tk, photo: liveBestPhoto, isPixelToken: true };
           }
@@ -28782,12 +28808,15 @@ function TacticalBoard({
     const isOwner = !linked.ownerId || linked.ownerId === user?.uid;
     const sheetIsNewer = (Number(linked.updatedAt) || 0) >= (Number(tk.updatedAt) || 0);
 
+    const hasManualOverride = Boolean(tk.customPhotoOverride);
     const formChanged = Boolean(tk.linkedFormKey && tk.linkedFormKey !== stats.formKey);
     const nameChanged = tk.name !== stats.name;
     const syncedPhotoChanged = tk.lastSyncedPhoto !== undefined
       ? tk.lastSyncedPhoto !== stats.photo
-      : (Boolean(stats.photo) && tk.photo !== stats.photo);
-    const livePhoto = (formChanged || nameChanged || syncedPhotoChanged) ? (stats.photo || '') : (tk.photo || '');
+      : (!hasManualOverride && Boolean(stats.photo) && tk.photo !== stats.photo);
+    const useSheetPhoto = formChanged || (!hasManualOverride && (nameChanged || syncedPhotoChanged));
+    const livePhoto = useSheetPhoto ? (stats.photo || '') : (tk.photo || '');
+    const livePixel = (hasManualOverride && !formChanged) ? Boolean(tk.isPixelToken) : Boolean(stats.isPixelToken);
 
     return {
       ...tk,
@@ -28797,7 +28826,7 @@ function TacticalBoard({
       isDigimon: Boolean(stats.isDigimon),
       name: stats.name,
       photo: livePhoto,
-      isPixelToken: Boolean(stats.isPixelToken),
+      isPixelToken: livePixel,
       hp: (isOwner || sheetIsNewer) ? stats.hp : tk.hp,
       hpMax: stats.hpMax,
       hpTemp: (isOwner || sheetIsNewer) ? stats.hpTemp : tk.hpTemp,
@@ -29051,6 +29080,7 @@ function TacticalBoard({
       linkedKind: 'bestiary',
       hasVision: false,
       isEnemy: true,
+      hidden: Boolean(spawnBestiaryHidden),
       name: displayName,
       photo: resolvedPhoto,
       isPixelToken: Boolean(resolvedPhoto),
@@ -29107,7 +29137,7 @@ function TacticalBoard({
         passives: creature.passives || []
       }
     });
-    if (asBoss || asX) {
+    if ((asBoss || asX) && !spawnBestiaryHidden) {
       const parts = [];
       if (asBoss) parts.push(`PV Boss: ${bossCalc.hpMax} (${baseHp} × ${players} jog.) | +1d Dano | 2 Ações Lendárias | 3 Resist. Dados${bossCalc.xp > 0 ? ` | XP 2× (${formatXpLabel(bossCalc.xp)})` : ''}`);
       if (asX) parts.push(`Anticorpo X: +3 ${xStats.attrLabel} | +2d Especiais & Ignora Resist. Elemental | Imune: Atordoado/Paralisado`);
@@ -29117,7 +29147,7 @@ function TacticalBoard({
         detail: parts.join(' • ')
       });
     }
-    showToast(`${displayName} (${creature.stage} • PV ${bossCalc.hpMax} • CA ${xStats.armor}) colocado no mapa!`, 'success');
+    showToast(`${displayName} (${creature.stage} • PV ${bossCalc.hpMax} • CA ${xStats.armor}${spawnBestiaryHidden ? ' • 👁️‍🗨️ Furtivo' : ''}) colocado no mapa!`, 'success');
   };
 
   const handleCreateCustomToken = (e) => {
@@ -29140,6 +29170,7 @@ function TacticalBoard({
       ownerName: user?.displayName || 'Mestre',
       linkedSheetId: null,
       linkedKind: customToken.isDigimon ? 'digimon' : 'npc',
+      isCustomToken: true,
       hasVision: !isGM,
       isEnemy: isGM,
       name: cleanName,
@@ -29254,6 +29285,7 @@ function TacticalBoard({
       rotation: 0,
       flipX: false,
       locked: false,
+      hidden: Boolean(spawnAssetHidden),
       showHpBar: hasHp,
       hp: hpMax,
       hpMax,
@@ -29264,7 +29296,7 @@ function TacticalBoard({
       conditions: []
     };
     onUpsertToken(newObjTk);
-    showToast(`📦 "${newObjTk.name}"${hasHp ? ` (${hpMax} PV)` : ' (Decorativo)'} colocado no mapa!`, 'success');
+    showToast(`📦 "${newObjTk.name}"${hasHp ? ` (${hpMax} PV)` : ' (Decorativo)'}${spawnAssetHidden ? ' • 👁️‍🗨️ Furtivo' : ''} colocado no mapa!`, 'success');
   };
 
   const handleSaveAsset = async (andSpawn = false) => {
@@ -29736,15 +29768,46 @@ function TacticalBoard({
 
               <button
                 type="button"
-                onClick={() => onUpdateConfig({ playersCanMove: !boardConfig.playersCanMove })}
-                title={boardConfig.playersCanMove ? 'Jogadores livres para mover seus tokens. Clique para travar.' : 'Movimento dos jogadores travado. Clique para liberar.'}
-                className={`p-1.5 rounded-lg border text-xs font-bold flex items-center transition ${
-                  boardConfig.playersCanMove
-                    ? 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/40'
-                    : 'bg-rose-950/70 border-rose-500/50 text-rose-200'
+                onClick={async () => {
+                  if (boardConfig.playersCanMove === false) {
+                    await onUpdateConfig({ playersCanMove: true });
+                    if (activeInitiative.lockMoveToActiveTurn === true) {
+                      await onUpdateInitiative?.({ lockMoveToActiveTurn: false }, activeScene?.id);
+                    }
+                    showToast('🔓 Movimento dos jogadores liberado no mapa!', 'info');
+                  } else if (turnLockActive) {
+                    await onUpdateInitiative?.({ lockMoveToActiveTurn: false }, activeScene?.id);
+                    showToast('🔓 Trava de Turno DESATIVADA: jogadores livres para se mover!', 'info');
+                  } else {
+                    await onUpdateConfig({ playersCanMove: false });
+                    showToast('🔒 Movimento dos jogadores travado temporariamente.', 'info');
+                  }
+                }}
+                title={
+                  boardConfig.playersCanMove === false
+                    ? 'Movimento dos jogadores TRAVADO no mapa. Clique para liberar.'
+                    : turnLockActive
+                      ? 'Trava de Turno ATIVA na Iniciativa (somente o token da vez se move). Clique para liberar o movimento.'
+                      : 'Jogadores livres para mover seus tokens. Clique para travar o mapa.'
+                }
+                className={`px-2 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
+                  boardConfig.playersCanMove === false
+                    ? 'bg-rose-950/75 border-rose-500/60 text-rose-200 hover:bg-rose-900/70'
+                    : turnLockActive
+                      ? 'bg-amber-950/75 border-amber-400/70 text-amber-200 hover:bg-amber-900/70'
+                      : 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/40'
                 }`}
               >
-                {boardConfig.playersCanMove ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                {boardConfig.playersCanMove === false ? (
+                  <Lock className="w-3.5 h-3.5" />
+                ) : turnLockActive ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5 text-amber-300" />
+                    <span className="hidden md:inline text-[10px] font-black">Turno</span>
+                  </>
+                ) : (
+                  <Unlock className="w-3.5 h-3.5" />
+                )}
               </button>
             </>
           )}
@@ -29810,10 +29873,11 @@ function TacticalBoard({
             if (isGM) return true;
             const tk = tokens.find((t) => (t.tokenId || t.id) === entry.tokenId);
             if (!tk) return !entry.isEnemy;
+            if (!canSeeToken(tk)) return false;
             return isTokenRevealedInFog(tk);
           });
           const mySceneTokens = tokens.filter((tk) => tk.ownerId === user?.uid);
-          const isTurnLockOn = activeInitiative.lockMoveToActiveTurn !== false;
+          const isTurnLockOn = Boolean(activeInitiative.lockMoveToActiveTurn === true);
 
           return (
             <aside className="absolute sm:relative inset-y-0 left-0 z-30 w-64 sm:w-72 shrink-0 bg-[#080d1a]/95 backdrop-blur-xl border-r border-amber-500/35 flex flex-col shadow-2xl">
@@ -30039,6 +30103,11 @@ function TacticalBoard({
                                   👑 BOSS
                                 </span>
                               )}
+                              {rawLiveTk?.hidden && (
+                                <span className="text-[8px] px-1 py-0.5 rounded bg-indigo-500/35 border border-indigo-400/60 text-indigo-100 font-black shrink-0" title="Em Furtividade (invisível para jogadores)">
+                                  Furtivo
+                                </span>
+                              )}
                               <span className="truncate">{liveTk?.name || entry.name}</span>
                             </div>
                             {isGM && rawLiveTk?.bossData?.isBoss && (
@@ -30072,14 +30141,40 @@ function TacticalBoard({
                           </div>
 
                           {isGM && (
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); handleRemoveInitEntry(entry.tokenId); }}
-                              className="p-0.5 rounded text-slate-500 hover:text-rose-400 opacity-60 group-hover:opacity-100 shrink-0"
-                              title="Remover da iniciativa"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {rawLiveTk && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const nextHidden = !rawLiveTk.hidden;
+                                    onUpsertToken({ ...rawLiveTk, hidden: nextHidden });
+                                    showToast(
+                                      nextHidden
+                                        ? `👁️‍🗨️ "${liveTk?.name || entry.name}" oculto em Furtividade.`
+                                        : `👁️ "${liveTk?.name || entry.name}" revelado no mapa!`,
+                                      'info'
+                                    );
+                                  }}
+                                  className={`p-0.5 rounded transition shrink-0 ${
+                                    rawLiveTk.hidden
+                                      ? 'text-indigo-300 bg-indigo-500/25 hover:bg-indigo-500/40'
+                                      : 'text-slate-500 hover:text-indigo-300 opacity-60 group-hover:opacity-100'
+                                  }`}
+                                  title={rawLiveTk.hidden ? 'Revelar token no mapa' : 'Ocultar token em Furtividade'}
+                                >
+                                  {rawLiveTk.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleRemoveInitEntry(entry.tokenId); }}
+                                className="p-0.5 rounded text-slate-500 hover:text-rose-400 opacity-60 group-hover:opacity-100 shrink-0"
+                                title="Remover da iniciativa"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -31234,9 +31329,11 @@ function TacticalBoard({
             {/* TOKENS DA CENA ATIVA */}
             {tokens.map((rawTk) => {
               const tk = getLiveTokenView(rawTk);
+              if (!canSeeToken(tk)) return null;
               const revealed = isTokenRevealedInFog(tk);
               // Para jogadores, inimigos dentro da névoa ficam completamente ocultos!
               if (!isGM && !revealed) return null;
+              const isHiddenToken = Boolean(tk.hidden);
 
               const tkKey = tk.tokenId || tk.id;
               const size = getTokenFootprint(tk); // Ocupação tática real no grid (1x1, 2x2, 3x3 ou 4x4)
@@ -31348,14 +31445,14 @@ function TacticalBoard({
                       </svg>
                     ) : (
                       <div
-                        className="absolute pointer-events-none rounded-xl z-[11] transition-all"
+                        className={`absolute pointer-events-none rounded-xl z-[11] transition-all ${isHiddenToken ? 'opacity-45' : ''}`}
                         style={{
                           left: `${footBoxLeft}px`,
                           top: `${footBoxTop}px`,
                           width: `${footBoxW}px`,
                           height: `${footBoxH}px`,
                           backgroundColor: isBossToken ? 'rgba(245, 158, 11, 0.14)' : `${tk.color || '#22d3ee'}20`,
-                          border: `${isSelected ? 2.5 : 1.5}px ${size > 1 ? 'dashed' : 'solid'} ${isBossToken ? '#fbbf24' : (tk.color || '#22d3ee')}`,
+                          border: `${isSelected ? 2.5 : 1.5}px ${(size > 1 || isHiddenToken) ? 'dashed' : 'solid'} ${isBossToken ? '#fbbf24' : (tk.color || '#22d3ee')}`,
                           boxShadow: isBossToken ? '0 0 18px rgba(245,158,11,0.35)' : undefined
                         }}
                       >
@@ -31423,7 +31520,7 @@ function TacticalBoard({
                     !isGM && isPropsLayer && !showHpBar ? 'pointer-events-none' : ''
                   } ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                  } ${isDragging ? 'scale-105 opacity-95' : ''} ${isGM && fogEnabled && !revealed ? 'opacity-65' : ''}`}
+                  } ${isDragging ? 'scale-105 opacity-95' : ''} ${isHiddenToken ? 'opacity-50' : (isGM && fogEnabled && !revealed ? 'opacity-65' : '')}`}
                 >
                   {/* IMAGEM LIVRE DO TOKEN (SPRITE DIRETO NO MAPA SEM CÍRCULO, OU CÍRCULO OPCIONAL + MOLDURA V-PET) */}
                   {(() => {
@@ -31443,7 +31540,7 @@ function TacticalBoard({
                           style={{
                             width: `${circlePx}px`,
                             height: `${circlePx}px`,
-                            border: `3px ${isGM && fogEnabled && !revealed ? 'dashed' : 'solid'} ${hasVpetFrame ? frameMeta.borderColor : (tk.color || '#22d3ee')}`,
+                            border: `3px ${(isHiddenToken || (isGM && fogEnabled && !revealed)) ? 'dashed' : 'solid'} ${hasVpetFrame ? frameMeta.borderColor : (tk.color || '#22d3ee')}`,
                             boxShadow: hasVpetFrame ? frameMeta.glow : `0 0 12px ${(tk.color || '#22d3ee')}66`
                           }}
                         >
@@ -31481,12 +31578,21 @@ function TacticalBoard({
                             standee
                             color={hasVpetFrame ? frameMeta.borderColor : (isXToken && !isBossToken ? '#e879f9' : (tk.color || '#22d3ee'))}
                             isSelected={isSelected}
-                            isHiddenByFog={Boolean(isGM && fogEnabled && !revealed)}
+                            isHiddenByFog={Boolean(isHiddenToken || (isGM && fogEnabled && !revealed))}
                           />
                         </div>
                         {isGM && isLockedToken && (
                           <div title="Objeto travado no mapa" className="pointer-events-none absolute top-0 left-0 p-0.5 rounded-full bg-slate-950/90 border border-amber-400/70 text-amber-300 z-20">
                             <Lock className="w-2.5 h-2.5" />
+                          </div>
+                        )}
+                        {isHiddenToken && (
+                          <div
+                            title="Em Furtividade (invisível para os jogadores)"
+                            className="pointer-events-none absolute top-0 right-0 px-1 py-[1px] rounded-full bg-indigo-950/95 border border-indigo-400/80 text-[8px] font-black text-indigo-200 flex items-center gap-0.5 shadow-lg z-20"
+                          >
+                            <EyeOff className="w-2.5 h-2.5 text-indigo-300" />
+                            <span>Furtivo</span>
                           </div>
                         )}
                         {isDeadVisual && (
@@ -31978,6 +32084,11 @@ function TacticalBoard({
                         )}
                       </>
                     )}
+                    {liveSelectedToken.hidden && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/30 border border-indigo-400/60 text-indigo-100 font-black flex items-center gap-0.5">
+                        <EyeOff className="w-2.5 h-2.5" /> Furtivo
+                      </span>
+                    )}
                     {isSelectedFrontier && (
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-200 font-bold">
                         Frontier
@@ -32184,6 +32295,33 @@ function TacticalBoard({
 
                     <button
                       type="button"
+                      onClick={() => {
+                        const nextHidden = !selectedToken.hidden;
+                        onUpsertToken({ ...selectedToken, hidden: nextHidden });
+                        showToast(
+                          nextHidden
+                            ? `👁️‍🗨️ "${liveSelectedToken.name}" entrou em Furtividade (oculto para jogadores).`
+                            : `👁️ "${liveSelectedToken.name}" revelado no mapa!`,
+                          'info'
+                        );
+                      }}
+                      title={
+                        selectedToken.hidden
+                          ? 'Em Furtividade (invisível para os jogadores no mapa e na iniciativa). Clique para revelar.'
+                          : 'Ativar Furtividade (oculta o token dos jogadores no mapa e na iniciativa).'
+                      }
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
+                        selectedToken.hidden
+                          ? 'bg-indigo-600/35 border-indigo-400 text-indigo-100 shadow shadow-indigo-950/60'
+                          : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {selectedToken.hidden ? <EyeOff className="w-3 h-3 text-indigo-300" /> : <Eye className="w-3 h-3 text-slate-400" />}
+                      <span>{selectedToken.hidden ? 'Furtivo' : 'Visível'}</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => onUpsertToken({
                         ...selectedToken,
                         tokenShape: selectedToken.tokenShape === 'circle' ? 'sprite' : 'circle'
@@ -32246,7 +32384,13 @@ function TacticalBoard({
                             compressTokenImageFile(f, 512, 185000),
                             detectIsPixelArtFile(f)
                           ]);
-                          onUpsertToken({ ...selectedToken, photo: compressed, isPixelToken: isSmallSprite });
+                          onUpsertToken({
+                            ...selectedToken,
+                            photo: compressed,
+                            isPixelToken: isSmallSprite,
+                            customPhotoOverride: true
+                          });
+                          showToast(`🖼️ Foto de "${liveSelectedToken.name}" atualizada!`, 'success');
                         } catch {
                           showToast('Erro ao carregar foto do token.', 'error');
                         }
@@ -32953,6 +33097,19 @@ function TacticalBoard({
                 >
                   {copiedXSlugList ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                   <span>Copiar nomes X .png</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpawnBestiaryHidden((prev) => !prev)}
+                  title="Quando ativo, todas as criaturas invocadas já entram ocultas (em Furtividade) até você revelar"
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 transition ${
+                    spawnBestiaryHidden
+                      ? 'bg-indigo-600 border-indigo-300 text-white shadow shadow-indigo-950/60'
+                      : 'bg-slate-900 hover:bg-indigo-950/40 border-indigo-500/40 text-indigo-200'
+                  }`}
+                >
+                  {spawnBestiaryHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{spawnBestiaryHidden ? 'Invocar em Furtividade: ATIVO' : 'Invocar em Furtividade'}</span>
                 </button>
               </div>
               <div className="text-[10px] text-slate-300 flex flex-wrap gap-1.5">
@@ -33742,15 +33899,30 @@ function TacticalBoard({
                   })}
                 </div>
 
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" />
-                  <input
-                    type="text"
-                    value={assetSearch}
-                    onChange={(e) => setAssetSearch(e.target.value)}
-                    placeholder="Buscar asset salvo (ex.: carro, barricada, árvore...)"
-                    className="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl pl-9 pr-3 py-1.5 text-xs outline-none"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" />
+                    <input
+                      type="text"
+                      value={assetSearch}
+                      onChange={(e) => setAssetSearch(e.target.value)}
+                      placeholder="Buscar asset salvo (ex.: carro, barricada, árvore...)"
+                      className="w-full bg-slate-950 border border-slate-700 focus:border-amber-400 rounded-xl pl-9 pr-3 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSpawnAssetHidden((prev) => !prev)}
+                    title="Quando ativo, objetos colocados no mapa já entram ocultos em Furtividade até você revelar"
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black flex items-center gap-1.5 transition shrink-0 ${
+                      spawnAssetHidden
+                        ? 'bg-indigo-600 border-indigo-300 text-white shadow'
+                        : 'bg-slate-950 hover:bg-indigo-950/40 border-indigo-500/40 text-indigo-200'
+                    }`}
+                  >
+                    {spawnAssetHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    <span>{spawnAssetHidden ? 'Furtivo: ATIVO' : 'Invocar em Furtividade'}</span>
+                  </button>
                 </div>
 
                 <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 pr-1 content-start">
