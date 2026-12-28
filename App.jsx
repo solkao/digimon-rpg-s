@@ -26209,41 +26209,53 @@ function TokenMiniSheet({
                 )}
                 {(dc.activeForm.attacks || []).length === 0 ? (
                   <p className="text-[11px] text-slate-500 text-center py-2">Nenhum ataque cadastrado nesta fase.</p>
-                ) : (dc.activeForm.attacks || []).map((atk, idx) => (
-                  <div key={atk.id || idx} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">{atk.name}</div>
-                        <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
-                          <span className="font-mono text-cyan-300">{atk.dice}{getAttackXDiceBonus(atk, dc.isAnticorpoX) > 0 ? ' (+2d X)' : ''} + {(atk.attr || 'forca').slice(0, 3).toUpperCase()}</span>
-                          <span>• {atk.element || dc.activeForm.element}</span>
-                          {Number(atk.pvin) > 0 && (
-                            <span className={dc.isAnticorpoX ? 'text-fuchsia-300 font-bold' : 'text-sky-300 font-bold'}>
-                              • {getAttackEffectivePvin(atk, dc.isAnticorpoX)} PVin{dc.isAnticorpoX ? ' (X)' : ''}
-                            </span>
-                          )}
+                ) : (dc.activeForm.attacks || []).map((atk, idx) => {
+                  const atkDesc = String(atk?.desc || '').trim();
+                  const atkAction = String(atk?.action || '').trim();
+                  return (
+                    <div key={atk.id || idx} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{atk.name}</div>
+                          <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
+                            <span className="font-mono text-cyan-300">{atk.dice}{getAttackXDiceBonus(atk, dc.isAnticorpoX) > 0 ? ' (+2d X)' : ''} + {(atk.attr || 'forca').slice(0, 3).toUpperCase()}</span>
+                            <span>• {atk.element || dc.activeForm.element}</span>
+                            {atkAction && (
+                              <span className="text-amber-300/90">• {atkAction}</span>
+                            )}
+                            {Number(atk.pvin) > 0 && (
+                              <span className={dc.isAnticorpoX ? 'text-fuchsia-300 font-bold' : 'text-sky-300 font-bold'}>
+                                • {getAttackEffectivePvin(atk, dc.isAnticorpoX)} PVin{dc.isAnticorpoX ? ' (X)' : ''}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onRollSheetHit ? onRollSheetHit(linkedSheet, digiIdx, atk) : onRollD20?.(`Acerto (${dc.activeForm.name}): ${atk.name}`, (Number(dc.eff[atk.attr]) || 0) + prof)}
+                            className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
+                          >
+                            Acerto
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRollSheetDamage?.(linkedSheet, digiIdx, atk)}
+                            className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
+                            title="Escolher Vantagem / Desvantagem e rolar Dano"
+                          >
+                            Dano ±
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onRollSheetHit ? onRollSheetHit(linkedSheet, digiIdx, atk) : onRollD20?.(`Acerto (${dc.activeForm.name}): ${atk.name}`, (Number(dc.eff[atk.attr]) || 0) + prof)}
-                          className="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold"
-                        >
-                          Acerto
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRollSheetDamage?.(linkedSheet, digiIdx, atk)}
-                          className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
-                          title="Escolher Vantagem / Desvantagem e rolar Dano"
-                        >
-                          Dano ±
-                        </button>
-                      </div>
+                      {atkDesc && (
+                        <p className="text-[10px] text-slate-300 leading-snug border-t border-slate-800/70 pt-1.5 whitespace-pre-line">
+                          {atkDesc}
+                        </p>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* PERÍCIAS DO DIGIMON (TODAS ROLÁVEIS!) */}
