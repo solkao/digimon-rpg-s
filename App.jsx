@@ -8090,6 +8090,7 @@ export default function App() {
   const rollsInitializedRef = useRef(false);
   const boardTokensRef = useRef([]);
   const boardAssetsRef = useRef([]);
+  const campaignRollsRef = useRef([]);
   const boardInitiativesRef = useRef({});
   const activeCampaignIdRef = useRef(null);
   const latestVttStateDocIdRef = useRef(null);
@@ -8104,6 +8105,9 @@ export default function App() {
   useEffect(() => {
     boardAssetsRef.current = boardAssets;
   }, [boardAssets]);
+  useEffect(() => {
+    campaignRollsRef.current = campaignRolls;
+  }, [campaignRolls]);
   useEffect(() => {
     boardInitiativesRef.current = boardInitiatives;
   }, [boardInitiatives]);
@@ -8724,6 +8728,8 @@ export default function App() {
         const areaByKey = new Map();
         const assetByKey = new Map();
         const pingCutoff = Date.now() - 6500;
+        let clearChatCutoff = 0;
+        let clearRollsCutoff = 0;
 
         snapshot.forEach((d) => {
           const data = d.data();
@@ -8811,6 +8817,15 @@ export default function App() {
                 _docId: docId,
                 _ts: ts
               });
+            }
+          } else if (data?.type === 'board_log_clear' || docId.startsWith('__logclr_')) {
+            const clrTs = Number(data?.clearedAt || data?.createdAt || 0);
+            const scope = data?.scope || 'all';
+            if ((scope === 'chat' || scope === 'all') && clrTs > clearChatCutoff) {
+              clearChatCutoff = clrTs;
+            }
+            if ((scope === 'rolls' || scope === 'all') && clrTs > clearRollsCutoff) {
+              clearRollsCutoff = clrTs;
             }
           } else if (data?.type === 'board_token' || docId.startsWith('__token_') || docId.startsWith('__tkev_')) {
             const logicalId = data?.tokenId || docId;
@@ -8904,7 +8919,15 @@ export default function App() {
           .filter((tk) => !tk.deleted)
           .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 
-        list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        const chatEntries = list
+          .filter((item) => item.type === 'chat' && (Number(item.createdAt) || 0) > clearChatCutoff)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+          .slice(0, 120);
+        const rollEntries = list
+          .filter((item) => item.type !== 'chat' && (Number(item.createdAt) || 0) > clearRollsCutoff)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+          .slice(0, 80);
+        const visibleLog = [...rollEntries, ...chatEntries].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
         setBoardScenes(assembledScenes);
         setActiveSceneId(targetActiveSceneId);
@@ -8927,10 +8950,10 @@ export default function App() {
 
         if (!rollsInitializedRef.current) {
           // Marca o histórico já existente para não animar rolagens antigas ao abrir a mesa
-          list.forEach((item) => animatedRollIdsRef.current.add(item.id));
+          rollEntries.forEach((item) => animatedRollIdsRef.current.add(item.id));
           rollsInitializedRef.current = true;
-        } else if (dice3dEnabledRef.current && list.length > 0) {
-          const newest = list[0];
+        } else if (dice3dEnabledRef.current && rollEntries.length > 0) {
+          const newest = rollEntries[0];
           const isFresh = Date.now() - (newest.createdAt || 0) < 12000;
           if (newest.dice3d && isFresh && !animatedRollIdsRef.current.has(newest.id)) {
             animatedRollIdsRef.current.add(newest.id);
@@ -8938,7 +8961,7 @@ export default function App() {
           }
         }
 
-        setCampaignRolls(list.slice(0, 60));
+        setCampaignRolls(visibleLog);
       },
       (err) => console.warn('Erro ao carregar log/tabuleiro da mesa:', err)
     );
@@ -9027,6 +9050,65 @@ export default function App() {
       actorName: currentActorName
     };
   }, [activeCampaign, user, isSpeakingAsGM, currentActorName]);
+
+  // Mestre: apaga o histórico inteiro de conversas (ou rolagens) para todos os jogadores da mesa em tempo real
+  const handleClearCampaignLog = useCallback(async (scope = 'chat') => {
+    if (!activeCampaign || !user || !db || !isGM) return false;
+    const now = Date.now();
+    const cleanScope = ['chat', 'rolls', 'all'].includes(scope) ? scope : 'chat';
+    const docId = `__logclr_${cleanScope}_${now}-${Math.floor(Math.random() * 9999)}`;
+    const snapshotBefore = campaignRollsRef.current || [];
+
+    setCampaignRolls((prev) =>
+      prev.filter((item) => {
+        if (cleanScope === 'all') return false;
+        if (cleanScope === 'chat') return item.type !== 'chat';
+        return item.type === 'chat';
+      })
+    );
+
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', docId),
+        sanitizeForFirestore({
+          id: docId,
+          type: 'board_log_clear',
+          scope: cleanScope,
+          clearedAt: now,
+          createdAt: now,
+          updatedAt: now,
+          userId: user.uid,
+          actorName: gmLabel,
+          title: cleanScope === 'chat' ? 'Chat limpo pelo Mestre' : cleanScope === 'rolls' ? 'Rolagens limpas pelo Mestre' : 'Histórico limpo pelo Mestre'
+        })
+      );
+
+      // Limpeza complementar (best-effort) apenas dos docs de chat/rolagem já apagados
+      snapshotBefore.forEach((item) => {
+        const matches =
+          cleanScope === 'all' ||
+          (cleanScope === 'chat' && item.type === 'chat') ||
+          (cleanScope === 'rolls' && item.type !== 'chat');
+        if (matches && item?.id && !String(item.id).startsWith('__')) {
+          deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', item.id)).catch(() => {});
+        }
+      });
+
+      showToast(
+        cleanScope === 'chat'
+          ? 'Histórico de conversas apagado para toda a mesa!'
+          : cleanScope === 'rolls'
+            ? 'Histórico de rolagens apagado para toda a mesa!'
+            : 'Todo o histórico de chat e rolagens foi apagado!',
+        'success'
+      );
+      return true;
+    } catch (err) {
+      console.error('Erro ao limpar histórico da mesa:', err);
+      showToast('Não foi possível limpar o histórico da mesa.', 'error');
+      return false;
+    }
+  }, [activeCampaign, user, isGM, gmLabel, showToast]);
 
   // Sincronização Automática Total: Ficha -> Tokens Vinculados + Rastreador de Iniciativa (sem precisar reimportar ao evoluir!)
   const syncSheetToBoardAndInitiative = useCallback((sheet, targetCampaignId, userId) => {
@@ -17205,6 +17287,7 @@ export default function App() {
             clearLog={() => { if (!activeCampaign) setCombatLog([]); else showToast('O log da mesa é compartilhado em tempo real.', 'info'); }}
             isCampaignLog={Boolean(activeCampaign)}
             onSendChat={handleSendChatMessage}
+            onClearCampaignLog={handleClearCampaignLog}
             currentUserId={user?.uid}
             senderName={currentActorName}
             dice3dEnabled={dice3dEnabled}
@@ -17236,6 +17319,7 @@ export default function App() {
               clearLog={() => { if (!activeCampaign) setCombatLog([]); else showToast('O log da mesa é compartilhado em tempo real.', 'info'); }}
               isCampaignLog={Boolean(activeCampaign)}
               onSendChat={handleSendChatMessage}
+              onClearCampaignLog={handleClearCampaignLog}
               currentUserId={user?.uid}
               senderName={currentActorName}
               dice3dEnabled={dice3dEnabled}
@@ -17984,12 +18068,67 @@ export default function App() {
 // ============================================================================
 function RollerPanel({
   rollMode, setRollMode, rollQuickDie, combatLog, clearLog,
-  isCampaignLog = false, onSendChat, currentUserId, senderName,
+  isCampaignLog = false, onSendChat, onClearCampaignLog = null, currentUserId, senderName,
   dice3dEnabled = true, onToggleDice3d,
   isGM = false, selectedBoardToken = null,
   onRollSavingThrow, onSpendBossResist, onConfirmCrossComboSupport, confirmedCrossComboIds = {}
 }) {
   const [chatInput, setChatInput] = useState('');
+  const [panelTab, setPanelTab] = useState('rolls'); // 'rolls' | 'chat'
+  const [confirmClearScope, setConfirmClearScope] = useState(null); // null | 'chat' | 'rolls'
+  const [clearingHistory, setClearingHistory] = useState(false);
+  const [lastSeenChatTs, setLastSeenChatTs] = useState(() => Date.now());
+  const [lastSeenRollTs, setLastSeenRollTs] = useState(() => Date.now());
+  const chatEndRef = useRef(null);
+
+  const rollItems = useMemo(
+    () => (combatLog || []).filter((item) => item.type !== 'chat'),
+    [combatLog]
+  );
+
+  const chatItemsDesc = useMemo(
+    () => (combatLog || []).filter((item) => item.type === 'chat'),
+    [combatLog]
+  );
+
+  // Na aba de Conversa, exibe da mais antiga para a mais recente (estilo Discord)
+  const chatItemsChrono = useMemo(
+    () => [...chatItemsDesc].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)),
+    [chatItemsDesc]
+  );
+
+  const effectiveTab = isCampaignLog ? panelTab : 'rolls';
+
+  const unreadChatCount = useMemo(() => {
+    if (!isCampaignLog || effectiveTab === 'chat') return 0;
+    return chatItemsDesc.filter(
+      (item) => (Number(item.createdAt) || 0) > lastSeenChatTs && item.userId !== currentUserId
+    ).length;
+  }, [isCampaignLog, effectiveTab, chatItemsDesc, lastSeenChatTs, currentUserId]);
+
+  const unreadRollCount = useMemo(() => {
+    if (!isCampaignLog || effectiveTab === 'rolls') return 0;
+    return rollItems.filter(
+      (item) => (Number(item.createdAt) || 0) > lastSeenRollTs && item.userId !== currentUserId
+    ).length;
+  }, [isCampaignLog, effectiveTab, rollItems, lastSeenRollTs, currentUserId]);
+
+  useEffect(() => {
+    setConfirmClearScope(null);
+    if (effectiveTab === 'chat') {
+      const latestTs = chatItemsDesc[0]?.createdAt || Date.now();
+      setLastSeenChatTs((prev) => Math.max(prev, latestTs, Date.now()));
+    } else {
+      const latestTs = rollItems[0]?.createdAt || Date.now();
+      setLastSeenRollTs((prev) => Math.max(prev, latestTs, Date.now()));
+    }
+  }, [effectiveTab, chatItemsDesc, rollItems]);
+
+  useEffect(() => {
+    if (effectiveTab === 'chat') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [effectiveTab, chatItemsChrono.length]);
 
   const submitChat = (e) => {
     e.preventDefault();
@@ -17998,11 +18137,26 @@ function RollerPanel({
     setChatInput('');
   };
 
+  const executeClearHistory = async (scope) => {
+    if (!onClearCampaignLog || clearingHistory) return;
+    setClearingHistory(true);
+    try {
+      await onClearCampaignLog(scope);
+    } finally {
+      setClearingHistory(false);
+      setConfirmClearScope(null);
+    }
+  };
+
   return (
-    <div className="flex flex-col h-full space-y-3">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-col h-full min-h-0 space-y-2.5">
+      <div className="flex items-center justify-between gap-2 shrink-0">
         <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2">
-          <Dices className="w-4 h-4 text-orange-400" />
+          {effectiveTab === 'chat' ? (
+            <MessageSquare className="w-4 h-4 text-purple-400" />
+          ) : (
+            <Dices className="w-4 h-4 text-orange-400" />
+          )}
           <span>{isCampaignLog ? 'Rolador & Chat' : 'Rolador Digital'}</span>
         </h2>
         <div className="flex items-center gap-1.5">
@@ -18029,90 +18183,242 @@ function RollerPanel({
           )}
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        {[
-          { id: 'normal', label: 'Normal (1d)' },
-          { id: 'adv', label: 'Vantagem (2d)' },
-          { id: 'dis', label: 'Desvantagem (2d)' },
-          { id: 'abs', label: 'Sobrecarga (3d)' }
-        ].map((m) => (
-          <button key={m.id} onClick={() => setRollMode(m.id)} className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border ${rollMode === m.id ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200' : 'bg-slate-950 border-slate-800 text-slate-400'}`}>
-            {m.label}
-          </button>
-        ))}
-      </div>
-      <div className="grid grid-cols-6 gap-1">
-        {[4, 6, 8, 10, 12, 20].map((d) => (
-          <button key={d} onClick={() => rollQuickDie(d)} className="py-1.5 rounded-lg bg-slate-950 hover:bg-orange-500/20 border border-slate-800 text-xs font-mono font-bold text-slate-300 hover:text-orange-300">
-            d{d}
-          </button>
-        ))}
-      </div>
+
+      {/* ABAS SEPARADAS NO VTT/MESA: ROLAGENS vs CONVERSA */}
       {isCampaignLog && (
-        <form onSubmit={submitChat} className="space-y-1">
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              maxLength={400}
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder={`Falar como ${senderName || 'Domador'}...`}
-              className="flex-1 min-w-0 bg-slate-950 border border-purple-500/40 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none"
-            />
-            <button
-              type="submit"
-              disabled={!chatInput.trim()}
-              title="Enviar mensagem (Enter)"
-              className="p-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white transition shrink-0"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </form>
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-slate-800 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPanelTab('rolls')}
+            className={`py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
+              effectiveTab === 'rolls'
+                ? 'bg-cyan-600/25 border border-cyan-400/60 text-cyan-100 shadow-sm'
+                : 'border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+            }`}
+          >
+            <Dices className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+            <span>Rolagens</span>
+            {unreadRollCount > 0 ? (
+              <span className="px-1.5 py-0.2 rounded-full bg-cyan-500 text-slate-950 text-[9px] font-black">
+                +{unreadRollCount > 9 ? '9+' : unreadRollCount}
+              </span>
+            ) : (
+              <span className="text-[10px] text-slate-500 font-mono">({rollItems.length})</span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanelTab('chat')}
+            className={`py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
+              effectiveTab === 'chat'
+                ? 'bg-purple-600/30 border border-purple-400/65 text-purple-100 shadow-sm'
+                : 'border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <span>Conversa</span>
+            {unreadChatCount > 0 ? (
+              <span className="px-1.5 py-0.2 rounded-full bg-purple-500 text-white text-[9px] font-black animate-pulse">
+                +{unreadChatCount > 9 ? '9+' : unreadChatCount}
+              </span>
+            ) : (
+              <span className="text-[10px] text-slate-500 font-mono">({chatItemsDesc.length})</span>
+            )}
+          </button>
+        </div>
       )}
-      <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-        {combatLog.length === 0 && isCampaignLog && (
-          <div className="text-center text-xs text-slate-500 py-8 px-3">
-            Nenhuma rolagem ou mensagem nesta mesa ainda. Tudo o que o Mestre e os jogadores rolarem ou enviarem aparecerá aqui ao vivo!
-          </div>
-        )}
-        {combatLog.map((item) => {
-          if (item.type === 'chat') {
-            const isMine = Boolean(currentUserId && item.userId === currentUserId);
-            const isGmMsg = Boolean(item.isGM);
-            return (
-              <div
-                key={item.id}
-                className={`p-2.5 rounded-xl border text-xs ${
-                  isGmMsg
-                    ? 'bg-amber-950/35 border-amber-500/40'
-                    : isMine
-                      ? 'bg-cyan-950/35 border-cyan-500/35'
-                      : 'bg-purple-950/30 border-purple-500/30'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <MessageSquare className={`w-3 h-3 shrink-0 ${isGmMsg ? 'text-amber-400' : isMine ? 'text-cyan-400' : 'text-purple-400'}`} />
-                    <span className={`font-bold truncate ${isGmMsg ? 'text-amber-300' : isMine ? 'text-cyan-200' : 'text-purple-200'}`}>
-                      {item.actorName || item.title}
-                    </span>
-                    {isGmMsg && (
-                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
-                        MESTRE
-                      </span>
-                    )}
+
+      {/* ==================== ABA: CONVERSA (APENAS CHAT DA MESA) ==================== */}
+      {isCampaignLog && effectiveTab === 'chat' ? (
+        <div className="flex-1 min-h-0 flex flex-col gap-2">
+          {/* CONTROLE DO MESTRE: APAGAR HISTÓRICO INTEIRO DE CONVERSAS */}
+          {isGM && onClearCampaignLog && (
+            <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-slate-800">
+              {confirmClearScope === 'chat' ? (
+                <div className="flex items-center justify-between gap-1.5 w-full">
+                  <span className="text-[10px] font-bold text-rose-300 truncate">Apagar todas as conversas?</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={clearingHistory}
+                      onClick={() => executeClearHistory('chat')}
+                      className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[10px] font-black transition"
+                    >
+                      {clearingHistory ? 'Apagando...' : 'Sim, apagar'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={clearingHistory}
+                      onClick={() => setConfirmClearScope(null)}
+                      className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold transition"
+                    >
+                      Cancelar
+                    </button>
                   </div>
-                  <span className="text-[10px] text-slate-500 shrink-0">{item.time}</span>
                 </div>
-                <p className="text-xs text-slate-200 mt-1 whitespace-pre-wrap break-words leading-relaxed">
-                  {item.detail}
+              ) : (
+                <>
+                  <span className="text-[10px] text-slate-400 font-semibold">
+                    {chatItemsChrono.length} {chatItemsChrono.length === 1 ? 'mensagem' : 'mensagens'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={chatItemsChrono.length === 0}
+                    onClick={() => setConfirmClearScope('chat')}
+                    title="Apagar o histórico inteiro de conversas para todos os jogadores da mesa"
+                    className="px-2 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-35 border border-rose-500/40 text-rose-200 text-[10px] font-extrabold flex items-center gap-1 transition"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Apagar Histórico</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* MENSAGENS DE CONVERSA */}
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+            {chatItemsChrono.length === 0 ? (
+              <div className="text-center text-xs text-slate-500 py-10 px-3 space-y-1.5">
+                <MessageSquare className="w-6 h-6 text-purple-500/40 mx-auto" />
+                <p>Nenhuma conversa nesta mesa ainda.</p>
+                <p className="text-[11px] text-slate-600">
+                  Use esta aba para conversar e interpretar sem misturar com as rolagens de dados!
                 </p>
               </div>
-            );
-          }
+            ) : (
+              chatItemsChrono.map((item) => {
+                const isMine = Boolean(currentUserId && item.userId === currentUserId);
+                const isGmMsg = Boolean(item.isGM);
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-2.5 rounded-xl border text-xs ${
+                      isGmMsg
+                        ? 'bg-amber-950/35 border-amber-500/40'
+                        : isMine
+                          ? 'bg-cyan-950/35 border-cyan-500/35'
+                          : 'bg-purple-950/30 border-purple-500/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <MessageSquare className={`w-3 h-3 shrink-0 ${isGmMsg ? 'text-amber-400' : isMine ? 'text-cyan-400' : 'text-purple-400'}`} />
+                        <span className={`font-bold truncate ${isGmMsg ? 'text-amber-300' : isMine ? 'text-cyan-200' : 'text-purple-200'}`}>
+                          {item.actorName || item.title}
+                        </span>
+                        {isGmMsg && (
+                          <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+                            MESTRE
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-slate-500 shrink-0">{item.time}</span>
+                    </div>
+                    <p className="text-xs text-slate-200 mt-1 whitespace-pre-wrap break-words leading-relaxed">
+                      {item.detail}
+                    </p>
+                  </div>
+                );
+              })
+            )}
+            <div ref={chatEndRef} />
+          </div>
 
-          return (
+          {/* CAMPO DE ENVIAR MENSAGEM FIXO NO RODAPÉ DA ABA CONVERSA */}
+          <form onSubmit={submitChat} className="shrink-0 pt-1 border-t border-slate-800/80">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                maxLength={400}
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder={`Falar como ${senderName || 'Domador'}...`}
+                className="flex-1 min-w-0 bg-slate-950 border border-purple-500/40 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!chatInput.trim()}
+                title="Enviar mensagem (Enter)"
+                className="p-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white transition shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : (
+        /* ==================== ABA: ROLAGENS (APENAS DADOS & COMBATE) ==================== */
+        <div className="flex-1 min-h-0 flex flex-col gap-2.5">
+          <div className="grid grid-cols-2 gap-1.5 shrink-0">
+            {[
+              { id: 'normal', label: 'Normal (1d)' },
+              { id: 'adv', label: 'Vantagem (2d)' },
+              { id: 'dis', label: 'Desvantagem (2d)' },
+              { id: 'abs', label: 'Sobrecarga (3d)' }
+            ].map((m) => (
+              <button key={m.id} onClick={() => setRollMode(m.id)} className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border ${rollMode === m.id ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200' : 'bg-slate-950 border-slate-800 text-slate-400'}`}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-6 gap-1 shrink-0">
+            {[4, 6, 8, 10, 12, 20].map((d) => (
+              <button key={d} onClick={() => rollQuickDie(d)} className="py-1.5 rounded-lg bg-slate-950 hover:bg-orange-500/20 border border-slate-800 text-xs font-mono font-bold text-slate-300 hover:text-orange-300">
+                d{d}
+              </button>
+            ))}
+          </div>
+
+          {isCampaignLog && isGM && onClearCampaignLog && rollItems.length > 0 && (
+            <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-slate-950/90 border border-slate-800">
+              {confirmClearScope === 'rolls' ? (
+                <div className="flex items-center justify-between gap-1.5 w-full">
+                  <span className="text-[10px] font-bold text-rose-300 truncate">Apagar todas as rolagens?</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={clearingHistory}
+                      onClick={() => executeClearHistory('rolls')}
+                      className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[10px] font-black transition"
+                    >
+                      {clearingHistory ? 'Apagando...' : 'Sim, apagar'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={clearingHistory}
+                      onClick={() => setConfirmClearScope(null)}
+                      className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold transition"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <span className="text-[10px] text-slate-400 font-semibold">Histórico de Rolagens</span>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearScope('rolls')}
+                    title="Apagar histórico de rolagens de combate para toda a mesa"
+                    className="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-500/45 text-slate-400 hover:text-rose-200 text-[10px] font-bold flex items-center gap-1 transition"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Limpar Rolagens</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+            {rollItems.length === 0 && isCampaignLog && (
+              <div className="text-center text-xs text-slate-500 py-8 px-3">
+                Nenhuma rolagem nesta mesa ainda. Tudo o que o Mestre e os jogadores rolarem aparecerá aqui ao vivo!
+              </div>
+            )}
+            {rollItems.map((item) => {
+              return (
             <div key={item.id} className={`p-2.5 rounded-xl border text-xs ${
               item.type === 'crit' ? 'bg-cyan-950/60 border-cyan-400' :
               item.type === 'fail' ? 'bg-rose-950/60 border-rose-500' :
@@ -18265,7 +18571,9 @@ function RollerPanel({
             </div>
           );
         })}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
