@@ -3555,8 +3555,7 @@ const buildMissionDiscordReport = (mission, calc) => {
     `• **+${calc.xpFinal.toLocaleString('pt-BR')} XP** | **+${calc.bitsFinal.toLocaleString('pt-BR')} B$**`,
     `_(Base Digimons: ${calc.digiXpTotal.toLocaleString('pt-BR')} XP / ${calc.digiBitsTotal.toLocaleString('pt-BR')} B$ • ${calc.rank.label}: +${calc.rank.buffXpPct}% XP +${calc.rank.bonusXp.toLocaleString('pt-BR')} | +${calc.rank.buffBitsPct}% B$ +${calc.rank.bonusBits.toLocaleString('pt-BR')})_`
   );
-  return lines.join('
-');
+  return lines.join('\n');
 };
 
 const computeBossStats = ({ baseHpMax = 30, baseXp = 0, isBoss = false, numPlayers = 4 }) => {
@@ -9223,6 +9222,7 @@ export default function App() {
     activeCampaignSheet &&
     (campaignView === 'sheet' || (campaignView === 'board' && boardSheetDrawerOpen))
   );
+  const isRewardLockedForPlayer = Boolean(isViewingCampaignSheet && !isGM);
 
   // Mestre pode editar fichas da mesa para ajudar os jogadores; aliados da mesma mesa continuam em modo Somente Leitura
   const isReadOnly = Boolean(
@@ -9651,8 +9651,20 @@ export default function App() {
         // Clona profundamente antes de passar ao updater para evitar mutação em React/useMemo
         const cloned = ensureSheetDigimonSlots(JSON.parse(JSON.stringify(prev[idx])));
         const now = Date.now();
+        const rawNext = typeof updater === 'function' ? updater(cloned) : updater;
+        const safeNext = (!isGM) ? {
+          ...rawNext,
+          tamer: {
+            ...(rawNext.tamer || {}),
+            xp: Number(prev[idx].tamer?.xp) || 0
+          },
+          inventory: {
+            ...(rawNext.inventory || {}),
+            bits: Number(prev[idx].inventory?.bits) || 0
+          }
+        } : rawNext;
         const nextSheet = {
-          ...(typeof updater === 'function' ? updater(cloned) : updater),
+          ...safeNext,
           ownerId: prev[idx].ownerId || user.uid,
           ownerName: prev[idx].ownerName || user.displayName || user.email?.split('@')[0] || 'Jogador',
           campaignId: activeCampaign.id,
@@ -10827,8 +10839,20 @@ export default function App() {
         if (idx === -1) return prev;
         const cloned = ensureSheetDigimonSlots(JSON.parse(JSON.stringify(prev[idx])));
         const now = Date.now();
+        const rawNext = typeof updater === 'function' ? updater(cloned) : updater;
+        const safeNext = (!isGM) ? {
+          ...rawNext,
+          tamer: {
+            ...(rawNext.tamer || {}),
+            xp: Number(prev[idx].tamer?.xp) || 0
+          },
+          inventory: {
+            ...(rawNext.inventory || {}),
+            bits: Number(prev[idx].inventory?.bits) || 0
+          }
+        } : rawNext;
         const nextSheet = {
-          ...(typeof updater === 'function' ? updater(cloned) : updater),
+          ...safeNext,
           ownerId: prev[idx].ownerId || user.uid,
           ownerName: prev[idx].ownerName || user.displayName || user.email?.split('@')[0] || 'Jogador',
           campaignId: activeCampaign.id,
@@ -14761,11 +14785,24 @@ export default function App() {
                           />
                         </div>
                         <div>
-                          <label className="text-[11px] uppercase text-slate-400 font-semibold">XP Total</label>
+                          <label className="text-[11px] uppercase text-slate-400 font-semibold flex items-center justify-between gap-1">
+                            <span>XP Total</span>
+                            {isRewardLockedForPlayer && <span className="text-[9px] text-amber-300 font-black">🔒 Mestre</span>}
+                          </label>
                           <input
-                            type="number" min={0}
+                            type="number"
+                            disabled={isRewardLockedForPlayer}
                             value={tamer.xp}
-                            onChange={(e) => updateSheet((s) => ({ ...s, tamer: { ...s.tamer, xp: Math.max(0, Number(e.target.value) || 0) } }))}
+                            onChange={(e) => {
+                              if (isRewardLockedForPlayer) {
+                                showToast('Apenas o Mestre pode alterar XP na ficha de mesa.', 'info');
+                                return;
+                              }
+                              updateSheet((s) => ({ ...s, tamer: { ...s.tamer, xp: Math.max(0, Number(e.target.value) || 0) } }));
+                            }}
+                            title={isRewardLockedForPlayer ? 'Apenas o Mestre ou Co-Mestre pode alterar o XP nesta mesa.' : undefined}
+                            className="mt-1 w-full bg-slate-950 border border-slate-800 disabled:opacity-60 rounded-xl px-3 py-2 text-sm font-bold text-cyan-300 outline-none"
+                          />
                             className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm outline-none"
                           />
                         </div>
@@ -17044,7 +17081,24 @@ export default function App() {
                   </div>
                   <div className="flex gap-2">
                     <input type="number" placeholder="Valor..." value={bitsDelta} onChange={(e) => setBitsDelta(e.target.value)} className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs outline-none" />
-                    <button onClick={() => { const v = Number(bitsDelta) || 0; if (!v) return; updateSheet((s) => ({ ...s, inventory: { ...s.inventory, bits: s.inventory.bits + v } })); setBitsDelta(''); }} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Ganhar</button>
+                    <button
+                      type="button"
+                      disabled={isRewardLockedForPlayer}
+                      onClick={() => {
+                        if (isRewardLockedForPlayer) {
+                          showToast('Apenas o Mestre pode adicionar Bits ganhos na ficha de mesa.', 'info');
+                          return;
+                        }
+                        const v = Math.abs(Number(bitsDelta) || 0);
+                        if (!v) return;
+                        updateSheet((s) => ({ ...s, inventory: { ...s.inventory, bits: s.inventory.bits + v } }));
+                        setBitsDelta('');
+                      }}
+                      title={isRewardLockedForPlayer ? 'Apenas o Mestre pode adicionar Bits ganhos nesta mesa.' : undefined}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-xs font-bold"
+                    >
+                      {isRewardLockedForPlayer ? '🔒 + Ganhar' : '+ Ganhar'}
+                    </button>
                     <button onClick={() => { const v = Number(bitsDelta) || 0; if (!v) return; updateSheet((s) => ({ ...s, inventory: { ...s.inventory, bits: Math.max(0, s.inventory.bits - v) } })); setBitsDelta(''); }} className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold">- Gastar</button>
                   </div>
                 </section>
@@ -17755,38 +17809,45 @@ export default function App() {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] uppercase font-bold text-cyan-400 block mb-1">XP Ganho</label>
+                    <label className="text-[10px] uppercase font-bold text-cyan-400 block mb-1">
+                      XP Ganho {isRewardLockedForPlayer ? '🔒' : ''}
+                    </label>
                     <input
                       type="number"
                       min={0}
-                      placeholder="Ex.: 300"
-                      value={newSession.xp}
+                      disabled={isRewardLockedForPlayer}
+                      placeholder={isRewardLockedForPlayer ? 'Mestre' : 'Ex.: 300'}
+                      value={isRewardLockedForPlayer ? '' : newSession.xp}
                       onChange={(e) => setNewSession({ ...newSession, xp: e.target.value })}
-                      className="w-full bg-slate-950 border border-cyan-500/40 focus:border-cyan-400 rounded-xl px-2.5 py-1.5 text-xs font-bold text-cyan-200 outline-none"
+                      className="w-full bg-slate-950 border border-cyan-500/40 focus:border-cyan-400 disabled:opacity-50 rounded-xl px-2.5 py-1.5 text-xs font-bold text-cyan-200 outline-none"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] uppercase font-bold text-amber-400 block mb-1">Bits Ganhos</label>
+                    <label className="text-[10px] uppercase font-bold text-amber-400 block mb-1">
+                      Bits Ganhos {isRewardLockedForPlayer ? '🔒' : ''}
+                    </label>
                     <input
                       type="number"
                       min={0}
-                      placeholder="Ex.: 250"
-                      value={newSession.bits}
+                      disabled={isRewardLockedForPlayer}
+                      placeholder={isRewardLockedForPlayer ? 'Mestre' : 'Ex.: 250'}
+                      value={isRewardLockedForPlayer ? '' : newSession.bits}
                       onChange={(e) => setNewSession({ ...newSession, bits: e.target.value })}
-                      className="w-full bg-slate-950 border border-amber-500/40 focus:border-amber-400 rounded-xl px-2.5 py-1.5 text-xs font-bold text-amber-200 outline-none"
+                      className="w-full bg-slate-950 border border-amber-500/40 focus:border-amber-400 disabled:opacity-50 rounded-xl px-2.5 py-1.5 text-xs font-bold text-amber-200 outline-none"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => {
-                      const xpVal = Math.max(0, Number(newSession.xp) || 0);
-                      const bitsVal = Math.max(0, Number(newSession.bits) || 0);
+                      const xpVal = isRewardLockedForPlayer ? 0 : Math.max(0, Number(newSession.xp) || 0);
+                      const bitsVal = isRewardLockedForPlayer ? 0 : Math.max(0, Number(newSession.bits) || 0);
                       const cleanMaster = String(newSession.master || '').trim();
                       const cleanTitle = newSession.title.trim() || (xpVal > 0 || bitsVal > 0 ? `Sessão ${(currentSheet.sessions?.length || 0) + 1}` : '');
                       if (!cleanTitle) {
-                        showToast('Digite o título da sessão ou informe XP / Bits ganhos.', 'info');
+                        showToast('Digite o título da sessão para registrar.', 'info');
                         return;
                       }
+                      const shouldApply = !isRewardLockedForPlayer && Boolean(autoApplySession);
                       const sesObj = {
                         id: 'ses-' + Date.now(),
                         date: newSession.date || new Date().toISOString().slice(0, 10),
@@ -17794,23 +17855,25 @@ export default function App() {
                         master: cleanMaster,
                         xp: xpVal,
                         bits: bitsVal,
-                        applied: Boolean(autoApplySession)
+                        applied: shouldApply
                       };
                       updateSheet((s) => ({
                         ...s,
-                        tamer: autoApplySession
+                        tamer: shouldApply
                           ? { ...s.tamer, xp: (Number(s.tamer.xp) || 0) + xpVal }
                           : s.tamer,
-                        inventory: autoApplySession
+                        inventory: shouldApply
                           ? { ...s.inventory, bits: (Number(s.inventory.bits) || 0) + bitsVal }
                           : s.inventory,
                         sessions: [sesObj, ...(s.sessions || [])]
                       }));
                       setNewSession({ date: new Date().toISOString().slice(0, 10), title: '', master: '', xp: '', bits: '' });
                       showToast(
-                        autoApplySession
-                          ? `Sessão registrada! +${xpVal} XP e +${bitsVal} B$ aplicados à ficha.`
-                          : `Sessão registrada! Clique em "Aplicar" quando quiser somar XP e Bits.`,
+                        isRewardLockedForPlayer
+                          ? 'Sessão registrada! XP e Bits só podem ser adicionados pelo Mestre.'
+                          : (shouldApply
+                            ? `Sessão registrada! +${xpVal} XP e +${bitsVal} B$ aplicados à ficha.`
+                            : `Sessão registrada! Clique em "Aplicar" quando quiser somar XP e Bits.`),
                         'success'
                       );
                     }}
@@ -17820,15 +17883,22 @@ export default function App() {
                   </button>
                 </div>
 
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoApplySession}
-                    onChange={(e) => setAutoApplySession(e.target.checked)}
-                    className="accent-orange-400"
-                  />
-                  Somar XP e Bits na ficha automaticamente ao clicar em Registrar
-                </label>
+                {isRewardLockedForPlayer ? (
+                  <p className="text-[11px] text-amber-300/90 flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Apenas o Mestre ou Co-Mestres podem adicionar XP e Bits nesta mesa.</span>
+                  </p>
+                ) : (
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoApplySession}
+                      onChange={(e) => setAutoApplySession(e.target.checked)}
+                      className="accent-orange-400"
+                    />
+                    Somar XP e Bits na ficha automaticamente ao clicar em Registrar
+                  </label>
+                )}
 
                 <div className="space-y-2">
                   {(currentSheet.sessions || []).length === 0 ? (
@@ -17873,6 +17943,8 @@ export default function App() {
                       <div className="flex items-center gap-2">
                         {ses.applied ? (
                           <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Aplicado</span>
+                        ) : isRewardLockedForPlayer ? (
+                          <span className="text-[10px] text-amber-300/80 font-semibold flex items-center gap-1">🔒 Só Mestre</span>
                         ) : (
                           <button
                             type="button"
