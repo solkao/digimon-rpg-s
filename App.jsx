@@ -3413,6 +3413,152 @@ const formatXpLabel = (num) => {
   return `${n.toLocaleString('pt-BR')} XP`;
 };
 
+// Regras Oficiais de Recompensas por Rank e Bits por Estágio (Controle de Missões — Mestres & Co-Mestres)
+const MISSION_RANKS = [
+  { id: 'F', label: 'Rank F', suggested: 'Treino / Bebê II (Nv. 1)', buffXpPct: 0, bonusXp: 50, buffBitsPct: 0, bonusBits: 200, badgeCls: 'bg-slate-700/60 border-slate-500/60 text-slate-200' },
+  { id: 'E', label: 'Rank E', suggested: 'Novato Inicial (Nv. 1–2)', buffXpPct: 10, bonusXp: 100, buffBitsPct: 10, bonusBits: 500, badgeCls: 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200' },
+  { id: 'D', label: 'Rank D', suggested: 'Novato Avançado (Nv. 3–4)', buffXpPct: 20, bonusXp: 150, buffBitsPct: 20, bonusBits: 1000, badgeCls: 'bg-cyan-500/20 border-cyan-400/55 text-cyan-200' },
+  { id: 'C', label: 'Rank C', suggested: 'Campeão (Nv. 5–7)', buffXpPct: 30, bonusXp: 250, buffBitsPct: 30, bonusBits: 1500, badgeCls: 'bg-sky-500/20 border-sky-400/55 text-sky-200' },
+  { id: 'B', label: 'Rank B', suggested: 'Campeão Alto / Perfeito (Nv. 8–11)', buffXpPct: 50, bonusXp: 400, buffBitsPct: 50, bonusBits: 2500, badgeCls: 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200' },
+  { id: 'A', label: 'Rank A', suggested: 'Perfeito / Mega (Nv. 12–15)', buffXpPct: 75, bonusXp: 600, buffBitsPct: 75, bonusBits: 4000, badgeCls: 'bg-purple-500/25 border-purple-400/60 text-purple-200' },
+  { id: 'S', label: 'Rank S', suggested: 'Ameaça Crítica / Mega+ (Nv. 16–20)', buffXpPct: 100, bonusXp: 1000, buffBitsPct: 100, bonusBits: 6000, badgeCls: 'bg-amber-500/25 border-amber-400/70 text-amber-200' }
+];
+
+const MISSION_BITS_MULTIPLIER_BY_STAGE = [
+  { key: 'bebe', match: ['BEBE', 'BABY'], label: 'Bebê', mult: 2.0, exampleXp: 25 },
+  { key: 'novato', match: ['NOVATO', 'ROOKIE'], label: 'Novato', mult: 2.0, exampleXp: 100 },
+  { key: 'campeao', match: ['CAMPEAO', 'CHAMPEON', 'CHAMPION'], label: 'Campeão', mult: 2.5, exampleXp: 400 },
+  { key: 'perfeito', match: ['PERFEITO', 'ULTIMATE'], label: 'Perfeito', mult: 2.5, exampleXp: 1600 },
+  { key: 'mega', match: ['MEGA'], label: 'Mega', mult: 3.0, exampleXp: 4000 }
+];
+
+const getMissionBitsMultiplier = (stageStr) => {
+  const norm = normalizeText(stageStr);
+  const found = MISSION_BITS_MULTIPLIER_BY_STAGE.find((s) => s.match.some((m) => norm.includes(m)));
+  return found ? found.mult : 2.0;
+};
+
+const MISSION_MONTH_NAMES = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+];
+
+const getMissionMonthKey = (dateStr) => {
+  const raw = String(dateStr || '').trim();
+  return /^\d{4}-\d{2}/.test(raw) ? raw.slice(0, 7) : '';
+};
+
+const formatMissionMonthLabel = (yyyyMm) => {
+  if (!yyyyMm || !/^\d{4}-\d{2}$/.test(yyyyMm)) return 'Sem Data';
+  const [y, m] = yyyyMm.split('-');
+  const mIdx = Math.max(0, Math.min(11, parseInt(m, 10) - 1));
+  return `${MISSION_MONTH_NAMES[mIdx]} ${y}`;
+};
+
+const formatMissionDateBr = (dateStr) => {
+  const raw = String(dateStr || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw || 'Sem data';
+  const [y, m, d] = raw.split('-');
+  return `${d}/${m}/${y}`;
+};
+
+const computeMissionTotals = (missionDraft) => {
+  const rank = MISSION_RANKS.find((r) => r.id === missionDraft?.rankId) || MISSION_RANKS[0];
+  const enemies = Array.isArray(missionDraft?.enemies) ? missionDraft.enemies : [];
+  const players = Array.isArray(missionDraft?.players) ? missionDraft.players : [];
+  const playerCount = players.length;
+
+  let digiXpTotal = 0;
+  let digiBitsTotal = 0;
+  const enemyRows = enemies.map((en) => {
+    const qty = Math.max(1, Math.floor(Number(en.qty) || 1));
+    const baseXp = Math.max(0, Math.round(Number(en.unitXp) || 0));
+    const unitXpEff = en.isBoss ? baseXp * 2 : baseXp;
+    const mult = Number(en.bitsMult) > 0 ? Number(en.bitsMult) : getMissionBitsMultiplier(en.stage);
+    const hasCustomBits =
+      en.customUnitBits !== '' &&
+      en.customUnitBits !== null &&
+      en.customUnitBits !== undefined &&
+      Number.isFinite(Number(en.customUnitBits));
+    const unitBitsEff = hasCustomBits
+      ? Math.max(0, Math.round(Number(en.customUnitBits)))
+      : Math.round(unitXpEff * mult);
+    const subXp = unitXpEff * qty;
+    const subBits = unitBitsEff * qty;
+    digiXpTotal += subXp;
+    digiBitsTotal += subBits;
+    return { ...en, qty, baseXp, unitXpEff, unitBitsEff, subXp, subBits, mult, hasCustomBits };
+  });
+
+  const xpRawFinal = Math.round(digiXpTotal * (1 + rank.buffXpPct / 100) + rank.bonusXp);
+  const bitsRawFinal = Math.round(digiBitsTotal * (1 + rank.buffBitsPct / 100) + rank.bonusBits);
+  const shouldDivide = Boolean(missionDraft?.divideByPlayers && playerCount > 0);
+  const xpFinal = shouldDivide ? Math.round(xpRawFinal / playerCount) : xpRawFinal;
+  const bitsFinal = shouldDivide ? Math.round(bitsRawFinal / playerCount) : bitsRawFinal;
+
+  return {
+    rank,
+    enemyRows,
+    playerCount,
+    digiXpTotal,
+    digiBitsTotal,
+    xpRawFinal,
+    bitsRawFinal,
+    shouldDivide,
+    xpFinal,
+    bitsFinal
+  };
+};
+
+const createEmptyMissionDraft = (defaultMaster = '') => ({
+  id: null,
+  missionId: null,
+  title: '',
+  sessionDate: new Date().toISOString().slice(0, 10),
+  masterName: String(defaultMaster || '').trim(),
+  rankId: 'E',
+  divideByPlayers: false,
+  summary: '',
+  bannerImage: '',
+  enemies: [],
+  players: [],
+  deliveredSheetIds: [],
+  deliveredAt: 0,
+  deliveredBy: '',
+  deliveredXp: 0,
+  deliveredBits: 0
+});
+
+const buildMissionDiscordReport = (mission, calc) => {
+  const lines = [
+    `📋 **RELATÓRIO DE MISSÃO — ${mission.title || 'Missão da Guilda'}**`,
+    `📅 **Data:** ${formatMissionDateBr(mission.sessionDate)}  |  👑 **Mestre:** ${mission.masterName || 'Mestre'}  |  🏅 **${calc.rank.label}**`
+  ];
+  if (mission.summary?.trim()) {
+    lines.push('', `📝 **Resumo:** ${mission.summary.trim()}`);
+  }
+  if (calc.enemyRows.length > 0) {
+    lines.push('', `⚔️ **Inimigos Enfrentados (${calc.enemyRows.reduce((s, e) => s + e.qty, 0)}):**`);
+    calc.enemyRows.forEach((e) => {
+      lines.push(`• ${e.qty}× ${e.name}${e.isBoss ? ' (👑 Boss 2×)' : ''} [${e.stage || 'Rookie'}] — ${e.subXp.toLocaleString('pt-BR')} XP | ${e.subBits.toLocaleString('pt-BR')} B$`);
+    });
+  }
+  if (Array.isArray(mission.players) && mission.players.length > 0) {
+    lines.push('', `👥 **Jogadores (${mission.players.length}):**`);
+    mission.players.forEach((p) => {
+      lines.push(`• ${p.tamerName || 'Domador'} (Nv. ${p.tamerLevel || 1})${p.discord ? ` — ${p.discord}` : ''}`);
+    });
+  }
+  lines.push(
+    '',
+    `✨ **RECOMPENSA ${calc.shouldDivide ? 'POR JOGADOR (DIVIDIDO)' : 'POR JOGADOR'}:**`,
+    `• **+${calc.xpFinal.toLocaleString('pt-BR')} XP** | **+${calc.bitsFinal.toLocaleString('pt-BR')} B$**`,
+    `_(Base Digimons: ${calc.digiXpTotal.toLocaleString('pt-BR')} XP / ${calc.digiBitsTotal.toLocaleString('pt-BR')} B$ • ${calc.rank.label}: +${calc.rank.buffXpPct}% XP +${calc.rank.bonusXp.toLocaleString('pt-BR')} | +${calc.rank.buffBitsPct}% B$ +${calc.rank.bonusBits.toLocaleString('pt-BR')})_`
+  );
+  return lines.join('
+');
+};
+
 const computeBossStats = ({ baseHpMax = 30, baseXp = 0, isBoss = false, numPlayers = 4 }) => {
   const players = Math.max(1, Math.min(12, Math.floor(Number(numPlayers) || 4)));
   const cleanBaseHp = Math.max(1, Math.round(Number(baseHpMax) || 30));
@@ -7909,6 +8055,7 @@ export default function App() {
   const [boardPings, setBoardPings] = useState([]);
   const [boardAreas, setBoardAreas] = useState([]);
   const [boardAssets, setBoardAssets] = useState([]);
+  const [campaignMissions, setCampaignMissions] = useState([]);
   const [boardSheetDrawerOpen, setBoardSheetDrawerOpen] = useState(false);
   const [boardChatOpen, setBoardChatOpen] = useState(true);
   const [campaignsModalOpen, setCampaignsModalOpen] = useState(false);
@@ -8140,6 +8287,7 @@ export default function App() {
   const rollsInitializedRef = useRef(false);
   const boardTokensRef = useRef([]);
   const boardAssetsRef = useRef([]);
+  const campaignMissionsRef = useRef([]);
   const campaignRollsRef = useRef([]);
   const boardInitiativesRef = useRef({});
   const activeCampaignIdRef = useRef(null);
@@ -8155,6 +8303,9 @@ export default function App() {
   useEffect(() => {
     boardAssetsRef.current = boardAssets;
   }, [boardAssets]);
+  useEffect(() => {
+    campaignMissionsRef.current = campaignMissions;
+  }, [campaignMissions]);
   useEffect(() => {
     campaignRollsRef.current = campaignRolls;
   }, [campaignRolls]);
@@ -8699,6 +8850,7 @@ export default function App() {
       setAllySheetsBlockedByRules(false);
       setBoardTokens([]);
       setBoardAssets([]);
+      setCampaignMissions([]);
       setBoardInitiatives({});
       return;
     }
@@ -8777,6 +8929,7 @@ export default function App() {
         const freshPings = [];
         const areaByKey = new Map();
         const assetByKey = new Map();
+        const missionByKey = new Map();
         const pingCutoff = Date.now() - 6500;
         let clearChatCutoff = 0;
         let clearRollsCutoff = 0;
@@ -8864,6 +9017,18 @@ export default function App() {
                 ...data,
                 id: logicalAssetId,
                 assetId: logicalAssetId,
+                _docId: docId,
+                _ts: ts
+              });
+            }
+          } else if (data?.type === 'campaign_mission' || docId.startsWith('__mission_ev_')) {
+            const logicalMissionId = data?.missionId || docId;
+            const prev = missionByKey.get(logicalMissionId);
+            if (!prev || ts >= prev._ts) {
+              missionByKey.set(logicalMissionId, {
+                ...data,
+                id: logicalMissionId,
+                missionId: logicalMissionId,
                 _docId: docId,
                 _ts: ts
               });
@@ -8992,8 +9157,18 @@ export default function App() {
           .filter((a) => !a.deleted)
           .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
+        const activeMissions = Array.from(missionByKey.values())
+          .filter((m) => !m.deleted)
+          .sort((a, b) => {
+            const dA = String(a.sessionDate || '');
+            const dB = String(b.sessionDate || '');
+            if (dB !== dA) return dB.localeCompare(dA);
+            return (b.createdAt || 0) - (a.createdAt || 0);
+          });
+
         setBoardTokens(activeTokens);
         setBoardAssets(activeAssets);
+        setCampaignMissions(activeMissions);
         setBoardInitiatives(assembledInitiatives);
         setBoardPings(freshPings.slice(0, 12));
         setBoardAreas(activeAreas);
@@ -11328,6 +11503,235 @@ export default function App() {
       showToast('Erro ao remover asset da biblioteca.', 'error');
     }
   }, [activeCampaign, user, isGM, gmLabel, showToast]);
+
+  // Controle de Missões (Exclusivo para Mestre Criador e Co-Mestres)
+  const handleUpsertCampaignMission = useCallback(async (missionObj) => {
+    if (!activeCampaign || !user || !db || !isGM) {
+      showToast('Apenas Mestres e Co-Mestres podem salvar missões.', 'error');
+      return false;
+    }
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const logicalId = missionObj.missionId || missionObj.id || `mission-${now}-${Math.floor(Math.random() * 9999)}`;
+    const prevRecord = campaignMissionsRef.current.find((m) => (m.missionId || m.id) === logicalId);
+    const prevDocId = missionObj._docId || prevRecord?._docId || null;
+    const evDocId = `__mission_ev_${now}-${Math.floor(Math.random() * 9999)}`;
+
+    const rawBanner = missionObj.bannerImage ? String(missionObj.bannerImage).trim() : '';
+    const normBanner = rawBanner ? normalizeImageUrl(rawBanner) : '';
+    const cleanBanner = isValidImageUrl(normBanner) ? normBanner : '';
+    const calc = computeMissionTotals(missionObj);
+
+    const fullMission = {
+      id: logicalId,
+      missionId: logicalId,
+      type: 'campaign_mission',
+      title: String(missionObj.title || '').trim() || 'Missão da Guilda',
+      sessionDate: String(missionObj.sessionDate || new Date().toISOString().slice(0, 10)).trim(),
+      masterName: String(missionObj.masterName || gmLabel).trim() || gmLabel,
+      rankId: calc.rank.id,
+      divideByPlayers: Boolean(missionObj.divideByPlayers),
+      summary: String(missionObj.summary || '').trim(),
+      bannerImage: cleanBanner,
+      enemies: calc.enemyRows.map((en) => ({
+        id: en.id || `en-${Math.random().toString(36).slice(2, 7)}`,
+        name: String(en.name || 'Digimon').trim(),
+        stage: String(en.stage || 'Rookie').trim(),
+        qty: Math.max(1, Math.floor(Number(en.qty) || 1)),
+        unitXp: Math.max(0, Math.round(Number(en.baseXp ?? en.unitXp) || 0)),
+        bitsMult: Number(en.bitsMult) > 0 ? Number(en.bitsMult) : getMissionBitsMultiplier(en.stage),
+        customUnitBits: en.hasCustomBits ? Math.max(0, Math.round(Number(en.customUnitBits))) : '',
+        isBoss: Boolean(en.isBoss)
+      })),
+      players: (Array.isArray(missionObj.players) ? missionObj.players : []).map((p) => ({
+        sheetId: p.sheetId || '',
+        ownerId: p.ownerId || '',
+        discord: String(p.discord || '').trim(),
+        tamerName: String(p.tamerName || 'Domador').trim(),
+        tamerLevel: Math.max(1, Math.floor(Number(p.tamerLevel) || 1))
+      })),
+      deliveredSheetIds: Array.isArray(missionObj.deliveredSheetIds)
+        ? Array.from(new Set(missionObj.deliveredSheetIds.filter(Boolean)))
+        : (Array.isArray(prevRecord?.deliveredSheetIds) ? prevRecord.deliveredSheetIds : []),
+      deliveredAt: Number(missionObj.deliveredAt ?? prevRecord?.deliveredAt ?? 0) || 0,
+      deliveredBy: String(missionObj.deliveredBy ?? prevRecord?.deliveredBy ?? ''),
+      deliveredXp: Number(missionObj.deliveredXp ?? prevRecord?.deliveredXp ?? 0) || 0,
+      deliveredBits: Number(missionObj.deliveredBits ?? prevRecord?.deliveredBits ?? 0) || 0,
+      xpFinal: calc.xpFinal,
+      bitsFinal: calc.bitsFinal,
+      digiXpTotal: calc.digiXpTotal,
+      digiBitsTotal: calc.digiBitsTotal,
+      detail: `Relatório de missão (${calc.rank.label})`,
+      time,
+      userId: user.uid,
+      actorName: gmLabel,
+      deleted: false,
+      createdAt: missionObj.createdAt || prevRecord?.createdAt || now,
+      updatedAt: now
+    };
+
+    const localMission = { ...fullMission, _docId: evDocId, _ts: now };
+    setCampaignMissions((prev) => {
+      const exists = prev.some((m) => (m.missionId || m.id) === logicalId);
+      const next = exists
+        ? prev.map((m) => ((m.missionId || m.id) === logicalId ? localMission : m))
+        : [localMission, ...prev];
+      return next.sort((a, b) => {
+        const dA = String(a.sessionDate || '');
+        const dB = String(b.sessionDate || '');
+        if (dB !== dA) return dB.localeCompare(dA);
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      });
+    });
+
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', evDocId),
+        sanitizeForFirestore({ ...fullMission, id: evDocId })
+      );
+      if (prevDocId && prevDocId !== evDocId) {
+        deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevDocId)).catch(() => {});
+      }
+      return localMission;
+    } catch (err) {
+      console.error('Erro ao salvar missão na nuvem:', err);
+      showToast(`Erro ao salvar missão (${err?.code || 'erro'}).`, 'error');
+      return false;
+    }
+  }, [activeCampaign, user, isGM, gmLabel, showToast]);
+
+  const handleDeleteCampaignMission = useCallback(async (mission) => {
+    if (!activeCampaign || !user || !db || !isGM || !mission) return false;
+    const logicalId = mission.missionId || mission.id;
+    if (!logicalId) return false;
+    const prevDocId = mission._docId || null;
+    const now = Date.now();
+    const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const evDocId = `__mission_ev_${now}-${Math.floor(Math.random() * 9999)}`;
+
+    setCampaignMissions((prev) => prev.filter((m) => (m.missionId || m.id) !== logicalId));
+    try {
+      await setDoc(
+        doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', evDocId),
+        sanitizeForFirestore({
+          id: evDocId,
+          missionId: logicalId,
+          type: 'campaign_mission',
+          title: mission.title || 'Missão',
+          detail: 'Missão removida do controle',
+          time,
+          userId: user.uid,
+          actorName: gmLabel,
+          deleted: true,
+          createdAt: mission.createdAt || now,
+          updatedAt: now
+        })
+      );
+      if (prevDocId && prevDocId !== evDocId) {
+        deleteDoc(doc(db, 'artifacts', appId, 'campaigns', activeCampaign.id, 'rolls', prevDocId)).catch(() => {});
+      }
+      showToast(`Missão "${mission.title}" removida do histórico.`, 'info');
+      return true;
+    } catch (err) {
+      console.error('Erro ao remover missão:', err);
+      showToast('Erro ao remover missão.', 'error');
+      return false;
+    }
+  }, [activeCampaign, user, isGM, gmLabel, showToast]);
+
+  const handleDeliverMissionRewards = useCallback(async (missionObj, { forceRedeliver = false } = {}) => {
+    if (!activeCampaign || !user || !db || !isGM || !missionObj) {
+      showToast('Apenas Mestres e Co-Mestres podem entregar XP e Bits.', 'error');
+      return { deliveredCount: 0, mission: null };
+    }
+    const calc = computeMissionTotals(missionObj);
+    const playersList = Array.isArray(missionObj.players) ? missionObj.players : [];
+    const prevDelivered = Array.isArray(missionObj.deliveredSheetIds) ? missionObj.deliveredSheetIds : [];
+    const targetIds = playersList
+      .map((p) => p.sheetId)
+      .filter((sid) => sid && (forceRedeliver || !prevDelivered.includes(sid)));
+    const uniqueTargetIds = Array.from(new Set(targetIds));
+    const matchedSheets = campaignSheets.filter((sh) => uniqueTargetIds.includes(sh.id));
+
+    if (matchedSheets.length === 0) {
+      showToast(
+        playersList.some((p) => p.sheetId)
+          ? 'Todas as fichas selecionadas já receberam as recompensas desta missão!'
+          : 'Selecione pelo menos 1 ficha de jogador da mesa para entregar XP e Bits.',
+        'info'
+      );
+      return { deliveredCount: 0, mission: null };
+    }
+
+    const savedBase = await handleUpsertCampaignMission(missionObj);
+    if (!savedBase) return { deliveredCount: 0, mission: null };
+    const logicalId = savedBase.missionId || savedBase.id;
+    const now = Date.now();
+    const updatedSheetsToPersist = [];
+
+    matchedSheets.forEach((rawSh, idx) => {
+      const cloned = ensureSheetDigimonSlots(JSON.parse(JSON.stringify(rawSh)));
+      const sesObj = {
+        id: `ses-mis-${logicalId}-${now}-${idx}`,
+        missionId: logicalId,
+        date: savedBase.sessionDate || new Date().toISOString().slice(0, 10),
+        title: savedBase.title || 'Missão da Guilda',
+        master: savedBase.masterName || gmLabel,
+        rank: calc.rank.label,
+        summary: savedBase.summary || '',
+        bannerImage: savedBase.bannerImage || '',
+        xp: calc.xpFinal,
+        bits: calc.bitsFinal,
+        applied: true
+      };
+      const nextSheet = {
+        ...cloned,
+        tamer: {
+          ...(cloned.tamer || {}),
+          xp: (Number(cloned.tamer?.xp) || 0) + calc.xpFinal
+        },
+        inventory: {
+          ...(cloned.inventory || {}),
+          bits: (Number(cloned.inventory?.bits) || 0) + calc.bitsFinal
+        },
+        sessions: [sesObj, ...(Array.isArray(cloned.sessions) ? cloned.sessions : [])],
+        ownerId: rawSh.ownerId || user.uid,
+        ownerName: rawSh.ownerName || user.displayName || user.email?.split('@')[0] || 'Jogador',
+        campaignId: activeCampaign.id,
+        updatedAt: now
+      };
+      lastLocalSaveAtRef.current[nextSheet.id] = now;
+      updatedSheetsToPersist.push(nextSheet);
+    });
+
+    // Atualiza estado local de uma só vez e grava TODAS as fichas em paralelo direto no Firestore (sem colisão de debounce)
+    const updatedById = new Map(updatedSheetsToPersist.map((sh) => [sh.id, sh]));
+    setCampaignSheets((prev) => prev.map((sh) => updatedById.get(sh.id) || sh));
+    updatedSheetsToPersist.forEach((nextSh) => {
+      persistSheetNow({
+        isCampaign: true,
+        campaignId: activeCampaign.id,
+        userId: user.uid,
+        sheet: nextSh
+      });
+    });
+
+    const nextDeliveredIds = Array.from(new Set([...prevDelivered, ...updatedSheetsToPersist.map((sh) => sh.id)]));
+    const finalizedMission = await handleUpsertCampaignMission({
+      ...savedBase,
+      deliveredSheetIds: nextDeliveredIds,
+      deliveredAt: now,
+      deliveredBy: gmLabel,
+      deliveredXp: calc.xpFinal,
+      deliveredBits: calc.bitsFinal
+    });
+
+    showToast(
+      `🎉 +${calc.xpFinal.toLocaleString('pt-BR')} XP e +${calc.bitsFinal.toLocaleString('pt-BR')} B$ entregues em ${updatedSheetsToPersist.length} ficha(s) e registrados no Diário de Sessões!`,
+      'success'
+    );
+    return { deliveredCount: updatedSheetsToPersist.length, mission: finalizedMission || savedBase };
+  }, [activeCampaign, user, isGM, gmLabel, campaignSheets, handleUpsertCampaignMission, persistSheetNow, showToast]);
 
   const handleOpenQuickSheetFromBoard = useCallback(() => {
     if (!activeCampaignSheetId && campaignSheets.length > 0) {
@@ -13922,6 +14326,14 @@ export default function App() {
               onAddCoGmEmail={(rawEmail) => handleAddCoGmEmail(activeCampaign.id, rawEmail)}
               onRemoveCoGmEmail={(em) => handleRemoveCoGmEmail(activeCampaign.id, em)}
               onRegenerateGmInviteCode={(enable) => handleRegenerateGmInviteCode(activeCampaign.id, enable)}
+              gmLabel={gmLabel}
+              bestiary={bestiary}
+              isSyncingBestiary={isSyncingBestiary}
+              onSyncBestiary={() => syncBestiary(false)}
+              campaignMissions={campaignMissions}
+              onUpsertMission={handleUpsertCampaignMission}
+              onDeleteMission={handleDeleteCampaignMission}
+              onDeliverMissionRewards={handleDeliverMissionRewards}
               showToast={showToast}
             />
           )}
@@ -17423,20 +17835,39 @@ export default function App() {
                     <p className="text-xs text-slate-500 text-center py-4">Nenhuma sessão registrada ainda.</p>
                   ) : (currentSheet.sessions || []).map((ses) => (
                     <div key={ses.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5">
-                          <span className="text-[11px] text-slate-400">{ses.date}</span>
-                          <span className="text-xs font-bold text-white">{ses.title}</span>
-                        </div>
-                        <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[11px]">
-                          {ses.master && (
-                            <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/35 text-purple-200 font-bold inline-flex items-center gap-1">
-                              <Crown className="w-3 h-3 text-purple-300 shrink-0" />
-                              Mestre: {ses.master}
-                            </span>
+                      <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                        {ses.bannerImage && isValidImageUrl(ses.bannerImage) && (
+                          <img
+                            src={normalizeImageUrl(ses.bannerImage)}
+                            alt={ses.title || 'Banner da sessão'}
+                            className="w-16 h-11 rounded-lg object-cover border border-slate-700/80 shrink-0 hidden sm:block"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                            <span className="text-[11px] text-slate-400">{ses.date}</span>
+                            <span className="text-xs font-bold text-white">{ses.title}</span>
+                            {ses.rank && (
+                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/45 text-orange-200 uppercase">
+                                {ses.rank}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[11px]">
+                            {ses.master && (
+                              <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/35 text-purple-200 font-bold inline-flex items-center gap-1">
+                                <Crown className="w-3 h-3 text-purple-300 shrink-0" />
+                                Mestre: {ses.master}
+                              </span>
+                            )}
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">+{Number(ses.xp) || 0} XP</span>
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">+{Number(ses.bits) || 0} B$</span>
+                          </div>
+                          {ses.summary && (
+                            <p className="text-[11px] text-slate-300/90 mt-1.5 leading-relaxed whitespace-pre-line">
+                              {ses.summary}
+                            </p>
                           )}
-                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">+{Number(ses.xp) || 0} XP</span>
-                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">+{Number(ses.bits) || 0} B$</span>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -24734,6 +25165,8 @@ function CampaignDashboard({
   onCopyCode, onOpenSheet, onCreateBlank, onImportPersonal, onDeleteSheet,
   onUpdateBanner, onTogglePlayersViewAllies,
   onToggleCoGm, onAddCoGmEmail, onRemoveCoGmEmail, onRegenerateGmInviteCode,
+  gmLabel = 'Mestre', bestiary = [], isSyncingBestiary = false, onSyncBestiary,
+  campaignMissions = [], onUpsertMission, onDeleteMission, onDeliverMissionRewards,
   showToast
 }) {
   const playersCanViewAllies = campaign.playersCanViewAllies !== false;
@@ -24764,6 +25197,7 @@ function CampaignDashboard({
   const [bannerUrlDraft, setBannerUrlDraft] = useState('');
   const [savingBanner, setSavingBanner] = useState(false);
   const [showCoGmPanel, setShowCoGmPanel] = useState(false);
+  const [showMissionControl, setShowMissionControl] = useState(false);
   const [coGmEmailDraft, setCoGmEmailDraft] = useState('');
   const [savingCoGm, setSavingCoGm] = useState(false);
   const dashBannerFileRef = useRef(null);
@@ -24906,6 +25340,21 @@ function CampaignDashboard({
                 >
                   <Crown className="w-3 h-3 text-amber-300" />
                   <span>Co-Mestres ({totalGmsCount})</span>
+                </button>
+              )}
+              {isGM && onUpsertMission && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMissionControl(true);
+                    setShowCoGmPanel(false);
+                    setEditingBanner(false);
+                  }}
+                  title="Controle de Missões da Guilda (exclusivo para Mestre e Co-Mestres): calcula XP/Bits automático e entrega nas fichas"
+                  className="px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-emerald-950/90 to-cyan-950/90 hover:from-emerald-800/90 hover:to-cyan-800/90 border border-emerald-400/60 text-emerald-200 text-[11px] font-black flex items-center gap-1 backdrop-blur-sm transition shadow"
+                >
+                  <BookOpen className="w-3 h-3 text-emerald-300" />
+                  <span>Controle de Missões ({campaignMissions.length})</span>
                 </button>
               )}
               {isGM && onTogglePlayersViewAllies && (
@@ -25463,6 +25912,1149 @@ function CampaignDashboard({
           </div>
         );
       })()}
+
+      {/* MODAL: CONTROLE DE MISSÕES (EXCLUSIVO PARA MESTRE & CO-MESTRES) */}
+      {isGM && showMissionControl && (
+        <MissionControlModal
+          campaign={campaign}
+          gmLabel={gmLabel}
+          campaignSheets={campaignSheets}
+          bestiary={bestiary}
+          isSyncingBestiary={isSyncingBestiary}
+          onSyncBestiary={onSyncBestiary}
+          missions={campaignMissions}
+          onUpsertMission={onUpsertMission}
+          onDeleteMission={onDeleteMission}
+          onDeliverRewards={onDeliverMissionRewards}
+          onClose={() => setShowMissionControl(false)}
+          showToast={showToast}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENTE: CONTROLE DE MISSÕES DA GUILDA (EXCLUSIVO MESTRES & CO-MESTRES)
+// ============================================================================
+function MissionControlModal({
+  campaign, gmLabel = 'Mestre', campaignSheets = [], bestiary = [],
+  isSyncingBestiary = false, onSyncBestiary,
+  missions = [], onUpsertMission, onDeleteMission, onDeliverRewards,
+  onClose, showToast
+}) {
+  const [tab, setTab] = useState('editor'); // 'editor' | 'history' | 'rules'
+  const [draft, setDraft] = useState(() => createEmptyMissionDraft(gmLabel));
+  const [enemySearch, setEnemySearch] = useState('');
+  const [enemyStageFilter, setEnemyStageFilter] = useState('Todos');
+  const [manualEnemy, setManualEnemy] = useState({ name: '', stage: 'Rookie', unitXp: 100, qty: 1, customUnitBits: '', isBoss: false });
+  const [showManualEnemyForm, setShowManualEnemyForm] = useState(false);
+  const [bannerUrlInput, setBannerUrlInput] = useState('');
+  const [showBannerUrlBox, setShowBannerUrlBox] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [delivering, setDelivering] = useState(false);
+  const [monthFilter, setMonthFilter] = useState('ALL');
+  const [historySearch, setHistorySearch] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const bannerFileRef = useRef(null);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const calc = useMemo(() => computeMissionTotals(draft), [draft]);
+
+  const filteredBestiary = useMemo(() => {
+    const q = normalizeText(enemySearch);
+    return (bestiary || [])
+      .filter((c) => {
+        if (enemyStageFilter !== 'Todos' && c.stage !== enemyStageFilter) return false;
+        if (!q) return true;
+        return normalizeText(c.name).includes(q) || normalizeText(c.nd).includes(q) || normalizeText(c.type).includes(q);
+      })
+      .slice(0, 24);
+  }, [bestiary, enemySearch, enemyStageFilter]);
+
+  const availableMonths = useMemo(() => {
+    const set = new Set();
+    (missions || []).forEach((m) => {
+      const mk = getMissionMonthKey(m.sessionDate);
+      if (mk) set.add(mk);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [missions]);
+
+  const filteredHistory = useMemo(() => {
+    const q = normalizeText(historySearch);
+    return (missions || []).filter((m) => {
+      if (monthFilter !== 'ALL' && getMissionMonthKey(m.sessionDate) !== monthFilter) return false;
+      if (!q) return true;
+      return (
+        normalizeText(m.title).includes(q) ||
+        normalizeText(m.masterName).includes(q) ||
+        normalizeText(m.summary).includes(q) ||
+        normalizeText(m.rankId).includes(q)
+      );
+    });
+  }, [missions, monthFilter, historySearch]);
+
+  const historyTotals = useMemo(() => {
+    let xpSum = 0;
+    let bitsSum = 0;
+    filteredHistory.forEach((m) => {
+      xpSum += Number(m.xpFinal) || 0;
+      bitsSum += Number(m.bitsFinal) || 0;
+    });
+    return { count: filteredHistory.length, xpSum, bitsSum };
+  }, [filteredHistory]);
+
+  const deliveredSet = useMemo(
+    () => new Set(Array.isArray(draft.deliveredSheetIds) ? draft.deliveredSheetIds : []),
+    [draft.deliveredSheetIds]
+  );
+
+  const pendingPlayersCount = useMemo(
+    () => (draft.players || []).filter((p) => p.sheetId && !deliveredSet.has(p.sheetId) && campaignSheets.some((s) => s.id === p.sheetId)).length,
+    [draft.players, deliveredSet, campaignSheets]
+  );
+
+  const handleBannerUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingBanner(true);
+    try {
+      const dataUrl = await compressBannerImageFile(file);
+      setDraft((prev) => ({ ...prev, bannerImage: dataUrl }));
+      setShowBannerUrlBox(false);
+      setBannerUrlInput('');
+      showToast?.('Banner da missão carregado!', 'success');
+    } catch {
+      showToast?.('Erro ao processar a imagem do banner.', 'error');
+    } finally {
+      setUploadingBanner(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddBestiaryEnemy = (cr) => {
+    if (!cr) return;
+    const baseXp = parseXpNumber(cr.xp);
+    const mult = getMissionBitsMultiplier(cr.stage);
+    setDraft((prev) => {
+      const existingIdx = prev.enemies.findIndex(
+        (e) => normalizeText(e.name) === normalizeText(cr.name) && e.stage === cr.stage && !e.isBoss && e.customUnitBits === ''
+      );
+      if (existingIdx !== -1) {
+        const next = [...prev.enemies];
+        next[existingIdx] = { ...next[existingIdx], qty: (Number(next[existingIdx].qty) || 1) + 1 };
+        return { ...prev, enemies: next };
+      }
+      return {
+        ...prev,
+        enemies: [
+          ...prev.enemies,
+          {
+            id: `en-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+            name: cr.name,
+            stage: cr.stage || 'Rookie',
+            qty: 1,
+            unitXp: baseXp,
+            bitsMult: mult,
+            customUnitBits: '',
+            isBoss: false
+          }
+        ]
+      };
+    });
+    showToast?.(`${cr.name} adicionado aos inimigos da missão!`, 'success');
+  };
+
+  const handleAddManualEnemy = () => {
+    const cleanName = manualEnemy.name.trim();
+    if (!cleanName) {
+      showToast?.('Digite o nome do Digimon inimigo.', 'info');
+      return;
+    }
+    const mult = getMissionBitsMultiplier(manualEnemy.stage);
+    setDraft((prev) => ({
+      ...prev,
+      enemies: [
+        ...prev.enemies,
+        {
+          id: `en-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          name: cleanName,
+          stage: manualEnemy.stage || 'Rookie',
+          qty: Math.max(1, Math.floor(Number(manualEnemy.qty) || 1)),
+          unitXp: Math.max(0, Math.round(Number(manualEnemy.unitXp) || 0)),
+          bitsMult: mult,
+          customUnitBits: manualEnemy.customUnitBits !== '' ? Math.max(0, Math.round(Number(manualEnemy.customUnitBits))) : '',
+          isBoss: Boolean(manualEnemy.isBoss)
+        }
+      ]
+    }));
+    setManualEnemy({ name: '', stage: 'Rookie', unitXp: 100, qty: 1, customUnitBits: '', isBoss: false });
+    setShowManualEnemyForm(false);
+    showToast?.(`${cleanName} adicionado manualmente!`, 'success');
+  };
+
+  const togglePlayerSheet = (sh) => {
+    if (!sh) return;
+    setDraft((prev) => {
+      const exists = (prev.players || []).some((p) => p.sheetId === sh.id);
+      if (exists) {
+        return { ...prev, players: prev.players.filter((p) => p.sheetId !== sh.id) };
+      }
+      return {
+        ...prev,
+        players: [
+          ...(prev.players || []),
+          {
+            sheetId: sh.id,
+            ownerId: sh.ownerId || '',
+            discord: sh.ownerName || sh.tamer?.player || '',
+            tamerName: sh.tamer?.name || 'Domador',
+            tamerLevel: Math.max(1, Math.floor(Number(sh.tamer?.level) || 1))
+          }
+        ]
+      };
+    });
+  };
+
+  const handleSave = async () => {
+    if (!draft.title.trim()) {
+      showToast?.('Digite o Título da Aventura antes de salvar.', 'info');
+      return;
+    }
+    setSaving(true);
+    const saved = await onUpsertMission?.(draft);
+    if (saved) {
+      setDraft(saved);
+      showToast?.(`Missão "${saved.title}" salva no Controle da Guilda!`, 'success');
+    }
+    setSaving(false);
+  };
+
+  const handleDeliver = async (forceRedeliver = false) => {
+    if (!draft.title.trim()) {
+      showToast?.('Digite o Título da Aventura antes de entregar recompensas.', 'info');
+      return;
+    }
+    setDelivering(true);
+    const res = await onDeliverRewards?.(draft, { forceRedeliver });
+    if (res?.mission) {
+      setDraft(res.mission);
+    }
+    setDelivering(false);
+  };
+
+  const handleCopyDiscord = async (missionObj) => {
+    const c = computeMissionTotals(missionObj);
+    const text = buildMissionDiscordReport(missionObj, c);
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast?.('📋 Resumo da missão copiado para colar no Discord!', 'success');
+    } catch {
+      showToast?.('Não foi possível copiar automaticamente.', 'error');
+    }
+  };
+
+  const startEditMission = (m) => {
+    setDraft({
+      ...createEmptyMissionDraft(gmLabel),
+      ...m,
+      enemies: Array.isArray(m.enemies) ? m.enemies.map((e) => ({ ...e })) : [],
+      players: Array.isArray(m.players) ? m.players.map((p) => ({ ...p })) : [],
+      deliveredSheetIds: Array.isArray(m.deliveredSheetIds) ? [...m.deliveredSheetIds] : []
+    });
+    setTab('editor');
+  };
+
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+      <div className="bg-[#070b14] border border-emerald-500/45 rounded-3xl max-w-5xl w-full max-h-[94vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* TOPO DO MODAL */}
+        <div className="shrink-0 px-4 sm:px-5 py-3 bg-slate-900/95 border-b border-emerald-500/25 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
+              <BookOpen className="w-5 h-5 text-emerald-300" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-black text-white truncate">Controle de Missões da Guilda</h2>
+                <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 uppercase">
+                  Exclusivo Mestre / Co-Mestres
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 truncate">
+                {campaign?.name} • Cálculo automático de XP/Bits e entrega direta nas fichas selecionadas
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* ABAS */}
+        <div className="shrink-0 px-4 sm:px-5 py-2 bg-slate-950/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800 gap-1">
+            {[
+              { id: 'editor', label: draft.id ? 'Editar Missão' : 'Nova Missão' },
+              { id: 'history', label: `Histórico (${missions.length})` },
+              { id: 'rules', label: 'Tabela de Regras' }
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                  tab === t.id
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'editor' && draft.id && (
+            <button
+              type="button"
+              onClick={() => setDraft(createEmptyMissionDraft(gmLabel))}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[11px] font-bold flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" /> Começar Nova Missão
+            </button>
+          )}
+        </div>
+
+        {/* CONTEÚDO ROLÁVEL */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {tab === 'editor' ? (
+            <>
+              {/* BLOCO 1: BANNER, TÍTULO, DATA, MESTRE, RANK & RESUMO */}
+              <div className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden">
+                <div className="relative min-h-[120px] bg-gradient-to-r from-slate-950 via-cyan-950/35 to-purple-950/35 border-b border-slate-800 flex flex-col justify-end p-3">
+                  {draft.bannerImage && isValidImageUrl(draft.bannerImage) && (
+                    <>
+                      <img
+                        src={normalizeImageUrl(draft.bannerImage)}
+                        alt={draft.title || 'Banner da missão'}
+                        className="absolute inset-0 w-full h-full object-cover opacity-55"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#070b14]/95 via-[#070b14]/45 to-transparent" />
+                    </>
+                  )}
+                  <input
+                    ref={bannerFileRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleBannerUpload}
+                    className="hidden"
+                  />
+                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${calc.rank.badgeCls}`}>
+                        {calc.rank.label}
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-200 bg-black/45 px-2 py-0.5 rounded-full">
+                        {formatMissionMonthLabel(getMissionMonthKey(draft.sessionDate))}
+                      </span>
+                      {draft.deliveredSheetIds?.length > 0 && (
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/55 text-emerald-200">
+                          ✓ Entregue ({draft.deliveredSheetIds.length})
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        disabled={uploadingBanner}
+                        onClick={() => bannerFileRef.current?.click()}
+                        className="px-2.5 py-1 rounded-lg bg-slate-950/85 hover:bg-amber-600 border border-amber-400/50 text-amber-200 hover:text-white text-[11px] font-bold flex items-center gap-1 transition"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{uploadingBanner ? 'Enviando...' : (draft.bannerImage ? 'Trocar Banner' : 'Enviar Banner')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowBannerUrlBox((p) => !p)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-950/85 hover:bg-slate-800 border border-slate-700 text-cyan-200 text-[11px] font-bold flex items-center gap-1 transition"
+                      >
+                        <LinkIcon className="w-3.5 h-3.5" /> URL
+                      </button>
+                      {draft.bannerImage && (
+                        <button
+                          type="button"
+                          onClick={() => setDraft((prev) => ({ ...prev, bannerImage: '' }))}
+                          className="px-2 py-1 rounded-lg bg-rose-950/80 hover:bg-rose-700 border border-rose-500/50 text-rose-200 hover:text-white text-[11px] font-bold"
+                          title="Remover banner"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {showBannerUrlBox && (
+                    <div className="relative z-10 mt-2 flex gap-1.5">
+                      <input
+                        type="url"
+                        placeholder="Cole o link da imagem do banner (https://...)"
+                        value={bannerUrlInput}
+                        onChange={(e) => setBannerUrlInput(e.target.value)}
+                        className="flex-1 min-w-0 bg-slate-950/95 border border-cyan-500/45 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = normalizeImageUrl(bannerUrlInput.trim());
+                          if (!isValidImageUrl(clean)) {
+                            showToast?.('Cole uma URL válida começando com https://', 'error');
+                            return;
+                          }
+                          setDraft((prev) => ({ ...prev, bannerImage: clean }));
+                          setBannerUrlInput('');
+                          setShowBannerUrlBox(false);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold"
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Campos Principais */}
+                <div className="p-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-5">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Título da Aventura *</label>
+                    <input
+                      type="text"
+                      placeholder="Ex.: O Grande Assalto Explosivo"
+                      value={draft.title}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+                      className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Dia da Sessão</label>
+                    <input
+                      type="date"
+                      value={draft.sessionDate}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, sessionDate: e.target.value }))}
+                      className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-2 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="text-[10px] uppercase font-bold text-purple-300 block mb-1">Mestre da Missão</label>
+                    <input
+                      type="text"
+                      placeholder="Ex.: Mestre Solkão"
+                      value={draft.masterName}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, masterName: e.target.value }))}
+                      className="w-full bg-slate-950 border border-purple-500/40 focus:border-purple-400 rounded-xl px-3 py-2 text-xs text-purple-100 outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] uppercase font-bold text-amber-300 block mb-1">Rank da Missão</label>
+                    <select
+                      value={draft.rankId}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, rankId: e.target.value }))}
+                      className="w-full bg-slate-950 border border-amber-500/45 focus:border-amber-400 rounded-xl px-2 py-2 text-xs font-black text-amber-200 outline-none"
+                    >
+                      {MISSION_RANKS.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.label} (+{r.buffXpPct}%)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-12">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Resumo da Sessão / Missão</label>
+                    <textarea
+                      rows={2}
+                      placeholder="Descreva rapidamente o que aconteceu na missão, decisões marcantes, recompensas extras, ganchos..."
+                      value={draft.summary}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, summary: e.target.value }))}
+                      className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs text-slate-100 outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* BLOCO 2: RESUMO AUTOMÁTICO DE XP FINAL / BITS FINAL */}
+              <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/30 border border-emerald-500/35 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black uppercase text-emerald-300 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4" /> Cálculo Automático — {calc.rank.label} ({calc.rank.suggested})
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Fórmula: (Total dos Digimons × (1 + Buff% do Rank)) + Bônus Fixo do Rank {calc.shouldDivide ? `÷ ${calc.playerCount} jogador(es)` : '(integral para cada jogador)'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDraft((prev) => ({ ...prev, divideByPlayers: !prev.divideByPlayers }))}
+                    className={`px-3 py-1.5 rounded-xl border text-[11px] font-black transition ${
+                      draft.divideByPlayers
+                        ? 'bg-amber-600 border-amber-300 text-white shadow'
+                        : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-amber-400/60'
+                    }`}
+                  >
+                    Dividir pelos Jogadores: {draft.divideByPlayers ? 'SIM' : 'NÃO'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div className="bg-cyan-950/45 border border-cyan-500/45 rounded-xl p-2.5 text-center">
+                    <div className="text-[10px] font-bold uppercase text-cyan-300">XP Final / Jogador</div>
+                    <div className="text-xl font-black text-white">{calc.xpFinal.toLocaleString('pt-BR')}</div>
+                    <div className="text-[9px] text-cyan-200/80">
+                      +{calc.rank.buffXpPct}% e +{calc.rank.bonusXp.toLocaleString('pt-BR')} fixo
+                    </div>
+                  </div>
+                  <div className="bg-amber-950/45 border border-amber-500/45 rounded-xl p-2.5 text-center">
+                    <div className="text-[10px] font-bold uppercase text-amber-300">Bits Final / Jogador</div>
+                    <div className="text-xl font-black text-white">{calc.bitsFinal.toLocaleString('pt-BR')}</div>
+                    <div className="text-[9px] text-amber-200/80">
+                      +{calc.rank.buffBitsPct}% e +{calc.rank.bonusBits.toLocaleString('pt-BR')} fixo
+                    </div>
+                  </div>
+                  <div className="bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 text-center">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">XP de Digimon</div>
+                    <div className="text-lg font-black text-cyan-300">{calc.digiXpTotal.toLocaleString('pt-BR')}</div>
+                    <div className="text-[9px] text-slate-500">Soma dos inimigos</div>
+                  </div>
+                  <div className="bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 text-center">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Bits de Digimon</div>
+                    <div className="text-lg font-black text-amber-300">{calc.digiBitsTotal.toLocaleString('pt-BR')}</div>
+                    <div className="text-[9px] text-slate-500">Por estágio / exceção</div>
+                  </div>
+                  <div className="col-span-2 sm:col-span-1 bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 text-center">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Jogadores</div>
+                    <div className="text-lg font-black text-emerald-300">{calc.playerCount}</div>
+                    <div className="text-[9px] text-slate-500">{pendingPlayersCount} pendente(s)</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* BLOCO 3: INIMIGOS DA MISSÃO */}
+              <div className="bg-slate-900/80 border border-rose-500/25 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-black uppercase text-rose-300 flex items-center gap-1.5">
+                    <Swords className="w-4 h-4" /> Inimigos da Missão ({calc.enemyRows.reduce((s, e) => s + e.qty, 0)})
+                  </h3>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualEnemyForm((p) => !p)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Digimon Manual / Exceção
+                    </button>
+                    {onSyncBestiary && (
+                      <button
+                        type="button"
+                        disabled={isSyncingBestiary}
+                        onClick={onSyncBestiary}
+                        className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11px] font-bold flex items-center gap-1"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isSyncingBestiary ? 'animate-spin' : ''}`} />
+                        <span>Bestiário ({bestiary.length})</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {showManualEnemyForm && (
+                  <div className="bg-slate-950/90 border border-amber-500/35 rounded-xl p-3 grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+                    <div className="col-span-2 sm:col-span-3">
+                      <label className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Nome</label>
+                      <input
+                        type="text"
+                        placeholder="Ex.: Devimon"
+                        value={manualEnemy.name}
+                        onChange={(e) => setManualEnemy((p) => ({ ...p, name: e.target.value }))}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Estágio</label>
+                      <select
+                        value={manualEnemy.stage}
+                        onChange={(e) => setManualEnemy((p) => ({ ...p, stage: e.target.value }))}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
+                      >
+                        {BESTIARY_TABS.map((tb) => (
+                          <option key={tb.label} value={tb.label}>{tb.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[10px] uppercase font-bold text-cyan-300 block mb-0.5">XP Unit.</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={manualEnemy.unitXp}
+                        onChange={(e) => setManualEnemy((p) => ({ ...p, unitXp: e.target.value }))}
+                        className="w-full bg-slate-900 border border-cyan-500/40 rounded-lg px-2 py-1.5 text-xs text-cyan-200 outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-1">
+                      <label className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">QT.</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={manualEnemy.qty}
+                        onChange={(e) => setManualEnemy((p) => ({ ...p, qty: e.target.value }))}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[10px] uppercase font-bold text-amber-300 block mb-0.5">Bits Exceção</label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Auto"
+                        value={manualEnemy.customUnitBits}
+                        onChange={(e) => setManualEnemy((p) => ({ ...p, customUnitBits: e.target.value }))}
+                        className="w-full bg-slate-900 border border-amber-500/40 rounded-lg px-2 py-1.5 text-xs text-amber-200 outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddManualEnemy}
+                      className="col-span-2 sm:col-span-2 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-black"
+                    >
+                      + Incluir
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    <div className="relative flex-1 min-w-[180px]">
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Buscar Digimon no Bestiário para adicionar (ex.: Goblimon, Devimon...)"
+                        value={enemySearch}
+                        onChange={(e) => setEnemySearch(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-700 focus:border-rose-400 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div className="inline-flex bg-slate-950 p-0.5 rounded-xl border border-slate-800 flex-wrap">
+                      {['Todos', ...BESTIARY_TABS.map((t) => t.label)].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setEnemyStageFilter(st)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold transition ${
+                            enemyStageFilter === st ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {(enemySearch.trim() || enemyStageFilter !== 'Todos') && (
+                    <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 pr-1">
+                      {filteredBestiary.length === 0 ? (
+                        <div className="col-span-full text-center text-[11px] text-slate-500 py-2">
+                          Nenhum Digimon encontrado. Use "Digimon Manual / Exceção" acima.
+                        </div>
+                      ) : filteredBestiary.map((cr) => (
+                        <button
+                          key={cr.id}
+                          type="button"
+                          onClick={() => handleAddBestiaryEnemy(cr)}
+                          className="text-left px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-rose-950/60 border border-slate-800 hover:border-rose-400/50 transition flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate">{cr.name}</div>
+                            <div className="text-[10px] text-slate-400">{cr.stage} • {parseXpNumber(cr.xp).toLocaleString('pt-BR')} XP</div>
+                          </div>
+                          <Plus className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {calc.enemyRows.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-3">
+                    Nenhum inimigo adicionado ainda. Busque no Bestiário acima ou cadastre manualmente.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {calc.enemyRows.map((en, idx) => (
+                      <div key={en.id || idx} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="min-w-[140px] flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-black text-white">{en.name}</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-bold">{en.stage}</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-mono font-bold">
+                              ×{en.mult.toFixed(1)} Bits
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            Subtotal: <strong className="text-cyan-300">{en.subXp.toLocaleString('pt-BR')} XP</strong> • <strong className="text-amber-300">{en.subBits.toLocaleString('pt-BR')} B$</strong>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1 py-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setDraft((prev) => ({
+                                ...prev,
+                                enemies: prev.enemies.map((x, i) => (i === idx ? { ...x, qty: Math.max(1, (Number(x.qty) || 1) - 1) } : x))
+                              }))}
+                              className="w-5 h-5 rounded hover:bg-slate-800 text-slate-300 flex items-center justify-center"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="w-6 text-center font-mono font-black text-white">{en.qty}</span>
+                            <button
+                              type="button"
+                              onClick={() => setDraft((prev) => ({
+                                ...prev,
+                                enemies: prev.enemies.map((x, i) => (i === idx ? { ...x, qty: (Number(x.qty) || 1) + 1 } : x))
+                              }))}
+                              className="w-5 h-5 rounded hover:bg-slate-800 text-slate-300 flex items-center justify-center"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400">
+                            <span>XP:</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={en.baseXp}
+                              onChange={(e) => setDraft((prev) => ({
+                                ...prev,
+                                enemies: prev.enemies.map((x, i) => (i === idx ? { ...x, unitXp: Math.max(0, Number(e.target.value) || 0) } : x))
+                              }))}
+                              className="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-cyan-200 outline-none"
+                            />
+                          </label>
+
+                          <label className="flex items-center gap-1 text-[10px] font-bold text-slate-400" title="Opcional: sobrescreve o cálculo automático de Bits para este Digimon">
+                            <span>B$ Ex.:</span>
+                            <input
+                              type="number"
+                              min={0}
+                              placeholder="Auto"
+                              value={en.hasCustomBits ? en.customUnitBits : ''}
+                              onChange={(e) => setDraft((prev) => ({
+                                ...prev,
+                                enemies: prev.enemies.map((x, i) => (i === idx ? { ...x, customUnitBits: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0) } : x))
+                              }))}
+                              className="w-16 bg-slate-900 border border-amber-500/35 rounded px-1.5 py-0.5 text-[11px] font-mono text-amber-200 outline-none"
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => setDraft((prev) => ({
+                              ...prev,
+                              enemies: prev.enemies.map((x, i) => (i === idx ? { ...x, isBoss: !x.isBoss } : x))
+                            }))}
+                            title="Chefão (Boss): dobra o XP automaticamente"
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-black transition ${
+                              en.isBoss
+                                ? 'bg-amber-500/30 border-amber-300 text-amber-200'
+                                : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-amber-200'
+                            }`}
+                          >
+                            👑 Boss 2×
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDraft((prev) => ({ ...prev, enemies: prev.enemies.filter((_, i) => i !== idx) }))}
+                            className="p-1 text-slate-500 hover:text-rose-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* BLOCO 4: JOGADORES DA MISSÃO (SELECIONAR FICHAS DA MESA) */}
+              <div className="bg-slate-900/80 border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-black uppercase text-cyan-300 flex items-center gap-1.5">
+                    <Users className="w-4 h-4" /> Jogadores da Missão ({draft.players.length} selecionados)
+                  </h3>
+                  {campaignSheets.length > 0 && (
+                    <span className="text-[10px] text-slate-400">Clique nas fichas abaixo para marcar/desmarcar quem jogou</span>
+                  )}
+                </div>
+
+                {campaignSheets.length === 0 ? (
+                  <p className="text-xs text-slate-500">Nenhuma ficha cadastrada nesta mesa ainda.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {campaignSheets.map((sh) => {
+                      const isPicked = draft.players.some((p) => p.sheetId === sh.id);
+                      const alreadyDelivered = deliveredSet.has(sh.id);
+                      return (
+                        <button
+                          key={sh.id}
+                          type="button"
+                          onClick={() => togglePlayerSheet(sh)}
+                          className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+                            isPicked
+                              ? alreadyDelivered
+                                ? 'bg-emerald-950/80 border-emerald-400 text-emerald-100'
+                                : 'bg-cyan-600/30 border-cyan-300 text-white shadow'
+                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600'
+                          }`}
+                        >
+                          {isPicked ? <CheckCircle2 className={`w-3.5 h-3.5 ${alreadyDelivered ? 'text-emerald-300' : 'text-cyan-300'}`} /> : <Plus className="w-3.5 h-3.5" />}
+                          <span>{sh.tamer?.name || 'Domador'}</span>
+                          <span className="text-[10px] opacity-75">Nv.{sh.tamer?.level || 1}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {draft.players.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                    {draft.players.map((pl, idx) => {
+                      const alreadyDelivered = pl.sheetId && deliveredSet.has(pl.sheetId);
+                      return (
+                        <div key={pl.sheetId || idx} className="bg-slate-950/90 border border-slate-800 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-black text-white">{pl.tamerName}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-bold">Nv. {pl.tamerLevel}</span>
+                            {alreadyDelivered ? (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-black">
+                                ✓ XP/Bits entregues
+                              </span>
+                            ) : (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200 font-black">
+                                Pendente
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              placeholder="Discord (@usuario)"
+                              value={pl.discord || ''}
+                              onChange={(e) => setDraft((prev) => ({
+                                ...prev,
+                                players: prev.players.map((x, i) => (i === idx ? { ...x, discord: e.target.value } : x))
+                              }))}
+                              className="w-36 sm:w-44 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-slate-200 outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setDraft((prev) => ({ ...prev, players: prev.players.filter((_, i) => i !== idx) }))}
+                              className="text-slate-500 hover:text-rose-400"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : tab === 'history' ? (
+            /* ABA 2: HISTÓRICO DE MISSÕES POR MÊS */
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMonthFilter('ALL')}
+                    className={`px-3 py-1 rounded-xl border text-xs font-bold transition ${
+                      monthFilter === 'ALL' ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Todos ({missions.length})
+                  </button>
+                  {availableMonths.map((mk) => (
+                    <button
+                      key={mk}
+                      type="button"
+                      onClick={() => setMonthFilter(mk)}
+                      className={`px-3 py-1 rounded-xl border text-xs font-bold transition ${
+                        monthFilter === mk ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {formatMissionMonthLabel(mk)}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Buscar missão ou mestre..."
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-center">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Missões</div>
+                  <div className="text-lg font-black text-white">{historyTotals.count}</div>
+                </div>
+                <div className="bg-cyan-950/40 border border-cyan-500/35 rounded-xl p-2.5 text-center">
+                  <div className="text-[10px] font-bold uppercase text-cyan-300">Soma XP / Jog.</div>
+                  <div className="text-lg font-black text-cyan-200">{historyTotals.xpSum.toLocaleString('pt-BR')}</div>
+                </div>
+                <div className="bg-amber-950/40 border border-amber-500/35 rounded-xl p-2.5 text-center">
+                  <div className="text-[10px] font-bold uppercase text-amber-300">Soma B$ / Jog.</div>
+                  <div className="text-lg font-black text-amber-200">{historyTotals.bitsSum.toLocaleString('pt-BR')}</div>
+                </div>
+              </div>
+
+              {filteredHistory.length === 0 ? (
+                <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-8 text-center text-xs text-slate-400">
+                  Nenhuma missão registrada neste filtro ainda.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {filteredHistory.map((m) => {
+                    const mc = computeMissionTotals(m);
+                    const totalPlayers = (m.players || []).length;
+                    const deliveredCount = (m.deliveredSheetIds || []).length;
+                    return (
+                      <div key={m.missionId || m.id} className="bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-3.5 flex flex-col sm:flex-row gap-3 transition">
+                        {m.bannerImage && isValidImageUrl(m.bannerImage) && (
+                          <img
+                            src={normalizeImageUrl(m.bannerImage)}
+                            alt={m.title}
+                            className="w-full sm:w-36 h-24 rounded-xl object-cover border border-slate-700 shrink-0"
+                          />
+                        )}
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2 flex-wrap">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${mc.rank.badgeCls}`}>{mc.rank.label}</span>
+                                <span className="text-sm font-black text-white">{m.title}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
+                                <span>📅 {formatMissionDateBr(m.sessionDate)}</span>
+                                <span className="text-purple-300 font-semibold">👑 {m.masterName || 'Mestre'}</span>
+                                <span>⚔️ {mc.enemyRows.reduce((s, e) => s + e.qty, 0)} inimigo(s)</span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-cyan-200 text-[11px] font-black">
+                                +{mc.xpFinal.toLocaleString('pt-BR')} XP
+                              </span>
+                              <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[11px] font-black">
+                                +{mc.bitsFinal.toLocaleString('pt-BR')} B$
+                              </span>
+                            </div>
+                          </div>
+
+                          {m.summary && (
+                            <p className="text-xs text-slate-300/90 leading-relaxed whitespace-pre-line">{m.summary}</p>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
+                            <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+                              <span className={`px-2 py-0.5 rounded-full font-black border ${
+                                totalPlayers > 0 && deliveredCount >= totalPlayers
+                                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                  : 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                              }`}>
+                                {deliveredCount}/{totalPlayers} fichas entregues
+                              </span>
+                              {(m.players || []).map((p, i) => (
+                                <span key={i} className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">
+                                  {p.tamerName}
+                                </span>
+                              ))}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => startEditMission(m)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-cyan-700 text-cyan-200 hover:text-white text-[11px] font-bold flex items-center gap-1"
+                              >
+                                <Pencil className="w-3 h-3" /> Editar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyDiscord(m)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-700 text-indigo-200 hover:text-white text-[11px] font-bold flex items-center gap-1"
+                              >
+                                <Copy className="w-3 h-3" /> Discord
+                              </button>
+                              {confirmDeleteId === (m.missionId || m.id) ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await onDeleteMission?.(m);
+                                      setConfirmDeleteId(null);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-black"
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10px] font-bold"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(m.missionId || m.id)}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-400 hover:text-rose-200"
+                                  title="Excluir missão"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            /* ABA 3: TABELA OFICIAL DE REGRAS (ESPELHO DA ABA REGRAS DA PLANILHA) */
+            <div className="space-y-4">
+              <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-2.5 overflow-x-auto">
+                <h3 className="text-xs font-black uppercase text-amber-300">Regras de Bônus por Rank da Missão</h3>
+                <table className="w-full text-xs text-left border-collapse min-w-[540px]">
+                  <thead>
+                    <tr className="border-b border-slate-700 text-[10px] uppercase text-slate-400">
+                      <th className="py-1.5 pr-3">Rank</th>
+                      <th className="py-1.5 pr-3">Faixa Sugerida</th>
+                      <th className="py-1.5 pr-3 text-cyan-300">Buff % XP</th>
+                      <th className="py-1.5 pr-3 text-cyan-300">Bônus Fixo XP</th>
+                      <th className="py-1.5 pr-3 text-amber-300">Buff % Bits</th>
+                      <th className="py-1.5 text-amber-300">Bônus Fixo Bits</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {MISSION_RANKS.map((r) => (
+                      <tr key={r.id} className="border-b border-slate-800/70">
+                        <td className="py-1.5 pr-3 font-black text-white">{r.label}</td>
+                        <td className="py-1.5 pr-3 text-slate-300">{r.suggested}</td>
+                        <td className="py-1.5 pr-3 font-mono text-cyan-300">{r.buffXpPct}%</td>
+                        <td className="py-1.5 pr-3 font-mono text-cyan-200">{r.bonusXp.toLocaleString('pt-BR')}</td>
+                        <td className="py-1.5 pr-3 font-mono text-amber-300">{r.buffBitsPct}%</td>
+                        <td className="py-1.5 font-mono text-amber-200">{r.bonusBits.toLocaleString('pt-BR')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-2.5 overflow-x-auto">
+                <h3 className="text-xs font-black uppercase text-cyan-300">Multiplicador de Bits por Estágio (sobre XP)</h3>
+                <table className="w-full text-xs text-left border-collapse min-w-[420px]">
+                  <thead>
+                    <tr className="border-b border-slate-700 text-[10px] uppercase text-slate-400">
+                      <th className="py-1.5 pr-3">Estágio</th>
+                      <th className="py-1.5 pr-3">Multiplicador</th>
+                      <th className="py-1.5 pr-3">Exemplo XP Base</th>
+                      <th className="py-1.5">Bits Resultante</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {MISSION_BITS_MULTIPLIER_BY_STAGE.map((s) => (
+                      <tr key={s.key} className="border-b border-slate-800/70">
+                        <td className="py-1.5 pr-3 font-bold text-white">{s.label}</td>
+                        <td className="py-1.5 pr-3 font-mono text-cyan-300">{s.mult.toFixed(1)}×</td>
+                        <td className="py-1.5 pr-3 font-mono text-slate-300">{s.exampleXp.toLocaleString('pt-BR')} XP</td>
+                        <td className="py-1.5 font-mono font-bold text-amber-300">{Math.round(s.exampleXp * s.mult).toLocaleString('pt-BR')} B$</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* RODAPÉ FIXO DE AÇÕES (NO EDITOR) */}
+        {tab === 'editor' && (
+          <div className="shrink-0 px-4 sm:px-5 py-3 bg-slate-900/95 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => handleCopyDiscord(draft)}
+              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-indigo-700 border border-slate-700 text-indigo-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <Copy className="w-3.5 h-3.5" /> Copiar Resumo p/ Discord
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={saving || delivering}
+                onClick={handleSave}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-45 border border-cyan-500/45 text-cyan-200 text-xs font-black flex items-center gap-1.5 transition"
+              >
+                <Cloud className="w-4 h-4" />
+                <span>{saving ? 'Salvando...' : 'Salvar Missão'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={delivering || saving || pendingPlayersCount === 0}
+                onClick={() => handleDeliver(false)}
+                title={
+                  pendingPlayersCount > 0
+                    ? `Soma +${calc.xpFinal} XP e +${calc.bitsFinal} B$ em ${pendingPlayersCount} ficha(s) e registra no Diário de Sessões`
+                    : 'Marque fichas pendentes para entregar as recompensas'
+                }
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1.5 shadow-lg transition"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {delivering
+                    ? 'Entregando...'
+                    : `Entregar XP e Bits (${pendingPlayersCount})`}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
