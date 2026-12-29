@@ -14803,8 +14803,6 @@ export default function App() {
                             title={isRewardLockedForPlayer ? 'Apenas o Mestre ou Co-Mestre pode alterar o XP nesta mesa.' : undefined}
                             className="mt-1 w-full bg-slate-950 border border-slate-800 disabled:opacity-60 rounded-xl px-3 py-2 text-sm font-bold text-cyan-300 outline-none"
                           />
-                            className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm outline-none"
-                          />
                         </div>
                       </div>
                       <div className="sm:col-span-2">
