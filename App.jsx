@@ -7482,7 +7482,7 @@ const createDigimonTemplate = (isExample = false, index = 1) => ({
     mega: { name: 'WarGreymon', type: 'Vacina', element: 'Fogo', element2: 'Metal', photo: '', attacks: FALLBACK_DIGIMONS[3].attacks }
   } : {
     bebe2: { name: 'Bebê II', type: 'Livre', element: 'Neutro', element2: '', photo: '', attacks: [] },
-    novato: { name: index === 1 ? 'Parceiro Novato' : 'Parceiro 2', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] },
+    novato: { name: index === 1 ? 'Parceiro Novato' : `Parceiro ${index}`, type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] },
     campeao: { name: 'Forma Campeão', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] },
     perfeito: { name: 'Forma Perfeita', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] },
     mega: { name: 'Forma Mega', type: 'Vacina', element: 'Neutro', element2: '', photo: '', attacks: [] }
@@ -7611,7 +7611,7 @@ const createExampleSheet = () => ({
     powers: [FALLBACK_POWERS[0], FALLBACK_POWERS[2], FALLBACK_POWERS[3]],
     conditions: []
   },
-  digimons: [createDigimonTemplate(true, 1), createDigimonTemplate(false, 2)],
+  digimons: [createDigimonTemplate(true, 1), createDigimonTemplate(false, 2), createDigimonTemplate(false, 3)],
   inventory: {
     bits: 1000,
     activePlugin: '',
@@ -7646,11 +7646,25 @@ const createBlankSheet = (name = 'Novo Domador') => ({
     hpCurrent: 13, hpTemp: 0, pvinCurrent: 22,
     trainedSkills: [], powers: [], conditions: []
   },
-  digimons: [createDigimonTemplate(false, 1), createDigimonTemplate(false, 2)],
+  digimons: [createDigimonTemplate(false, 1), createDigimonTemplate(false, 2), createDigimonTemplate(false, 3)],
   inventory: { bits: 1000, activePlugin: '', items: [{ id: 'i1', name: 'Digivice', qty: 1, space: 0, category: 'Item-Chave', desc: 'Dispositivo digital.' }] },
   lore: { appearance: '', personality: '', history: '', digivice: '', notes: '' },
   sessions: []
 });
+
+// Garante retrocompatibilidade automática de 3 slots de Parceiro Digimon em fichas antigas do Livro 1 Base
+const MAX_LIVRO1_DIGIMONS = 3;
+const ensureSheetDigimonSlots = (sheetObj) => {
+  if (!sheetObj || typeof sheetObj !== 'object') return sheetObj;
+  if (getEntitySistema(sheetObj) === SISTEMA_FRONTIER) return sheetObj;
+  const curList = Array.isArray(sheetObj.digimons) ? sheetObj.digimons : [];
+  if (curList.length >= MAX_LIVRO1_DIGIMONS) return sheetObj;
+  const padded = [...curList];
+  while (padded.length < MAX_LIVRO1_DIGIMONS) {
+    padded.push(createDigimonTemplate(false, padded.length + 1));
+  }
+  return { ...sheetObj, digimons: padded };
+};
 
 // ============================================================================
 // ROLAGEM DE DADOS
@@ -8100,7 +8114,7 @@ export default function App() {
   const [newItem, setNewItem] = useState({ name: '', qty: 1, space: 1, category: 'Consumível', desc: '' });
   const [catalogQtyMap, setCatalogQtyMap] = useState({});
   const [bitsDelta, setBitsDelta] = useState('');
-  const [newSession, setNewSession] = useState({ date: new Date().toISOString().slice(0, 10), title: '', xp: '', bits: '' });
+  const [newSession, setNewSession] = useState({ date: new Date().toISOString().slice(0, 10), title: '', master: '', xp: '', bits: '' });
   const [autoApplySession, setAutoApplySession] = useState(true);
   const [tamerPhotoUrlInput, setTamerPhotoUrlInput] = useState('');
   const [showTamerUrlBox, setShowTamerUrlBox] = useState(false);
@@ -9040,10 +9054,10 @@ export default function App() {
     isViewingCampaignSheet && !isGM && user && activeCampaignSheet?.ownerId !== user.uid
   );
 
-  const currentSheet = useMemo(
-    () => (isViewingCampaignSheet ? activeCampaignSheet : (sheets.find((s) => s.id === activeSheetId) || sheets[0])),
-    [isViewingCampaignSheet, activeCampaignSheet, sheets, activeSheetId]
-  );
+  const currentSheet = useMemo(() => {
+    const raw = isViewingCampaignSheet ? activeCampaignSheet : (sheets.find((s) => s.id === activeSheetId) || sheets[0]);
+    return ensureSheetDigimonSlots(raw);
+  }, [isViewingCampaignSheet, activeCampaignSheet, sheets, activeSheetId]);
 
   // Nome do remetente no feed/chat da mesa (Domador da mesa ou Mestre)
   const playerCampaignSheet = useMemo(() => {
@@ -9460,7 +9474,7 @@ export default function App() {
         const idx = prev.findIndex((s) => s.id === activeCampaignSheetId);
         if (idx === -1) return prev;
         // Clona profundamente antes de passar ao updater para evitar mutação em React/useMemo
-        const cloned = JSON.parse(JSON.stringify(prev[idx]));
+        const cloned = ensureSheetDigimonSlots(JSON.parse(JSON.stringify(prev[idx])));
         const now = Date.now();
         const nextSheet = {
           ...(typeof updater === 'function' ? updater(cloned) : updater),
@@ -9486,7 +9500,7 @@ export default function App() {
     setSheets((prev) => {
       const idx = prev.findIndex((s) => s.id === (activeSheetId || prev[0]?.id));
       if (idx === -1) return prev;
-      const cloned = JSON.parse(JSON.stringify(prev[idx]));
+      const cloned = ensureSheetDigimonSlots(JSON.parse(JSON.stringify(prev[idx])));
       const now = Date.now();
       const nextSheet = {
         ...(typeof updater === 'function' ? updater(cloned) : updater),
@@ -10636,7 +10650,7 @@ export default function App() {
       setCampaignSheets((prev) => {
         const idx = prev.findIndex((s) => s.id === targetSheet.id);
         if (idx === -1) return prev;
-        const cloned = JSON.parse(JSON.stringify(prev[idx]));
+        const cloned = ensureSheetDigimonSlots(JSON.parse(JSON.stringify(prev[idx])));
         const now = Date.now();
         const nextSheet = {
           ...(typeof updater === 'function' ? updater(cloned) : updater),
@@ -10662,7 +10676,7 @@ export default function App() {
     setSheets((prev) => {
       const idx = prev.findIndex((s) => s.id === targetSheet.id);
       if (idx === -1) return prev;
-      const cloned = JSON.parse(JSON.stringify(prev[idx]));
+      const cloned = ensureSheetDigimonSlots(JSON.parse(JSON.stringify(prev[idx])));
       const now = Date.now();
       const nextSheet = {
         ...(typeof updater === 'function' ? updater(cloned) : updater),
@@ -11607,7 +11621,7 @@ export default function App() {
       );
       return;
     }
-    const targetIdx = sheetSys === SISTEMA_FRONTIER ? 0 : (partnerIdx === 1 ? 1 : 0);
+    const targetIdx = sheetSys === SISTEMA_FRONTIER ? 0 : Math.max(0, Math.min(2, Number(partnerIdx) || 0));
     const importedDigi = buildSheetDigimonFromCommunityPost(post, currentSheet?.tamer);
 
     updateSheet((s) => {
@@ -15078,11 +15092,11 @@ export default function App() {
           {/* ============================================================== */}
           {activeTab === 'digimon' && (
             <div className="space-y-4">
-              {/* Seletor Parceiro 1 / 2 + Modo de Evolução (OCULTO no Livro 2 Frontier) */}
+              {/* Seletor Parceiro 1 / 2 / 3 + Modo de Evolução (OCULTO no Livro 2 Frontier) */}
               {!isFrontier && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800">
-                    {[0, 1].map((idx) => (
+                    {[0, 1, 2].map((idx) => (
                       <button
                         key={idx}
                         onClick={() => setActiveDigimonIdx(idx)}
@@ -17041,7 +17055,7 @@ export default function App() {
                           </label>
                           {!isFrontier && (
                             <div className="inline-flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
-                              {[0, 1].map((idx) => (
+                              {[0, 1, 2].map((idx) => (
                                 <button
                                   key={idx}
                                   type="button"
@@ -17298,8 +17312,8 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                  <div className="sm:col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[135px_minmax(170px,1.5fr)_minmax(120px,1fr)_105px_110px_104px] gap-2 items-end">
+                  <div>
                     <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Data</label>
                     <input
                       type="date"
@@ -17308,8 +17322,8 @@ export default function App() {
                       className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-2 py-1.5 text-xs outline-none"
                     />
                   </div>
-                  <div className="sm:col-span-4">
-                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Resumo da Sessão</label>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Título da Sessão</label>
                     <input
                       type="text"
                       placeholder="Ex.: Sessão 02 — Emboscada na Praia"
@@ -17318,7 +17332,17 @@ export default function App() {
                       className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-1.5 text-xs outline-none"
                     />
                   </div>
-                  <div className="sm:col-span-2">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-purple-300 block mb-1">Mestre</label>
+                    <input
+                      type="text"
+                      placeholder="Ex.: Solkão"
+                      value={newSession.master || ''}
+                      onChange={(e) => setNewSession({ ...newSession, master: e.target.value })}
+                      className="w-full bg-slate-950 border border-purple-500/40 focus:border-purple-400 rounded-xl px-2.5 py-1.5 text-xs text-purple-100 outline-none"
+                    />
+                  </div>
+                  <div>
                     <label className="text-[10px] uppercase font-bold text-cyan-400 block mb-1">XP Ganho</label>
                     <input
                       type="number"
@@ -17329,8 +17353,8 @@ export default function App() {
                       className="w-full bg-slate-950 border border-cyan-500/40 focus:border-cyan-400 rounded-xl px-2.5 py-1.5 text-xs font-bold text-cyan-200 outline-none"
                     />
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-[10px] uppercase font-bold text-amber-400 block mb-1">Bits (B$)</label>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-amber-400 block mb-1">Bits Ganhos</label>
                     <input
                       type="number"
                       min={0}
@@ -17345,15 +17369,17 @@ export default function App() {
                     onClick={() => {
                       const xpVal = Math.max(0, Number(newSession.xp) || 0);
                       const bitsVal = Math.max(0, Number(newSession.bits) || 0);
+                      const cleanMaster = String(newSession.master || '').trim();
                       const cleanTitle = newSession.title.trim() || (xpVal > 0 || bitsVal > 0 ? `Sessão ${(currentSheet.sessions?.length || 0) + 1}` : '');
                       if (!cleanTitle) {
-                        showToast('Digite o resumo da sessão ou informe XP / Bits ganhos.', 'info');
+                        showToast('Digite o título da sessão ou informe XP / Bits ganhos.', 'info');
                         return;
                       }
                       const sesObj = {
                         id: 'ses-' + Date.now(),
                         date: newSession.date || new Date().toISOString().slice(0, 10),
                         title: cleanTitle,
+                        master: cleanMaster,
                         xp: xpVal,
                         bits: bitsVal,
                         applied: Boolean(autoApplySession)
@@ -17368,7 +17394,7 @@ export default function App() {
                           : s.inventory,
                         sessions: [sesObj, ...(s.sessions || [])]
                       }));
-                      setNewSession({ date: new Date().toISOString().slice(0, 10), title: '', xp: '', bits: '' });
+                      setNewSession({ date: new Date().toISOString().slice(0, 10), title: '', master: '', xp: '', bits: '' });
                       showToast(
                         autoApplySession
                           ? `Sessão registrada! +${xpVal} XP e +${bitsVal} B$ aplicados à ficha.`
@@ -17376,7 +17402,7 @@ export default function App() {
                         'success'
                       );
                     }}
-                    className="sm:col-span-2 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-xs font-bold py-2"
+                    className="bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-xs font-bold py-2 px-3 transition"
                   >
                     Registrar
                   </button>
@@ -17398,9 +17424,17 @@ export default function App() {
                   ) : (currentSheet.sessions || []).map((ses) => (
                     <div key={ses.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="text-[11px] text-slate-400 mr-2">{ses.date}</span>
-                        <span className="text-xs font-bold text-white">{ses.title}</span>
-                        <div className="flex items-center gap-2 mt-1 text-[11px]">
+                        <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                          <span className="text-[11px] text-slate-400">{ses.date}</span>
+                          <span className="text-xs font-bold text-white">{ses.title}</span>
+                        </div>
+                        <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[11px]">
+                          {ses.master && (
+                            <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/35 text-purple-200 font-bold inline-flex items-center gap-1">
+                              <Crown className="w-3 h-3 text-purple-300 shrink-0" />
+                              Mestre: {ses.master}
+                            </span>
+                          )}
                           <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">+{Number(ses.xp) || 0} XP</span>
                           <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">+{Number(ses.bits) || 0} B$</span>
                         </div>
@@ -21428,6 +21462,14 @@ function CommunityPostDetailModal({
               >
                 <Download className="w-3.5 h-3.5" /> Parceiro 2
               </button>
+              <button
+                type="button"
+                disabled={isReadOnly}
+                onClick={() => onImportToSheet(2)}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-amber-600 disabled:opacity-40 border border-amber-500/40 text-amber-200 hover:text-white text-xs font-black flex items-center gap-1.5 transition"
+              >
+                <Download className="w-3.5 h-3.5" /> Parceiro 3
+              </button>
             </div>
           </div>
 
@@ -22040,6 +22082,7 @@ function CommunityPostEditorModal({
 
   const partner0Name = currentSheet?.digimons?.[0]?.forms?.novato?.name || 'Parceiro 1';
   const partner1Name = currentSheet?.digimons?.[1]?.forms?.novato?.name || 'Parceiro 2';
+  const partner2Name = currentSheet?.digimons?.[2]?.forms?.novato?.name || 'Parceiro 3';
   const curStageToken = draft.digimonData.evolutionTokens?.[editStage] || '';
 
   return (
@@ -22080,6 +22123,13 @@ function CommunityPostEditorModal({
                 className="px-2.5 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-600/45 border border-amber-500/45 text-amber-100 text-[11px] font-bold"
               >
                 Puxar Parceiro 2 ({partner1Name})
+              </button>
+              <button
+                type="button"
+                onClick={() => loadFromSheetPartner(2)}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/45 border border-emerald-500/45 text-emerald-100 text-[11px] font-bold"
+              >
+                Puxar Parceiro 3 ({partner2Name})
               </button>
               <button
                 type="button"
@@ -24137,7 +24187,7 @@ function SystemPickerCards({ value = SISTEMA_LIVRO1, onChange, compact = false }
       id: SISTEMA_LIVRO1,
       badge: 'LIVRO 1 — BASE',
       title: 'Domadores & Parceiros',
-      desc: 'Sistema tradicional com parceiros Digimon, Bebê II, Parceiro 2, Armor, Jogress e Burst Mode.',
+      desc: 'Sistema tradicional com até 3 Parceiros Digimon, Bebê II, Armor, Jogress e Burst Mode.',
       activeClass: 'bg-cyan-950/55 border-cyan-400 shadow-lg shadow-cyan-500/15',
       badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40',
       icon: Cpu,
@@ -26047,7 +26097,7 @@ function TokenMiniSheet({
     setSkillSearch('');
   }, [token?.tokenId, token?.id, token?.linkedKind]);
 
-  const cornerClass = corner === 'right' ? 'right-3' : 'left-3';
+  const cornerClass = corner === 'right' ? 'right-3' : 'left-[62px]';
   const canEditLinkedSheet = Boolean(linkedSheet && (isGM || !linkedSheet.ownerId || linkedSheet.ownerId === user?.uid));
 
   const renderRollModePills = () => (
@@ -30286,25 +30336,24 @@ function TacticalBoard({
 
   return (
     <div className="h-full w-full flex flex-col bg-[#050811] overflow-hidden relative">
-      {/* BARRA SUPERIOR ULTRA-COMPACTA DO VTT */}
-      <div className="shrink-0 z-20 bg-[#070b14]/95 border-b border-cyan-500/25 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-1.5">
-        {/* Esquerda */}
-        <div className="flex items-center gap-1.5 flex-wrap">
+      {/* BARRA SUPERIOR LIMPA DO VTT (ESTILO FOUNDRY / OWLBEAR) */}
+      <div className="shrink-0 z-20 bg-[#070b14]/95 backdrop-blur-xl border-b border-cyan-500/20 px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
+        {/* Esquerda: Navegação, Ficha & Cena Ativa */}
+        <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={onExitBoard}
-            className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1"
+            className="px-2 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/90 text-slate-200 text-xs font-bold flex items-center gap-1 shrink-0 transition"
             title="Voltar ao Painel da Mesa"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Mesa</span>
           </button>
 
-          {/* FICHA RÁPIDA */}
           <button
             type="button"
             onClick={onToggleSheetDrawer}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition shadow ${
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition shadow shrink-0 ${
               sheetDrawerOpen
                 ? 'bg-orange-600 border-orange-400 text-white'
                 : 'bg-gradient-to-r from-cyan-600 to-sky-600 hover:from-cyan-500 hover:to-sky-500 border-cyan-400/50 text-white'
@@ -30314,332 +30363,46 @@ function TacticalBoard({
             <span>{isGM ? 'Fichas' : 'Minha Ficha'}</span>
           </button>
 
-          {/* CENAS */}
           {isGM ? (
             <button
               type="button"
-              onClick={() => { setShowScenesPanel((p) => !p); setShowMapPanel(false); setShowFogPanel(false); }}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition ${
+              onClick={() => { setShowScenesPanel((p) => !p); setShowMapPanel(false); setShowFogPanel(false); setShowThreatXPanel(false); }}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition min-w-0 ${
                 showScenesPanel
-                  ? 'bg-purple-600 border-purple-400 text-white shadow'
-                  : 'bg-purple-950/60 hover:bg-purple-900/60 border-purple-500/40 text-purple-200'
+                  ? 'bg-purple-600 border-purple-300 text-white shadow shadow-purple-950/60'
+                  : 'bg-slate-900/90 hover:bg-purple-950/60 border-purple-500/40 text-purple-200'
               }`}
               title="Gerenciar Cenas da Mesa"
             >
-              <Layers className="w-3.5 h-3.5 text-purple-300" />
-              <span className="max-w-[95px] sm:max-w-[130px] truncate">{activeScene?.name || 'Cena'}</span>
-              <span className="bg-black/30 px-1.5 rounded text-[10px]">{scenes.length}</span>
+              <Layers className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+              <span className="max-w-[95px] sm:max-w-[160px] truncate">{activeScene?.name || 'Cena'}</span>
+              <span className="bg-black/35 px-1.5 rounded-md text-[10px] font-black shrink-0">{scenes.length}</span>
             </button>
           ) : (
-            <div className="px-2.5 py-1.5 rounded-lg bg-purple-950/50 border border-purple-500/35 text-xs font-bold text-purple-200 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-purple-300" />
-              <span className="max-w-[130px] truncate">{activeScene?.name || 'Cena Principal'}</span>
+            <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-purple-500/35 text-xs font-bold text-purple-200 flex items-center gap-1.5 min-w-0">
+              <Layers className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+              <span className="max-w-[130px] sm:max-w-[180px] truncate">{activeScene?.name || 'Cena Principal'}</span>
             </div>
           )}
 
-          {/* MOVER / RÉGUA */}
-          <div className="inline-flex bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+          {activeInitiative.active && (
             <button
               type="button"
-              onClick={() => { setTool('move'); setRulerState(null); setAlignBox(null); }}
-              className={`px-2 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition ${
-                tool === 'move' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Mover tokens e arrastar o mapa"
+              onClick={() => setShowInitiativeBar((p) => !p)}
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 text-xs font-black transition shrink-0"
+              title="Abrir ou recolher a Ordem de Turnos"
             >
-              <Move className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Mover</span>
+              <Swords className="w-3.5 h-3.5 text-amber-400" />
+              <span>Rodada {activeInitiative.round}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => { setTool('pan'); setSelectedTokenId(null); setAlignBox(null); }}
-              className={`px-2 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition ${
-                tool === 'pan' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Mover câmera livremente (ou use Botão Direito / Espaço + arraste)"
-            >
-              <Move className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Câmera</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setTool('ruler'); setSelectedTokenId(null); setAlignBox(null); setAreaDraft(null); }}
-              className={`px-2 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition ${
-                tool === 'ruler' ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Régua tática (1 quadrado = 1,5m)"
-            >
-              <Ruler className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Régua</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setTool('area'); setSelectedTokenId(null); setRulerState(null); setAlignBox(null); }}
-              className={`px-2 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition ${
-                tool === 'area' ? 'bg-fuchsia-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Áreas táticas: Cone, Linha, Círculo e Quadrado (sincronizado com a mesa)"
-            >
-              <Crosshair className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Área</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setTool('ping'); setSelectedTokenId(null); setRulerState(null); setAlignBox(null); }}
-              className={`px-2 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition ${
-                tool === 'ping' ? 'bg-rose-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Ping no Mapa (toque ou clique para sinalizar; no PC também funciona com Shift + Clique)"
-            >
-              <Radio className="w-3.5 h-3.5" /> <span className="hidden xl:inline">Ping</span>
-            </button>
-          </div>
-
-          {/* TOKENS */}
-          <button
-            type="button"
-            onClick={() => { setShowAddModal(true); setAddTab('sheets'); }}
-            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{isGM ? 'Tokens' : 'Meu Token'}</span>
-          </button>
-
-          {/* INICIATIVA / ORDEM DE TURNOS */}
-          <button
-            type="button"
-            onClick={() => setShowInitiativeBar((p) => !p)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
-              activeInitiative.active
-                ? 'bg-gradient-to-r from-amber-600 to-orange-600 border-amber-300 text-white shadow shadow-amber-950/60'
-                : showInitiativeBar
-                  ? 'bg-amber-950/80 border-amber-400/70 text-amber-200'
-                  : 'bg-slate-900 hover:bg-slate-800 border-amber-500/40 text-amber-300'
-            }`}
-            title="Abrir ou recolher o Rastreador de Iniciativa (Ordem de Turnos)"
-          >
-            <Swords className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Iniciativa</span>
-            {activeInitiative.active && (
-              <span className="bg-black/35 px-1.5 rounded text-[10px] font-black">R{activeInitiative.round}</span>
-            )}
-          </button>
-
-          {/* FERRAMENTAS EXCLUSIVAS DO MESTRE: BESTIÁRIO, MAPA & GRADE, NÉVOA, TRAVA */}
-          {isGM && (
-            <>
-              <button
-                type="button"
-                onClick={() => { setShowBestiaryModal(true); setShowAssetsModal(false); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
-                className="px-2.5 py-1.5 rounded-lg bg-rose-950/75 hover:bg-rose-800/80 border border-rose-500/50 text-rose-200 text-xs font-extrabold flex items-center gap-1.5 shadow"
-                title="Abrir Bestiário Oficial (Google Sheets Ao Vivo)"
-              >
-                <BookMarked className="w-3.5 h-3.5 text-rose-400" />
-                <span className="hidden sm:inline">Bestiário</span>
-                <span className="bg-black/35 px-1.5 rounded text-[10px]">{bestiary.length}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setShowAssetsModal(true); setShowBestiaryModal(false); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
-                className="px-2.5 py-1.5 rounded-lg bg-amber-950/75 hover:bg-amber-800/80 border border-amber-500/50 text-amber-200 text-xs font-extrabold flex items-center gap-1.5 shadow"
-                title="Biblioteca de Assets & Objetos do Mestre (Veículos, Destrutíveis com PV, Cenário/Props)"
-              >
-                <Layers className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden sm:inline">Assets</span>
-                <span className="bg-black/35 px-1.5 rounded text-[10px]">{boardAssets.length}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMapPanel((p) => !p);
-                  setShowScenesPanel(false);
-                  setShowFogPanel(false);
-                  if (boardConfig.mapImage?.startsWith('http')) setMapUrlDraft(boardConfig.mapImage);
-                }}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
-                  showMapPanel || tool === 'align'
-                    ? 'bg-amber-600 border-amber-400 text-white'
-                    : 'bg-slate-900 hover:bg-slate-800 border-amber-500/40 text-amber-300'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Mapa/Grade</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setShowFogPanel((p) => !p); setShowMapPanel(false); setShowScenesPanel(false); }}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
-                  showFogPanel || tool === 'fog-reveal' || tool === 'fog-hide'
-                    ? 'bg-indigo-600 border-indigo-400 text-white shadow'
-                    : fogEnabled
-                      ? 'bg-indigo-950/80 border-indigo-400/70 text-indigo-200'
-                      : 'bg-slate-900 hover:bg-slate-800 border-indigo-500/40 text-indigo-300'
-                }`}
-                title="Névoa de Guerra (revela ao se aproximar)"
-              >
-                <EyeOff className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Névoa</span>
-                {fogEnabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
-              </button>
-
-              {!isFrontierEntity(campaign) && (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => { setShowThreatXPanel((p) => !p); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
-                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold flex items-center gap-1.5 transition ${
-                      showThreatXPanel || (Number(boardConfig.threatX) || 0) >= 5
-                        ? 'bg-fuchsia-600 border-fuchsia-300 text-white shadow shadow-fuchsia-950/60'
-                        : (Number(boardConfig.threatX) || 0) > 0
-                          ? 'bg-fuchsia-950/80 border-fuchsia-400/60 text-fuchsia-200'
-                          : 'bg-slate-900 hover:bg-slate-800 border-fuchsia-500/40 text-fuchsia-300'
-                    }`}
-                    title="O Olho de Yggdrasil — Contador de Pontos de Ameaça-X (Projeto Ark)"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">Ameaça-X</span>
-                    <span className="bg-black/35 px-1.5 rounded text-[10px] font-black">{Number(boardConfig.threatX) || 0}</span>
-                  </button>
-
-                  {showThreatXPanel && (
-                    <div className="absolute right-0 mt-2 w-80 max-w-[92vw] z-50 bg-[#070b14]/98 backdrop-blur-xl border border-fuchsia-500/55 rounded-2xl p-3.5 shadow-2xl space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-black uppercase text-fuchsia-300 flex items-center gap-1.5">
-                          <Eye className="w-4 h-4 text-fuchsia-400" /> O Olho de Yggdrasil
-                        </div>
-                        <button type="button" onClick={() => setShowThreatXPanel(false)} className="text-slate-400 hover:text-white">
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      <div className="bg-slate-950 border border-fuchsia-500/35 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                        <div>
-                          <div className="text-[10px] uppercase text-slate-400 font-bold">Pontos de Ameaça-X</div>
-                          <div className="text-2xl font-black text-fuchsia-300">{Number(boardConfig.threatX) || 0}</div>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onUpdateConfig({ threatX: Math.max(0, (Number(boardConfig.threatX) || 0) - 1) })}
-                            className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white font-black"
-                          >
-                            -1
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const nextVal = (Number(boardConfig.threatX) || 0) + 1;
-                              onUpdateConfig({ threatX: nextVal });
-                              onAddBoardLog?.({
-                                type: 'fail',
-                                title: `O Olho de Yggdrasil (+1 Ameaça-X → ${nextVal})`,
-                                detail: 'Gatilho de Anticorpo X detectado pelo sistema (Crítico 20, Sobrecarga ou gasto excessivo).'
-                              });
-                            }}
-                            className="w-8 h-8 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black shadow"
-                          >
-                            +1
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdateConfig({ threatX: 0 })}
-                            title="Zerar Ameaça-X"
-                            className="px-2 h-8 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-slate-300 hover:text-rose-200 text-[10px] font-bold"
-                          >
-                            0
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <div className="text-[10px] font-black uppercase text-slate-400">Tabela de Retaliação — Projeto Ark</div>
-                        {YGGDRASIL_RETALIATION_TABLE.map((ret) => {
-                          const canSpend = (Number(boardConfig.threatX) || 0) >= ret.cost;
-                          return (
-                            <div key={ret.name} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-black text-white">
-                                  {ret.name} <span className="text-fuchsia-300 font-mono">({ret.cost} pt{ret.cost > 1 ? 's' : ''})</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={!canSpend}
-                                  onClick={() => {
-                                    const nextVal = Math.max(0, (Number(boardConfig.threatX) || 0) - ret.cost);
-                                    onUpdateConfig({ threatX: nextVal });
-                                    onAddBoardLog?.({
-                                      type: 'fail',
-                                      title: `PROJETO ARK: ${ret.name} (-${ret.cost} Ameaça-X)`,
-                                      detail: `${ret.effect} (Ameaça-X restante: ${nextVal})`
-                                    });
-                                    showToast(`Retaliação "${ret.name}" ativada!`, 'info');
-                                  }}
-                                  className="px-2 py-0.5 rounded-md bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-35 text-white text-[10px] font-black shrink-0"
-                                >
-                                  Ativar
-                                </button>
-                              </div>
-                              <p className="text-[10px] text-slate-400 leading-snug">{ret.effect}</p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={async () => {
-                  if (boardConfig.playersCanMove === false) {
-                    await onUpdateConfig({ playersCanMove: true });
-                    if (activeInitiative.lockMoveToActiveTurn === true) {
-                      await onUpdateInitiative?.({ lockMoveToActiveTurn: false }, activeScene?.id);
-                    }
-                    showToast('🔓 Movimento dos jogadores liberado no mapa!', 'info');
-                  } else if (turnLockActive) {
-                    await onUpdateInitiative?.({ lockMoveToActiveTurn: false }, activeScene?.id);
-                    showToast('🔓 Trava de Turno DESATIVADA: jogadores livres para se mover!', 'info');
-                  } else {
-                    await onUpdateConfig({ playersCanMove: false });
-                    showToast('🔒 Movimento dos jogadores travado temporariamente.', 'info');
-                  }
-                }}
-                title={
-                  boardConfig.playersCanMove === false
-                    ? 'Movimento dos jogadores TRAVADO no mapa. Clique para liberar.'
-                    : turnLockActive
-                      ? 'Trava de Turno ATIVA na Iniciativa (somente o token da vez se move). Clique para liberar o movimento.'
-                      : 'Jogadores livres para mover seus tokens. Clique para travar o mapa.'
-                }
-                className={`px-2 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition ${
-                  boardConfig.playersCanMove === false
-                    ? 'bg-rose-950/75 border-rose-500/60 text-rose-200 hover:bg-rose-900/70'
-                    : turnLockActive
-                      ? 'bg-amber-950/75 border-amber-400/70 text-amber-200 hover:bg-amber-900/70'
-                      : 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/40'
-                }`}
-              >
-                {boardConfig.playersCanMove === false ? (
-                  <Lock className="w-3.5 h-3.5" />
-                ) : turnLockActive ? (
-                  <>
-                    <Lock className="w-3.5 h-3.5 text-amber-300" />
-                    <span className="hidden md:inline text-[10px] font-black">Turno</span>
-                  </>
-                ) : (
-                  <Unlock className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </>
           )}
         </div>
 
-        {/* Direita: Alvo Mirado + Zoom + Ajustar + Chat */}
-        <div className="flex items-center gap-1.5">
+        {/* Direita: Alvo Mirado + Controles Rápidos do Mestre + Chat */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {targetedCombatProfile && (
             <div
-              className="inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg bg-rose-600/25 border border-rose-400/70 text-rose-100 text-[11px] font-black shadow-sm max-w-[175px]"
+              className="inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-xl bg-rose-600/25 border border-rose-400/70 text-rose-100 text-[11px] font-black shadow-sm max-w-[175px]"
               title="Alvo atual para cálculo automático de vantagem/desvantagem (Alt+Clique em um token para trocar)"
             >
               <Crosshair className="w-3.5 h-3.5 text-rose-400 shrink-0 animate-pulse" />
@@ -30654,50 +30417,178 @@ function TacticalBoard({
               </button>
             </div>
           )}
-          <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
+
+          {isGM && !isFrontierEntity(campaign) && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => { setShowThreatXPanel((p) => !p); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); }}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition ${
+                  showThreatXPanel || (Number(boardConfig.threatX) || 0) >= 5
+                    ? 'bg-fuchsia-600 border-fuchsia-300 text-white shadow shadow-fuchsia-950/60'
+                    : (Number(boardConfig.threatX) || 0) > 0
+                      ? 'bg-fuchsia-950/80 border-fuchsia-400/60 text-fuchsia-200'
+                      : 'bg-slate-900 hover:bg-slate-800 border-fuchsia-500/40 text-fuchsia-300'
+                }`}
+                title="O Olho de Yggdrasil — Contador de Pontos de Ameaça-X (Projeto Ark)"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Ameaça-X</span>
+                <span className="bg-black/35 px-1.5 rounded text-[10px] font-black">{Number(boardConfig.threatX) || 0}</span>
+              </button>
+
+              {showThreatXPanel && (
+                <div className="absolute right-0 mt-2 w-80 max-w-[92vw] z-50 bg-[#070b14]/98 backdrop-blur-xl border border-fuchsia-500/55 rounded-2xl p-3.5 shadow-2xl space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-black uppercase text-fuchsia-300 flex items-center gap-1.5">
+                      <Eye className="w-4 h-4 text-fuchsia-400" /> O Olho de Yggdrasil
+                    </div>
+                    <button type="button" onClick={() => setShowThreatXPanel(false)} className="text-slate-400 hover:text-white">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="bg-slate-950 border border-fuchsia-500/35 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] uppercase text-slate-400 font-bold">Pontos de Ameaça-X</div>
+                      <div className="text-2xl font-black text-fuchsia-300">{Number(boardConfig.threatX) || 0}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateConfig({ threatX: Math.max(0, (Number(boardConfig.threatX) || 0) - 1) })}
+                        className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white font-black"
+                      >
+                        -1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextVal = (Number(boardConfig.threatX) || 0) + 1;
+                          onUpdateConfig({ threatX: nextVal });
+                          onAddBoardLog?.({
+                            type: 'fail',
+                            title: `O Olho de Yggdrasil (+1 Ameaça-X → ${nextVal})`,
+                            detail: 'Gatilho de Anticorpo X detectado pelo sistema (Crítico 20, Sobrecarga ou gasto excessivo).'
+                          });
+                        }}
+                        className="w-8 h-8 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black shadow"
+                      >
+                        +1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateConfig({ threatX: 0 })}
+                        title="Zerar Ameaça-X"
+                        className="px-2 h-8 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-slate-300 hover:text-rose-200 text-[10px] font-bold"
+                      >
+                        0
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-black uppercase text-slate-400">Tabela de Retaliação — Projeto Ark</div>
+                    {YGGDRASIL_RETALIATION_TABLE.map((ret) => {
+                      const canSpend = (Number(boardConfig.threatX) || 0) >= ret.cost;
+                      return (
+                        <div key={ret.name} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-white">
+                              {ret.name} <span className="text-fuchsia-300 font-mono">({ret.cost} pt{ret.cost > 1 ? 's' : ''})</span>
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!canSpend}
+                              onClick={() => {
+                                const nextVal = Math.max(0, (Number(boardConfig.threatX) || 0) - ret.cost);
+                                onUpdateConfig({ threatX: nextVal });
+                                onAddBoardLog?.({
+                                  type: 'fail',
+                                  title: `PROJETO ARK: ${ret.name} (-${ret.cost} Ameaça-X)`,
+                                  detail: `${ret.effect} (Ameaça-X restante: ${nextVal})`
+                                });
+                                showToast(`Retaliação "${ret.name}" ativada!`, 'info');
+                              }}
+                              className="px-2 py-0.5 rounded-md bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-35 text-white text-[10px] font-black shrink-0"
+                            >
+                              Ativar
+                            </button>
+                          </div>
+                          <p className="text-[10px] text-slate-400 leading-snug">{ret.effect}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isGM && (
             <button
               type="button"
-              onClick={() => applyZoomAtPoint(zoomRef.current / 1.2)}
-              className="p-1 text-slate-300 hover:text-cyan-300"
-              title="Diminuir zoom (ou role o scroll do mouse)"
+              onClick={async () => {
+                if (boardConfig.playersCanMove === false) {
+                  await onUpdateConfig({ playersCanMove: true });
+                  if (activeInitiative.lockMoveToActiveTurn === true) {
+                    await onUpdateInitiative?.({ lockMoveToActiveTurn: false }, activeScene?.id);
+                  }
+                  showToast('🔓 Movimento dos jogadores liberado no mapa!', 'info');
+                } else if (turnLockActive) {
+                  await onUpdateInitiative?.({ lockMoveToActiveTurn: false }, activeScene?.id);
+                  showToast('🔓 Trava de Turno DESATIVADA: jogadores livres para se mover!', 'info');
+                } else {
+                  await onUpdateConfig({ playersCanMove: false });
+                  showToast('🔒 Movimento dos jogadores travado temporariamente.', 'info');
+                }
+              }}
+              title={
+                boardConfig.playersCanMove === false
+                  ? 'Movimento dos jogadores TRAVADO no mapa. Clique para liberar.'
+                  : turnLockActive
+                    ? 'Trava de Turno ATIVA na Iniciativa (somente o token da vez se move). Clique para liberar o movimento.'
+                    : 'Jogadores livres para mover seus tokens. Clique para travar o mapa.'
+              }
+              className={`px-2 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition ${
+                boardConfig.playersCanMove === false
+                  ? 'bg-rose-950/75 border-rose-500/60 text-rose-200 hover:bg-rose-900/70'
+                  : turnLockActive
+                    ? 'bg-amber-950/75 border-amber-400/70 text-amber-200 hover:bg-amber-900/70'
+                    : 'bg-slate-900 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/40'
+              }`}
             >
-              <ZoomOut className="w-3.5 h-3.5" />
+              {boardConfig.playersCanMove === false ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : turnLockActive ? (
+                <>
+                  <Lock className="w-3.5 h-3.5 text-amber-300" />
+                  <span className="hidden md:inline text-[10px] font-black">Turno</span>
+                </>
+              ) : (
+                <Unlock className="w-3.5 h-3.5" />
+              )}
             </button>
-            <button
-              type="button"
-              onClick={handleFitToScreen}
-              className="px-1.5 text-[11px] font-mono font-bold text-cyan-300 hover:text-white"
-              title="Centralizar e ajustar mapa inteiro à tela"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => applyZoomAtPoint(zoomRef.current * 1.2)}
-              className="p-1 text-slate-300 hover:text-cyan-300"
-              title="Aumentar zoom até 400% (ou role o scroll do mouse)"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          )}
 
           <button
             type="button"
             onClick={onToggleChat}
-            className={`hidden lg:flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs font-bold transition ${
+            className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${
               chatOpen
-                ? 'bg-purple-600/25 border-purple-400/50 text-purple-200'
+                ? 'bg-purple-600/25 border-purple-400/55 text-purple-200'
                 : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
             }`}
             title={chatOpen ? 'Recolher Rolador & Chat' : 'Mostrar Rolador & Chat'}
           >
             {chatOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+            <span className="hidden xl:inline">{chatOpen ? 'Ocultar Chat' : 'Chat'}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenMobileRoller}
-            className="lg:hidden px-2.5 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-bold flex items-center gap-1"
+            className="lg:hidden px-2.5 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-bold flex items-center gap-1"
           >
             <Dices className="w-3.5 h-3.5" /> Chat
           </button>
@@ -31081,6 +30972,201 @@ function TacticalBoard({
 
         {/* ÁREA DO MAPA EM TELA CHEIA */}
         <div className="flex-1 relative min-h-0 overflow-hidden">
+          {/* DOCK VERTICAL LATERAL ESQUERDO (ESTILO ROLL20 / FOUNDRY VTT / OWLBEAR) */}
+          <div
+            className="absolute top-3 left-2.5 z-[25] max-h-[calc(100%-1.5rem)] overflow-y-auto flex flex-col items-center gap-1 p-1.5 rounded-2xl bg-[#070b14]/92 backdrop-blur-xl border border-cyan-500/30 shadow-2xl shadow-black/75"
+            style={{ scrollbarWidth: 'none' }}
+          >
+            {/* Grupo 1: Interação no Mapa */}
+            <button
+              type="button"
+              onClick={() => { setTool('move'); setRulerState(null); setAlignBox(null); }}
+              title="Selecionar & Mover Tokens"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition ${
+                tool === 'move'
+                  ? 'bg-cyan-600 border-cyan-300 text-white shadow-lg shadow-cyan-950/70'
+                  : 'bg-slate-900/70 border-transparent text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Move className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTool('pan'); setSelectedTokenId(null); setAlignBox(null); }}
+              title="Câmera Livre / Arrastar Mapa (ou Botão Direito / Espaço + Arraste)"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition ${
+                tool === 'pan'
+                  ? 'bg-indigo-600 border-indigo-300 text-white shadow-lg shadow-indigo-950/70'
+                  : 'bg-slate-900/70 border-transparent text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <MapIcon className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTool('ruler'); setSelectedTokenId(null); setAlignBox(null); setAreaDraft(null); }}
+              title="Régua Tática (1 quadrado = 1,5m)"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition ${
+                tool === 'ruler'
+                  ? 'bg-orange-600 border-orange-300 text-white shadow-lg shadow-orange-950/70'
+                  : 'bg-slate-900/70 border-transparent text-slate-400 hover:text-orange-300 hover:bg-slate-800'
+              }`}
+            >
+              <Ruler className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTool('area'); setSelectedTokenId(null); setRulerState(null); setAlignBox(null); }}
+              title="Áreas Táticas: Cone, Linha, Círculo e Quadrado"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition ${
+                tool === 'area'
+                  ? 'bg-fuchsia-600 border-fuchsia-300 text-white shadow-lg shadow-fuchsia-950/70'
+                  : 'bg-slate-900/70 border-transparent text-slate-400 hover:text-fuchsia-300 hover:bg-slate-800'
+              }`}
+            >
+              <Crosshair className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTool('ping'); setSelectedTokenId(null); setRulerState(null); setAlignBox(null); }}
+              title="Ping no Mapa (ou Shift + Clique no PC)"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition ${
+                tool === 'ping'
+                  ? 'bg-rose-600 border-rose-300 text-white shadow-lg shadow-rose-950/70'
+                  : 'bg-slate-900/70 border-transparent text-slate-400 hover:text-rose-300 hover:bg-slate-800'
+              }`}
+            >
+              <Radio className="w-4 h-4" />
+            </button>
+
+            <div className="w-6 h-px bg-slate-800 my-0.5 shrink-0" />
+
+            {/* Grupo 2: Mesa (Tokens & Iniciativa) */}
+            <button
+              type="button"
+              onClick={() => { setShowAddModal(true); setAddTab('sheets'); }}
+              title={isGM ? 'Adicionar Tokens no Tabuleiro' : 'Colocar Meu Token no Tabuleiro'}
+              className="w-9 h-9 rounded-xl flex items-center justify-center border border-emerald-500/45 bg-emerald-950/65 hover:bg-emerald-600 text-emerald-300 hover:text-white transition"
+            >
+              <UserPlus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowInitiativeBar((p) => !p)}
+              title="Rastreador de Iniciativa (Ordem de Turnos)"
+              className={`relative w-9 h-9 rounded-xl flex items-center justify-center border transition ${
+                activeInitiative.active
+                  ? 'bg-gradient-to-br from-amber-500 to-orange-600 border-amber-200 text-white shadow-lg shadow-amber-950/70'
+                  : showInitiativeBar
+                    ? 'bg-amber-950/85 border-amber-400/70 text-amber-200'
+                    : 'bg-slate-900/70 border-transparent text-amber-300/80 hover:text-amber-200 hover:bg-slate-800'
+              }`}
+            >
+              <Swords className="w-4 h-4" />
+              {activeInitiative.active && (
+                <span className="absolute -top-1 -right-1 px-1 rounded-full bg-slate-950 border border-amber-300 text-[8px] font-black text-amber-200 leading-tight">
+                  R{activeInitiative.round}
+                </span>
+              )}
+            </button>
+
+            {/* Grupo 3: Ferramentas do Mestre */}
+            {isGM && (
+              <>
+                <div className="w-6 h-px bg-slate-800 my-0.5 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => { setShowBestiaryModal(true); setShowAssetsModal(false); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); setShowThreatXPanel(false); }}
+                  title={`Bestiário Oficial (${bestiary.length} criaturas)`}
+                  className="relative w-9 h-9 rounded-xl flex items-center justify-center border border-rose-500/45 bg-rose-950/65 hover:bg-rose-600 text-rose-300 hover:text-white transition"
+                >
+                  <BookMarked className="w-4 h-4" />
+                  {bestiary.length > 0 && (
+                    <span className="absolute -bottom-1 -right-1 px-1 rounded-full bg-slate-950 border border-rose-400/60 text-[8px] font-black text-rose-200 leading-tight">
+                      {bestiary.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowAssetsModal(true); setShowBestiaryModal(false); setShowMapPanel(false); setShowScenesPanel(false); setShowFogPanel(false); setShowThreatXPanel(false); }}
+                  title={`Biblioteca de Assets & Objetos (${boardAssets.length})`}
+                  className="relative w-9 h-9 rounded-xl flex items-center justify-center border border-amber-500/45 bg-amber-950/65 hover:bg-amber-600 text-amber-300 hover:text-white transition"
+                >
+                  <Layers className="w-4 h-4" />
+                  {boardAssets.length > 0 && (
+                    <span className="absolute -bottom-1 -right-1 px-1 rounded-full bg-slate-950 border border-amber-400/60 text-[8px] font-black text-amber-200 leading-tight">
+                      {boardAssets.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMapPanel((p) => !p);
+                    setShowScenesPanel(false);
+                    setShowFogPanel(false);
+                    setShowThreatXPanel(false);
+                    if (boardConfig.mapImage?.startsWith('http')) setMapUrlDraft(boardConfig.mapImage);
+                  }}
+                  title="Configurar Mapa & Grade"
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center border transition ${
+                    showMapPanel || tool === 'align'
+                      ? 'bg-amber-600 border-amber-300 text-white shadow-lg'
+                      : 'bg-slate-900/70 border-transparent text-amber-300/85 hover:text-amber-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowFogPanel((p) => !p); setShowMapPanel(false); setShowScenesPanel(false); setShowThreatXPanel(false); }}
+                  title={fogEnabled ? 'Névoa de Guerra (ATIVA)' : 'Névoa de Guerra (Desativada)'}
+                  className={`relative w-9 h-9 rounded-xl flex items-center justify-center border transition ${
+                    showFogPanel || tool === 'fog-reveal' || tool === 'fog-hide'
+                      ? 'bg-indigo-600 border-indigo-300 text-white shadow-lg'
+                      : fogEnabled
+                        ? 'bg-indigo-950/85 border-indigo-400/70 text-indigo-200'
+                        : 'bg-slate-900/70 border-transparent text-indigo-300/85 hover:text-indigo-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <EyeOff className="w-4 h-4" />
+                  {fogEnabled && (
+                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-slate-950" />
+                  )}
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* CONTROLE DE ZOOM FLUTUANTE NO CANTO INFERIOR DIREITO (ESTILO OWLBEAR RODEO) */}
+          <div className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-0.5 bg-[#070b14]/92 backdrop-blur-xl border border-cyan-500/30 rounded-xl p-1 shadow-2xl shadow-black/75">
+            <button
+              type="button"
+              onClick={() => applyZoomAtPoint(zoomRef.current / 1.2)}
+              className="w-7 h-7 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-cyan-300 flex items-center justify-center transition"
+              title="Diminuir zoom (ou role o scroll do mouse)"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleFitToScreen}
+              className="px-2 h-7 rounded-lg hover:bg-slate-800 text-[11px] font-mono font-black text-cyan-300 hover:text-white transition"
+              title="Centralizar e ajustar mapa inteiro à tela"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => applyZoomAtPoint(zoomRef.current * 1.2)}
+              className="w-7 h-7 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-cyan-300 flex items-center justify-center transition"
+              title="Aumentar zoom até 400% (ou role o scroll do mouse)"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
           {/* AVISO FLUTUANTE DE CONDIÇÕES DE INÍCIO DE TURNO (1-CLIQUE PARA O DONO / MESTRE) */}
           {activeInitiative.active && activeTurnTokenId && (() => {
             const turnRawTk = tokens.find((t) => (t.tokenId || t.id) === activeTurnTokenId);
@@ -31117,7 +31203,7 @@ function TacticalBoard({
 
           {/* BARRAS FLUTUANTES DE ÁREA TÁTICA (CONE, LINHA, CÍRCULO, QUADRADO) E PING — SEMPRE ACIMA DO MAPA (z-30) */}
           {(tool === 'area' || tool === 'ping' || boardAreas.length > 0 || areaDraft) && (
-            <div className="absolute top-3 left-3 z-30 max-w-[calc(100%-1.5rem)] flex flex-col items-start gap-2 pointer-events-none">
+            <div className="absolute top-3 left-[62px] z-30 max-w-[calc(100%-4.5rem)] flex flex-col items-start gap-2 pointer-events-none">
               {(tool === 'area' || boardAreas.length > 0 || areaDraft) && (
                 <div className="pointer-events-auto bg-slate-950/95 backdrop-blur-md border border-fuchsia-500/60 rounded-2xl px-2.5 py-1.5 shadow-2xl flex flex-wrap items-center gap-1.5">
                   {tool === 'area' ? (
@@ -31224,7 +31310,7 @@ function TacticalBoard({
 
         {/* POPOVER FLUTUANTE DE CENAS */}
         {isGM && showScenesPanel && (
-          <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-purple-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[82%] flex flex-col">
+          <div className="absolute top-3 left-[62px] z-30 w-[calc(100%-4.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-purple-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[82%] flex flex-col">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase text-purple-300 flex items-center gap-1.5">
                 <Layers className="w-4 h-4" /> Cenas da Aventura ({scenes.length})
@@ -31391,7 +31477,7 @@ function TacticalBoard({
 
         {/* POPOVER FLUTUANTE DE MAPA & GRADE ESTILO FOUNDRY VTT + ROLL20 */}
         {isGM && showMapPanel && (
-          <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-amber-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[84%] overflow-y-auto">
+          <div className="absolute top-3 left-[62px] z-30 w-[calc(100%-4.5rem)] max-w-md bg-slate-900/95 backdrop-blur-xl border border-amber-500/50 rounded-2xl p-4 shadow-2xl space-y-3 max-h-[84%] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase text-amber-300 flex items-center gap-1.5">
                 <LayoutGrid className="w-4 h-4" /> Mapa & Grade (Foundry / Roll20)
@@ -31695,7 +31781,7 @@ function TacticalBoard({
 
         {/* POPOVER FLUTUANTE DE NÉVOA DE GUERRA (FOG OF WAR) */}
         {isGM && showFogPanel && (
-          <div className="absolute top-3 left-3 z-30 w-[calc(100%-1.5rem)] max-w-sm bg-slate-900/95 backdrop-blur-xl border border-indigo-500/50 rounded-2xl p-4 shadow-2xl space-y-3">
+          <div className="absolute top-3 left-[62px] z-30 w-[calc(100%-4.5rem)] max-w-sm bg-slate-900/95 backdrop-blur-xl border border-indigo-500/50 rounded-2xl p-4 shadow-2xl space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase text-indigo-300 flex items-center gap-1.5">
                 <EyeOff className="w-4 h-4" /> Névoa de Guerra — {activeScene?.name}
@@ -35017,6 +35103,14 @@ function TacticalBoard({
                         DIGIMON_TOKEN_SLOTS.some((sl) => Boolean(getDigimonEvolutionToken(digi1Raw, sl.key)))
                       )
                     );
+                    const digi2Raw = !shIsF ? sh.digimons?.[2] : null;
+                    const digi2Preview = digi2Raw ? computeSheetTokenStats(sh, 'digimon', 2) : null;
+                    const hasCustomPartner3 = Boolean(
+                      !shIsF && digi2Preview && (
+                        (digi2Preview.name && digi2Preview.name !== 'Parceiro 3') ||
+                        DIGIMON_TOKEN_SLOTS.some((sl) => Boolean(getDigimonEvolutionToken(digi2Raw, sl.key)))
+                      )
+                    );
                     return (
                       <div key={sh.id} className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
@@ -35077,6 +35171,18 @@ function TacticalBoard({
                                   <TokenAvatar name={digi1Preview.name} photo={digi1Preview.photo} isDigimon pixelated={digi1Preview.isPixelToken} />
                                 </span>
                                 <span className="truncate">+ Parc. 2 ({digi1Preview.name})</span>
+                              </button>
+                            )}
+                            {hasCustomPartner3 && (
+                              <button
+                                type="button"
+                                onClick={() => handleImportSheetToken(sh, 'digimon', 2)}
+                                className="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-200 text-xs font-bold flex items-center justify-center gap-2"
+                              >
+                                <span className="w-6 h-6 rounded-lg overflow-hidden border border-emerald-400/60 bg-slate-900 flex items-end justify-center shrink-0">
+                                  <TokenAvatar name={digi2Preview.name} photo={digi2Preview.photo} isDigimon pixelated={digi2Preview.isPixelToken} />
+                                </span>
+                                <span className="truncate">+ Parc. 3 ({digi2Preview.name})</span>
                               </button>
                             )}
                           </div>
