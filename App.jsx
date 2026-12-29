@@ -5136,6 +5136,41 @@ const calculateAdvantage = (atkType, atkElem, defType, defElem, defElem2 = '', i
   return { typeMod, elemMod, total };
 };
 
+const buildTargetAdvantageSummary = ({
+  atkType = 'Livre',
+  atkElem = 'Neutro',
+  isAnticorpoX = false,
+  targetProfile = null,
+  revealDetails = false
+}) => {
+  if (!targetProfile) return null;
+  const adv = calculateAdvantage(
+    atkType || 'Livre',
+    atkElem || 'Neutro',
+    targetProfile.type || 'Livre',
+    targetProfile.element || 'Neutro',
+    targetProfile.element2 || '',
+    Boolean(isAnticorpoX)
+  );
+  const opt = DAMAGE_ADV_OPTIONS.find((o) => o.mod === adv.total) || DAMAGE_ADV_OPTIONS[2];
+  return {
+    targetTokenId: targetProfile.tokenId || null,
+    targetName: targetProfile.name || 'Alvo',
+    targetType: targetProfile.type || 'Livre',
+    targetElement: targetProfile.element || 'Neutro',
+    targetElement2: targetProfile.element2 || '',
+    targetIsPlayerSheet: Boolean(targetProfile.isPlayerSheet),
+    total: adv.total,
+    typeMod: adv.typeMod,
+    elemMod: adv.elemMod,
+    label: opt.label,
+    short: opt.short,
+    tone: opt.tone,
+    revealDetails: Boolean(revealDetails || targetProfile.isPlayerSheet),
+    isAnticorpoX: Boolean(isAnticorpoX)
+  };
+};
+
 const NORMAL_STAGES = [
   { id: 'bebe2', short: 'Bebê II', cost: 0, reqLevel: 1, attrMod: -2, hpBonus: 0, healOnEvo: 0, speed: 6 },
   { id: 'novato', short: 'Novato', cost: 0, reqLevel: 1, attrMod: 0, hpBonus: 0, healOnEvo: 0, speed: 9 },
@@ -8055,6 +8090,7 @@ export default function App() {
   const [hitRollModal, setHitRollModal] = useState(null); // { title, sourceLabel, attrLabel, baseBonus, mode, extraBonus, rollFormula }
   const [crossComboModal, setCrossComboModal] = useState(null);
   const [selectedBoardTokenId, setSelectedBoardTokenId] = useState(null);
+  const [targetedBoardTokenId, setTargetedBoardTokenId] = useState(null);
   const [confirmedCrossComboIds, setConfirmedCrossComboIds] = useState(() => ({}));
   const [confirmModal, setConfirmModal] = useState(null);
   const [toast, setToast] = useState(null);
@@ -9934,6 +9970,148 @@ export default function App() {
     [boardTokens, activeScene.id]
   );
 
+  // Limpa alvo mirado ao trocar de campanha ou cena no VTT
+  useEffect(() => {
+    setTargetedBoardTokenId(null);
+  }, [activeCampaignId, activeSceneId]);
+
+  // Resolve Tipo, Elemento(s) e CA ao vivo de qualquer token combatente no tabuleiro (Jogadores, Bestiário ou NPCs)
+  const resolveBoardTokenCombatProfile = useCallback((tk) => {
+    if (!tk || isBoardObjectToken(tk)) return null;
+    const tkId = tk.tokenId || tk.id;
+
+    // 1. Token do Bestiário
+    if (tk.bestiaryData || tk.linkedKind === 'bestiary') {
+      const lookupNorm = normalizeText(tk.xAntibodyData?.baseName || stripAnticorpoXName(tk.name));
+      const liveMatch = bestiary.find((c) => normalizeText(c.name) === lookupNorm);
+      const b = liveMatch || tk.bestiaryData || {};
+      const xStats = computeBestiaryXStats(b, tk.xAntibodyData);
+      const elems = splitDualElements(b.element || 'Neutro');
+      const canonType = DIGIMON_TYPES.find((t) => normalizeText(t) === normalizeText(b.type)) || b.type || 'Vírus';
+      return {
+        tokenId: tkId,
+        name: tk.name || b.name || 'Inimigo',
+        type: canonType,
+        element: elems.element || 'Neutro',
+        element2: elems.element2 || '',
+        armor: xStats.armor,
+        isEnemy: true,
+        isBestiary: true,
+        isPlayerSheet: false,
+        linkedSheetId: null
+      };
+    }
+
+    // 2. Token vinculado a uma Ficha (Domador / Digimon / Frontier)
+    if (tk.linkedSheetId || (!tk.isEnemy && !tk.isCustomToken && (tk.linkedKind === 'tamer' || tk.linkedKind === 'digimon'))) {
+      let sh = null;
+      if (tk.linkedSheetId) {
+        sh = campaignSheets.find((s) => s.id === tk.linkedSheetId) || sheets.find((s) => s.id === tk.linkedSheetId) || null;
+      } else if (tk.ownerId) {
+        const tkNorm = normalizeText(tk.name);
+        const ownerPool = campaignSheets.filter((s) => s.ownerId === tk.ownerId);
+        sh = ownerPool.find((s) =>
+          normalizeText(s.tamer?.name) === tkNorm ||
+          (s.digimons || []).some((d) => normalizeText(computeDigimonCalc(d, s.tamer).activeForm?.name) === tkNorm)
+        ) || null;
+      }
+      if (sh) {
+        const sys = getEntitySistema(sh);
+        const isF = sys === SISTEMA_FRONTIER;
+        const dIdx = isF ? 0 : (Number(tk.linkedDigimonIdx) || 0);
+        const d = sh.digimons?.[dIdx] || sh.digimons?.[0];
+        const tc = computeTamerCalc(sh.tamer || {}, sys);
+        const dc = d ? computeDigimonCalc(d, sh.tamer || {}, null, null, sys) : null;
+
+        if (!isF && tk.linkedKind === 'tamer') {
+          return {
+            tokenId: tkId,
+            name: sh.tamer?.name || tk.name || 'Domador',
+            type: 'Livre',
+            element: 'Neutro',
+            element2: '',
+            armor: tc.def,
+            isEnemy: Boolean(tk.isEnemy),
+            isBestiary: false,
+            isPlayerSheet: true,
+            linkedSheetId: sh.id
+          };
+        }
+        if (isF && dc?.isHumanForm) {
+          return {
+            tokenId: tkId,
+            name: sh.tamer?.name || tk.name || 'Guerreiro',
+            type: 'Livre',
+            element: 'Neutro',
+            element2: '',
+            armor: dc.def,
+            isEnemy: Boolean(tk.isEnemy),
+            isBestiary: false,
+            isPlayerSheet: true,
+            linkedSheetId: sh.id
+          };
+        }
+        const form = dc?.activeForm || {};
+        const split = splitDualElements(form.element || 'Neutro');
+        const el2 = matchCanonicalElement(form.element2) || split.element2 || '';
+        const canonType = DIGIMON_TYPES.find((t) => normalizeText(t) === normalizeText(form.type)) || form.type || 'Livre';
+        return {
+          tokenId: tkId,
+          name: form.name || tk.name || 'Digimon',
+          type: canonType,
+          element: split.element || 'Neutro',
+          element2: el2 === split.element ? '' : el2,
+          armor: dc?.def ?? null,
+          isEnemy: Boolean(tk.isEnemy),
+          isBestiary: false,
+          isPlayerSheet: true,
+          linkedSheetId: sh.id
+        };
+      }
+    }
+
+    // 3. Token customizado / biblioteca de sprites / NPC (tenta casar nome no Catálogo ou Bestiário)
+    const tkNorm = normalizeText(stripAnticorpoXName(tk.name));
+    const catMatch = (catalogs.digimons?.items || []).find((c) => normalizeText(c.name) === tkNorm)
+      || bestiary.find((c) => normalizeText(c.name) === tkNorm);
+    const rawType = tk.digimonType || tk.type || catMatch?.type || 'Livre';
+    const rawElem = tk.element || catMatch?.element || 'Neutro';
+    const elems = splitDualElements(rawElem);
+    const canonType = DIGIMON_TYPES.find((t) => normalizeText(t) === normalizeText(rawType)) || 'Livre';
+    return {
+      tokenId: tkId,
+      name: tk.name || 'Alvo',
+      type: canonType,
+      element: elems.element || 'Neutro',
+      element2: elems.element2 || '',
+      armor: catMatch?.armor ?? null,
+      isEnemy: Boolean(tk.isEnemy),
+      isBestiary: false,
+      isPlayerSheet: false,
+      linkedSheetId: null
+    };
+  }, [bestiary, campaignSheets, sheets, catalogs.digimons]);
+
+  const targetedBoardToken = useMemo(() => {
+    if (!targetedBoardTokenId) return null;
+    const found = activeSceneTokens.find((t) => (t.tokenId || t.id) === targetedBoardTokenId) || null;
+    if (!found || isBoardObjectToken(found)) return null;
+    if (!isGM && found.hidden && (found.isEnemy || found.ownerId !== user?.uid)) return null;
+    return found;
+  }, [activeSceneTokens, targetedBoardTokenId, isGM, user?.uid]);
+
+  const targetedCombatProfile = useMemo(
+    () => (targetedBoardToken ? resolveBoardTokenCombatProfile(targetedBoardToken) : null),
+    [targetedBoardToken, resolveBoardTokenCombatProfile]
+  );
+
+  const getEffectiveTargetForAttacker = useCallback((attackerTokenId = null, attackerSheetId = null) => {
+    if (!targetedCombatProfile) return null;
+    if (attackerTokenId && targetedCombatProfile.tokenId === attackerTokenId) return null;
+    if (attackerSheetId && targetedCombatProfile.linkedSheetId && targetedCombatProfile.linkedSheetId === attackerSheetId) return null;
+    return targetedCombatProfile;
+  }, [targetedCombatProfile]);
+
   const writeVttState = useCallback(async (nextActiveSceneId, nextPlayersCanMove, nextThreatX = undefined) => {
     if (!activeCampaign || !user || !db || !isGM) return false;
     const now = Date.now();
@@ -10387,6 +10565,18 @@ export default function App() {
       xStats.attrs,
       parseNum(creatureInfo?.proficiency, 2)
     );
+    const creatureType = creatureInfo?.type || 'Vírus';
+    const creatureElem = creatureInfo?.element || 'Neutro';
+    const attackerTkId = tokenObj?.tokenId || tokenObj?.id || null;
+    const targetProfile = getEffectiveTargetForAttacker(attackerTkId, null);
+    const targetAdv = buildTargetAdvantageSummary({
+      atkType: creatureType,
+      atkElem: creatureElem,
+      isAnticorpoX: isX,
+      targetProfile,
+      revealDetails: Boolean(isGM || targetProfile?.isPlayerSheet)
+    });
+
     if (kind === 'hit') {
       const parsed = parseBestiaryRollFormula(atk.rollFormula || '1d20+2');
       setHitRollModal({
@@ -10398,12 +10588,11 @@ export default function App() {
         baseCount: parsed.count || 1,
         mode: rollMode || 'normal',
         extraBonus: 0,
+        targetAdvantage: targetAdv,
         saveInfo: saveInfo ? { ...saveInfo, fromEnemy: true, attackName: atk.name, attackerName: monsterName } : null
       });
     } else {
       const parsed = parseDamageFormulaParts(atk.damageFormula || '');
-      const creatureType = creatureInfo?.type || 'Vírus';
-      const creatureElem = creatureInfo?.element || 'Neutro';
       setDamageRollModal({
         source: 'bestiary',
         sourceLabel: `${roleTag} • ${monsterName}`,
@@ -10417,7 +10606,9 @@ export default function App() {
         bossDiceBonus: isBoss ? 1 : 0,
         isBoss,
         pvinCurrent: 0,
-        selectedMod: 0,
+        selectedMod: targetAdv ? targetAdv.total : 0,
+        targetProfile,
+        targetAdvantage: targetAdv,
         saveInfo: saveInfo ? { ...saveInfo, fromEnemy: true, attackName: atk.name, attackerName: monsterName } : null,
         atk: {
           id: atk.id,
@@ -10430,7 +10621,7 @@ export default function App() {
         }
       });
     }
-  }, [rollMode]);
+  }, [rollMode, isGM, getEffectiveTargetForAttacker]);
 
   // Atualiza uma ficha específica diretamente a partir da Mini Ficha no Tabuleiro (somente se for o dono)
   const handleBoardQuickUpdateSheet = useCallback((targetSheet, updater) => {
@@ -10511,6 +10702,15 @@ export default function App() {
       ? [atkElem, spiritElem]
       : null;
 
+    const targetProfile = getEffectiveTargetForAttacker(null, targetSheet.id);
+    const targetAdv = buildTargetAdvantageSummary({
+      atkType: dc.activeForm.type || 'Livre',
+      atkElem,
+      isAnticorpoX: isX,
+      targetProfile,
+      revealDetails: Boolean(isGM || targetProfile?.isPlayerSheet)
+    });
+
     setDamageRollModal({
       source: 'board_sheet',
       sistema: sys,
@@ -10538,10 +10738,12 @@ export default function App() {
         const si = extractSavingThrowInfo(atk, dc.cd, dc.eff, tc.prof);
         return si ? { ...si, fromEnemy: false, attackName: atk.name, attackerName: dc.activeForm.name || 'Digimon' } : null;
       })(),
-      selectedMod: 0,
+      selectedMod: targetAdv ? targetAdv.total : 0,
+      targetProfile,
+      targetAdvantage: targetAdv,
       atk
     });
-  }, [activeCampaign, user, isGM]);
+  }, [activeCampaign, user, isGM, getEffectiveTargetForAttacker]);
 
   const handleBoardUseSheetPower = useCallback((targetSheet, pw, elementOverride = null) => {
     if (!targetSheet || !pw) return;
@@ -10640,6 +10842,15 @@ export default function App() {
     const impAtk = Number(dc.impulsivoAtkBonus) || 0;
     const baseBonus = (Number(dc.eff[attrKey]) || 0) + p + (Number(dc.permBonuses?.atk) || 0) + impAtk;
     const advFlag = tc.archetypeInfo.advFlag;
+    const atkElem = atk.element || dc.activeForm.element || 'Neutro';
+    const targetProfile = getEffectiveTargetForAttacker(null, targetSheet.id);
+    const targetAdv = buildTargetAdvantageSummary({
+      atkType: dc.activeForm.type || 'Livre',
+      atkElem,
+      isAnticorpoX: Boolean(dc.isAnticorpoX),
+      targetProfile,
+      revealDetails: Boolean(isGM || targetProfile?.isPlayerSheet)
+    });
     setHitRollModal({
       title: `Acerto (${dc.activeForm.name}): ${atk.name}`,
       sourceLabel: dc.activeForm.name || 'Digimon',
@@ -10651,12 +10862,13 @@ export default function App() {
       advFlagSource: advFlag?.source || '',
       clearAdvFlagTarget: advFlag ? { sheetId: targetSheet.id, isCampaign: Boolean(targetSheet.campaignId) } : null,
       extraBonus: 0,
+      targetAdvantage: targetAdv,
       saveInfo: (() => {
         const si = extractSavingThrowInfo(atk, dc.cd, dc.eff, p);
         return si ? { ...si, fromEnemy: false, attackName: atk.name, attackerName: dc.activeForm.name || 'Digimon' } : null;
       })()
     });
-  }, [rollMode]);
+  }, [rollMode, isGM, getEffectiveTargetForAttacker]);
 
   const handleUseArchetypeAction = useCallback((action, targetSheetOverride = null) => {
     if (!action) return;
@@ -11537,6 +11749,14 @@ export default function App() {
     const permAtk = Number(digiStats.permBonuses?.atk) || 0;
     const impAtk = Number(digiStats.impulsivoAtkBonus) || 0;
     const advFlag = tamerStats.archetypeInfo?.advFlag;
+    const vttTargetProfile = isVttMode ? getEffectiveTargetForAttacker(null, currentSheet?.id || null) : null;
+    const targetAdv = buildTargetAdvantageSummary({
+      atkType: digiStats.activeForm.type || 'Livre',
+      atkElem: atk.element || digiStats.activeForm.element || 'Neutro',
+      isAnticorpoX: Boolean(digiStats.isAnticorpoX),
+      targetProfile: vttTargetProfile,
+      revealDetails: Boolean(isGM || vttTargetProfile?.isPlayerSheet)
+    });
     setHitRollModal({
       title: `Acerto: ${atk.name}`,
       sourceLabel: digiStats.activeForm.name || 'Digimon',
@@ -11548,6 +11768,7 @@ export default function App() {
       advFlagSource: advFlag?.source || '',
       clearAdvFlagTarget: advFlag ? { sheetId: null, isCampaign: false } : null,
       extraBonus: 0,
+      targetAdvantage: targetAdv,
       saveInfo: (() => {
         const si = extractSavingThrowInfo(atk, digiStats.cd, digiStats.eff, prof);
         return si ? { ...si, fromEnemy: false, attackName: atk.name, attackerName: digiStats.activeForm.name || 'Digimon' } : null;
@@ -11579,6 +11800,7 @@ export default function App() {
       title: modalData.title || 'Acerto',
       total,
       detail: `${modeLabel}: [${rolls.join(', ')}] → ${chosen} ${totalBonus >= 0 ? `+ ${totalBonus}` : `- ${Math.abs(totalBonus)}`}${extraTag}${advTag}${rawTotal < 1 ? ' (Mínimo 1)' : ''}`,
+      targetAdvantage: modalData.targetAdvantage ? { ...modalData.targetAdvantage, phase: 'hit' } : null,
       saveInfo: modalData.saveInfo || null,
       dice3d: { sides, rolls, chosen, bonus: totalBonus, mode }
     });
@@ -11611,10 +11833,20 @@ export default function App() {
       ? [atkElem, spiritElem]
       : null;
 
+    const vttTargetProfile = isVttMode ? getEffectiveTargetForAttacker(null, currentSheet?.id || null) : null;
+    const vttTargetAdv = buildTargetAdvantageSummary({
+      atkType: digiStats.activeForm.type || 'Livre',
+      atkElem,
+      isAnticorpoX: isX,
+      targetProfile: vttTargetProfile,
+      revealDetails: Boolean(isGM || vttTargetProfile?.isPlayerSheet)
+    });
     const hasTargetSet = Boolean(targetType || targetElement || targetElement2);
-    const suggested = hasTargetSet
-      ? calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2, isX).total
-      : 0;
+    const suggested = vttTargetAdv
+      ? vttTargetAdv.total
+      : (hasTargetSet
+          ? calculateAdvantage(digiStats.activeForm.type, atkElem, targetType, targetElement, targetElement2, isX).total
+          : 0);
     setDamageRollModal({
       source: 'main_sheet',
       sistema: currentSistema,
@@ -11640,6 +11872,8 @@ export default function App() {
         return si ? { ...si, fromEnemy: false, attackName: atk.name, attackerName: digiStats.activeForm.name || 'Digimon' } : null;
       })(),
       atk,
+      targetProfile: vttTargetProfile,
+      targetAdvantage: vttTargetAdv,
       selectedMod: Math.max(-2, Math.min(2, suggested))
     });
   };
@@ -11691,11 +11925,16 @@ export default function App() {
       ? `${modalData.monsterName}: ${atk.name}`
       : ((source === 'board_sheet' || source === 'tamer_unarmed') && modalData.sourceLabel ? `${modalData.sourceLabel}: ${atk.name}` : atk.name);
 
+    const loggedTargetAdv = modalData.targetAdvantage
+      ? { ...modalData.targetAdvantage, phase: 'damage', total: mod, label: modOpt.label, short: modOpt.short, tone: modOpt.tone }
+      : null;
+
     if (!hasDice) {
       addLog({
         type: 'power',
         title: `Habilidade: ${titlePrefix} (${atkElem})`,
         detail: `${atk.desc || 'Habilidade de efeito (sem rolagem de dano).'}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        targetAdvantage: loggedTargetAdv,
         saveInfo: modalData.saveInfo || null
       });
       setDamageRollModal(null);
@@ -11773,6 +12012,7 @@ export default function App() {
         title: `Dano (Raspão): ${titlePrefix} (${atkElem})`,
         total: res.total,
         detail: `0 dados rolados (Regra do Dano Mínimo) → Bônus ${formatMod(attrBonus)} = ${res.total} fixo | ${modOpt.label} (${modOpt.short})${bossTag}${bondTag}${fortTag}${spiritPulsoTag}${reDataTag}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        targetAdvantage: loggedTargetAdv,
         saveInfo: modalData.saveInfo || null
       });
     } else {
@@ -11781,6 +12021,7 @@ export default function App() {
         title: `${isCrit ? '⚡ DANO CRÍTICO (2× dados)' : 'Dano'}: ${titlePrefix}${bondPunchOn ? ` + ${bondName.split(' (')[0]}` : ''} (${atkElem})`,
         total: res.total,
         detail: `${res.formula} → [${res.rolls.join(', ')}]${attrBonus !== 0 ? (attrBonus > 0 ? ` + ${attrBonus}` : ` - ${Math.abs(attrBonus)}`) : ''}${isCrit ? ' | ⚡ CRÍTICO (2× dados)' : ''}${bossTag}${bondTag}${fortTag}${spiritPulsoTag}${reDataTag}${mod !== 0 ? ` | ${modOpt.label} (${modOpt.short})` : ' | Neutro'}${xDiceBonus ? ' | Fator-X: +2d' : ''}${isX ? ' | Ignora Resist. Elemental' : ''}${ruinBonus ? ' | Modo Ruína: +2d' : ''}${cost > 0 ? ` | -${cost} PVin` : ''}`,
+        targetAdvantage: loggedTargetAdv,
         saveInfo: modalData.saveInfo || null,
         dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: attrBonus, mode: 'damage' }
       });
@@ -13608,6 +13849,10 @@ export default function App() {
               onBoardQuickUpdateSheet={handleBoardQuickUpdateSheet}
               onOpenCrossCombo={openCrossComboModal}
               onSelectedTokenChange={setSelectedBoardTokenId}
+              targetedTokenId={targetedBoardTokenId}
+              targetedCombatProfile={targetedCombatProfile}
+              onSelectTargetToken={(tkId) => setTargetedBoardTokenId(tkId || null)}
+              onToggleTargetToken={(tkId) => setTargetedBoardTokenId((prev) => (prev === tkId ? null : tkId))}
               onSpendBossDataResistance={handleSpendBossDataResistance}
               equippedTokenFrame={vpetData.equippedTokenFrame || 'none'}
               onBoardOpenFullSheet={(sh) => {
@@ -17847,7 +18092,26 @@ export default function App() {
           spiritPulsoBonus={Number(damageRollModal.spiritPulsoBonus) || 0}
           reDataEligible={Boolean(damageRollModal.reDataEligible)}
           elementOptions={damageRollModal.elementOptions || null}
-          onChangeElement={(el) => setDamageRollModal((prev) => (prev ? { ...prev, digimonElement: el, atk: { ...prev.atk, element: el } } : null))}
+          targetAdvantage={damageRollModal.targetAdvantage || null}
+          onChangeElement={(el) => setDamageRollModal((prev) => {
+            if (!prev) return null;
+            const nextAdv = prev.targetProfile
+              ? buildTargetAdvantageSummary({
+                  atkType: prev.digimonType || 'Livre',
+                  atkElem: el,
+                  isAnticorpoX: Boolean(prev.isAnticorpoX),
+                  targetProfile: prev.targetProfile,
+                  revealDetails: Boolean(isGM || prev.targetProfile?.isPlayerSheet)
+                })
+              : prev.targetAdvantage;
+            return {
+              ...prev,
+              digimonElement: el,
+              atk: { ...prev.atk, element: el },
+              targetAdvantage: nextAdv,
+              selectedMod: nextAdv ? nextAdv.total : prev.selectedMod
+            };
+          })}
           onChangeMod={(mod) => setDamageRollModal((prev) => (prev ? { ...prev, selectedMod: mod } : null))}
           digimonType={damageRollModal.digimonType ?? digiStats.activeForm.type}
           digimonElement={damageRollModal.digimonElement ?? digiStats.activeForm.element}
@@ -18442,6 +18706,37 @@ function RollerPanel({
               )}
               <p className="text-[11px] text-slate-400 mt-1">{item.detail}</p>
 
+              {/* FAIXA DE ALVO MIRADO & VANTAGEM/DESVANTAGEM DE DANO NO CHAT */}
+              {item.targetAdvantage && (() => {
+                const ta = item.targetAdvantage;
+                const toneCls =
+                  ta.tone === 'emerald'
+                    ? 'bg-emerald-950/70 border-emerald-400/60 text-emerald-200'
+                    : ta.tone === 'cyan'
+                      ? 'bg-cyan-950/70 border-cyan-400/55 text-cyan-200'
+                      : ta.tone === 'amber'
+                        ? 'bg-amber-950/70 border-amber-400/55 text-amber-200'
+                        : ta.tone === 'rose'
+                          ? 'bg-rose-950/75 border-rose-400/60 text-rose-200'
+                          : 'bg-slate-900/90 border-slate-700 text-slate-300';
+                const showMeta = Boolean(isGM || ta.targetIsPlayerSheet);
+                const elemText = ta.targetElement2 ? `${ta.targetElement}/${ta.targetElement2}` : ta.targetElement;
+                return (
+                  <div className={`mt-1.5 px-2 py-1.5 rounded-lg border text-[10px] flex items-center justify-between gap-1.5 flex-wrap ${toneCls}`}>
+                    <span className="font-bold flex items-center gap-1 min-w-0">
+                      <Crosshair className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Alvo: <strong>{ta.targetName}</strong></span>
+                      {showMeta && ta.targetType && (
+                        <span className="opacity-75 font-semibold">({ta.targetType} • {elemText})</span>
+                      )}
+                    </span>
+                    <span className="font-black px-1.5 py-0.5 rounded bg-black/35 shrink-0">
+                      {ta.phase === 'hit' ? 'Dano: ' : ''}{ta.label} ({ta.short})
+                    </span>
+                  </div>
+                );
+              })()}
+
               {/* FAIXA INTERATIVA DE TESTE DE RESISTÊNCIA (TR) DA HABILIDADE */}
               {item.saveInfo && (
                 <div className="mt-2 p-2 rounded-lg bg-indigo-950/65 border border-indigo-400/45 space-y-1.5">
@@ -18918,6 +19213,31 @@ function HitRollModal({ modal, onChange, onConfirm, onClose }) {
           </button>
         </div>
 
+        {modal.targetAdvantage && (() => {
+          const ta = modal.targetAdvantage;
+          const cls =
+            ta.tone === 'emerald' ? 'bg-emerald-950/65 border-emerald-400/60 text-emerald-200' :
+            ta.tone === 'cyan' ? 'bg-cyan-950/65 border-cyan-400/55 text-cyan-200' :
+            ta.tone === 'amber' ? 'bg-amber-950/65 border-amber-400/55 text-amber-200' :
+            ta.tone === 'rose' ? 'bg-rose-950/70 border-rose-400/60 text-rose-200' :
+            'bg-slate-950/85 border-slate-700 text-slate-200';
+          const elemTxt = ta.targetElement2 ? `${ta.targetElement}/${ta.targetElement2}` : ta.targetElement;
+          return (
+            <div className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 flex-wrap ${cls}`}>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-bold truncate">
+                  Alvo: <strong>{ta.targetName}</strong>
+                  {ta.revealDetails && <span className="opacity-75 font-semibold"> ({ta.targetType} • {elemTxt})</span>}
+                </span>
+              </div>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-black/35 shrink-0">
+                Dano: {ta.label} ({ta.short})
+              </span>
+            </div>
+          );
+        })()}
+
         {/* 1. Vantagem / Desvantagem */}
         <div className="space-y-1.5">
           <span className="text-[11px] font-bold uppercase text-slate-400">1. Condição da Rolagem (d20)</span>
@@ -19022,7 +19342,7 @@ function DamageRollModal({
   atk, sourceLabel = '', selectedMod, isCritical = false, onToggleCritical,
   bondPunchAvailable = false, bondPunchLabel = 'Soco de Vínculo (+2d6)', bondPunchActive = false, onToggleBondPunch,
   fortalecimentoBonus = 0, spiritPulsoBonus = 0, reDataEligible = false,
-  elementOptions = null, onChangeElement,
+  elementOptions = null, targetAdvantage = null, onChangeElement,
   onChangeMod, digimonType, digimonElement,
   attrBonus, ruinBonus, isAnticorpoX = false, xDiceBonus = 0, bossDiceBonus = 0, isBoss = false, saveInfo = null, effectivePvinCost = undefined,
   pvinCurrent, onConfirm, onClose
@@ -19145,6 +19465,36 @@ function DamageRollModal({
           </div>
         ) : (
           <div className="space-y-2.5">
+            {targetAdvantage && (() => {
+              const ta = targetAdvantage;
+              const cls =
+                ta.tone === 'emerald' ? 'bg-emerald-950/70 border-emerald-400/65 text-emerald-100' :
+                ta.tone === 'cyan' ? 'bg-cyan-950/70 border-cyan-400/60 text-cyan-100' :
+                ta.tone === 'amber' ? 'bg-amber-950/70 border-amber-400/60 text-amber-100' :
+                ta.tone === 'rose' ? 'bg-rose-950/75 border-rose-400/65 text-rose-100' :
+                'bg-slate-950/90 border-slate-700 text-slate-200';
+              const elemTxt = ta.targetElement2 ? `${ta.targetElement}/${ta.targetElement2}` : ta.targetElement;
+              return (
+                <div className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 flex-wrap ${cls}`}>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Crosshair className="w-4 h-4 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-bold truncate">
+                        Alvo Mirado: <strong>{ta.targetName}</strong>
+                        {ta.revealDetails && <span className="opacity-80 font-semibold"> ({ta.targetType} • {elemTxt})</span>}
+                      </div>
+                      <div className="text-[10px] opacity-80">
+                        Calculado automaticamente pelo sistema (você ainda pode ajustar abaixo se precisar).
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-black px-2 py-0.5 rounded-lg bg-black/35 shrink-0">
+                    {ta.label} ({ta.short})
+                  </span>
+                </div>
+              );
+            })()}
+
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wide text-slate-300">
                 Selecione a Vantagem / Desvantagem
@@ -25683,7 +26033,8 @@ function TokenMiniSheet({
   corner = 'left', onToggleCorner, onClose,
   rollMode = 'normal', setRollMode,
   onRollD20, onRollSheetHit, onRollSheetDamage, onUseSheetPower, onUseArchetypeAction, onQuickUpdateSheet, onOpenFullSheet,
-  onRollBestiaryAction, onUpsertToken, onAddLog, onOpenCrossCombo, onSpendBossDataResistance, onAdvanceEndTurn, campaignPlayerCount = 4, showToast
+  onRollBestiaryAction, targetedTokenId = null, targetedCombatProfile = null, targetableTokens = [], onSelectTargetToken,
+  onUpsertToken, onAddLog, onOpenCrossCombo, onSpendBossDataResistance, onAdvanceEndTurn, campaignPlayerCount = 4, showToast
 }) {
   const initialView = token?.linkedKind === 'tamer' ? 'tamer' : 'digimon';
   const [view, setView] = useState(initialView);
@@ -26515,16 +26866,84 @@ function TokenMiniSheet({
                     Você está na <strong>Forma Humana</strong>. Ative <strong>H-Spirit</strong> acima para usar ataques espirituais (ou abra <strong>Núcleo Humano</strong>).
                   </div>
                 )}
+                {onSelectTargetToken && (() => {
+                  const selfTkId = token?.tokenId || token?.id;
+                  const selfSheetId = linkedSheet?.id || null;
+                  const targetOpts = (targetableTokens || []).filter(
+                    (t) => t.id !== selfTkId && (!selfSheetId || t.linkedSheetId !== selfSheetId)
+                  );
+                  const effTarget = (targetedCombatProfile && targetedCombatProfile.tokenId !== selfTkId && (!selfSheetId || targetedCombatProfile.linkedSheetId !== selfSheetId))
+                    ? targetedCombatProfile
+                    : null;
+                  return (
+                    <div className={`rounded-lg border px-2 py-1.5 flex items-center justify-between gap-1.5 ${
+                      effTarget ? 'bg-rose-950/45 border-rose-500/50' : 'bg-slate-950/80 border-slate-800'
+                    }`}>
+                      <span className="text-[10px] font-black text-rose-300 flex items-center gap-1 shrink-0">
+                        <Crosshair className="w-3 h-3" /> Alvo:
+                      </span>
+                      <select
+                        value={effTarget?.tokenId || ''}
+                        onChange={(e) => onSelectTargetToken(e.target.value || null)}
+                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-rose-400 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white outline-none"
+                      >
+                        <option value="">Sem alvo (Alt+Clique no mapa)</option>
+                        {targetOpts.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.isEnemy ? '⚔️ ' : '🛡️ '}{opt.name}
+                          </option>
+                        ))}
+                      </select>
+                      {effTarget && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectTargetToken(null)}
+                          className="p-0.5 rounded bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white shrink-0"
+                          title="Limpar alvo"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
                 {(dc.activeForm.attacks || []).length === 0 ? (
                   <p className="text-[11px] text-slate-500 text-center py-2">Nenhum ataque cadastrado nesta fase.</p>
                 ) : (dc.activeForm.attacks || []).map((atk, idx) => {
                   const atkDesc = String(atk?.desc || '').trim();
                   const atkAction = String(atk?.action || '').trim();
+                  const selfTkId = token?.tokenId || token?.id;
+                  const effTarget = (targetedCombatProfile && targetedCombatProfile.tokenId !== selfTkId && (!linkedSheet?.id || targetedCombatProfile.linkedSheetId !== linkedSheet.id))
+                    ? targetedCombatProfile
+                    : null;
+                  const atkTargetAdv = effTarget
+                    ? buildTargetAdvantageSummary({
+                        atkType: dc.activeForm.type || 'Livre',
+                        atkElem: atk.element || dc.activeForm.element || 'Neutro',
+                        isAnticorpoX: Boolean(dc.isAnticorpoX),
+                        targetProfile: effTarget,
+                        revealDetails: Boolean(isGM || effTarget.isPlayerSheet)
+                      })
+                    : null;
+                  const advChipCls = atkTargetAdv
+                    ? (atkTargetAdv.total >= 2 ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                      : atkTargetAdv.total === 1 ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-200'
+                      : atkTargetAdv.total === -1 ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
+                      : atkTargetAdv.total <= -2 ? 'bg-rose-500/30 border-rose-400/65 text-rose-200'
+                      : 'bg-slate-800 border-slate-700 text-slate-300')
+                    : '';
                   return (
                     <div key={atk.id || idx} className="bg-slate-950/90 border border-slate-800 rounded-xl p-2 space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-white truncate">{atk.name}</div>
+                          <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                            <span className="truncate">{atk.name}</span>
+                            {atkTargetAdv && (
+                              <span className={`text-[9px] font-black px-1.5 py-[1px] rounded border shrink-0 ${advChipCls}`} title={`Contra ${atkTargetAdv.targetName}: ${atkTargetAdv.label} (${atkTargetAdv.short})`}>
+                                {atkTargetAdv.total > 0 ? `+${atkTargetAdv.total}d` : atkTargetAdv.total < 0 ? `${atkTargetAdv.total}d` : 'Neutro'}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[10px] text-slate-400 flex flex-wrap gap-1.5">
                             <span className="font-mono text-cyan-300">{atk.dice}{getAttackXDiceBonus(atk, dc.isAnticorpoX) > 0 ? ' (+2d X)' : ''} + {(atk.attr || 'forca').slice(0, 3).toUpperCase()}</span>
                             <span>• {atk.element || dc.activeForm.element}</span>
@@ -26550,9 +26969,9 @@ function TokenMiniSheet({
                             type="button"
                             onClick={() => onRollSheetDamage?.(linkedSheet, digiIdx, atk)}
                             className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
-                            title="Escolher Vantagem / Desvantagem e rolar Dano"
+                            title={atkTargetAdv ? `Alvo ${atkTargetAdv.targetName}: ${atkTargetAdv.label} (${atkTargetAdv.short})` : 'Escolher Vantagem / Desvantagem e rolar Dano'}
                           >
-                            Dano ±
+                            {atkTargetAdv ? `Dano ${atkTargetAdv.total > 0 ? `+${atkTargetAdv.total}d` : atkTargetAdv.total < 0 ? `${atkTargetAdv.total}d` : '0'}` : 'Dano ±'}
                           </button>
                         </div>
                       </div>
@@ -27433,12 +27852,84 @@ function TokenMiniSheet({
                   {isBoss && <span className="text-amber-300">• +1d Boss</span>}
                   {isX && <span className="text-fuchsia-300">• +2d Especiais X</span>}
                 </div>
+                {onSelectTargetToken && (() => {
+                  const selfTkId = token?.tokenId || token?.id;
+                  const targetOpts = (targetableTokens || []).filter((t) => t.id !== selfTkId);
+                  const effTarget = (targetedCombatProfile && targetedCombatProfile.tokenId !== selfTkId) ? targetedCombatProfile : null;
+                  const bestAdv = effTarget
+                    ? buildTargetAdvantageSummary({
+                        atkType: bestiaryData.type || 'Vírus',
+                        atkElem: bestiaryData.element || 'Neutro',
+                        isAnticorpoX: isX,
+                        targetProfile: effTarget,
+                        revealDetails: true
+                      })
+                    : null;
+                  return (
+                    <div className={`rounded-lg border px-2 py-1.5 space-y-1 ${
+                      effTarget ? 'bg-rose-950/45 border-rose-500/50' : 'bg-slate-950/80 border-slate-800'
+                    }`}>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[10px] font-black text-rose-300 flex items-center gap-1 shrink-0">
+                          <Crosshair className="w-3 h-3" /> Alvo:
+                        </span>
+                        <select
+                          value={effTarget?.tokenId || ''}
+                          onChange={(e) => onSelectTargetToken(e.target.value || null)}
+                          className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-rose-400 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white outline-none"
+                        >
+                          <option value="">Sem alvo (Alt+Clique no mapa)</option>
+                          {targetOpts.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.isEnemy ? '⚔️ ' : '🛡️ '}{opt.name}
+                            </option>
+                          ))}
+                        </select>
+                        {effTarget && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectTargetToken(null)}
+                            className="p-0.5 rounded bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white shrink-0"
+                            title="Limpar alvo"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                      {bestAdv && (
+                        <div className="flex items-center justify-between gap-1 text-[9px] font-bold text-slate-200">
+                          <span className="opacity-80 truncate">{bestAdv.targetType} • {bestAdv.targetElement2 ? `${bestAdv.targetElement}/${bestAdv.targetElement2}` : bestAdv.targetElement}</span>
+                          <span className={`px-1.5 py-[1px] rounded font-black shrink-0 ${
+                            bestAdv.total >= 2 ? 'bg-emerald-500/30 text-emerald-200' :
+                            bestAdv.total === 1 ? 'bg-cyan-500/30 text-cyan-200' :
+                            bestAdv.total === -1 ? 'bg-amber-500/30 text-amber-200' :
+                            bestAdv.total <= -2 ? 'bg-rose-500/35 text-rose-200' :
+                            'bg-slate-800 text-slate-300'
+                          }`}>
+                            {bestAdv.label} ({bestAdv.short})
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 {bestiaryData.attacks.map((atk, atkIdx) => {
                   const cdInfo = getBestiaryAttackCooldownInfo(atk, atkIdx);
                   const cdRem = Number(activeCooldowns[atk.id || atkIdx]) || 0;
                   const isSpecialAtk = isBestiarySpecialAttack(atk, atkIdx);
                   const displayDmg = applyBossDamageFormula(atk.damageFormula, isBoss, isX && isSpecialAtk ? 2 : 0);
                   const si = extractSavingThrowInfo(atk, xStats.cd, xStats.attrs, parseNum(bestiaryData.proficiency, 2));
+                  const selfTkId = token?.tokenId || token?.id;
+                  const effTarget = (targetedCombatProfile && targetedCombatProfile.tokenId !== selfTkId) ? targetedCombatProfile : null;
+                  const bestAtkAdv = effTarget
+                    ? buildTargetAdvantageSummary({
+                        atkType: bestiaryData.type || 'Vírus',
+                        atkElem: bestiaryData.element || 'Neutro',
+                        isAnticorpoX: isX,
+                        targetProfile: effTarget,
+                        revealDetails: true
+                      })
+                    : null;
                   return (
                     <div key={atk.id || atkIdx} className={`bg-slate-950/90 border rounded-xl p-2 space-y-1 ${cdRem > 0 ? 'border-purple-500/45 opacity-80' : 'border-slate-800'}`}>
                       <div className="flex items-start justify-between gap-2">
@@ -27469,9 +27960,9 @@ function TokenMiniSheet({
                             type="button"
                             onClick={() => onRollBestiaryAction?.(token.name, atk, 'damage', bestiaryData, token, atkIdx)}
                             className="px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
-                            title="Escolher Vantagem / Desvantagem e rolar Dano"
+                            title={bestAtkAdv ? `Alvo ${bestAtkAdv.targetName}: ${bestAtkAdv.label} (${bestAtkAdv.short})` : 'Escolher Vantagem / Desvantagem e rolar Dano'}
                           >
-                            Dano ±
+                            {bestAtkAdv ? `Dano ${bestAtkAdv.total > 0 ? `+${bestAtkAdv.total}d` : bestAtkAdv.total < 0 ? `${bestAtkAdv.total}d` : '0'}` : 'Dano ±'}
                           </button>
                         </div>
                       </div>
@@ -27640,7 +28131,7 @@ function TacticalBoard({
   onAddBoardLog,
   rollMode = 'normal', setRollMode,
   onBoardRollD20, onBoardRollSheetHit, onBoardRollSheetDamage, onBoardUseSheetPower, onBoardUseArchetypeAction, onBoardQuickUpdateSheet, onBoardOpenFullSheet,
-  onOpenCrossCombo, onSelectedTokenChange, onSpendBossDataResistance, equippedTokenFrame = 'none',
+  onOpenCrossCombo, onSelectedTokenChange, targetedTokenId = null, targetedCombatProfile = null, onSelectTargetToken, onToggleTargetToken, onSpendBossDataResistance, equippedTokenFrame = 'none',
   onUpdateConfig, onUpdateFog, onCreateScene, onSelectScene, onRenameScene, onDeleteScene,
   boardAssets = [], onUpsertAsset, onDeleteAsset,
   onUpsertToken, onDeleteToken, onExitBoard, onCopyCode,
@@ -28132,6 +28623,17 @@ function TacticalBoard({
     }
     return true;
   }, [isGM, user?.uid]);
+
+  const handleToggleTargetWithToast = useCallback((tkObj) => {
+    if (!tkObj || isBoardObjectToken(tkObj) || !onToggleTargetToken) return;
+    const tkId = tkObj.tokenId || tkObj.id;
+    const wasTargeted = targetedTokenId === tkId;
+    onToggleTargetToken(tkId);
+    showToast?.(
+      wasTargeted ? '🎯 Alvo desmarcado.' : `🎯 Alvo mirado: ${tkObj.name || 'Alvo'}`,
+      'info'
+    );
+  }, [onToggleTargetToken, targetedTokenId, showToast]);
 
   const isTokenAllowedInTurn = useCallback((tk) => {
     if (!tk) return false;
@@ -30133,8 +30635,25 @@ function TacticalBoard({
           )}
         </div>
 
-        {/* Direita: Zoom + Ajustar + Chat */}
+        {/* Direita: Alvo Mirado + Zoom + Ajustar + Chat */}
         <div className="flex items-center gap-1.5">
+          {targetedCombatProfile && (
+            <div
+              className="inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg bg-rose-600/25 border border-rose-400/70 text-rose-100 text-[11px] font-black shadow-sm max-w-[175px]"
+              title="Alvo atual para cálculo automático de vantagem/desvantagem (Alt+Clique em um token para trocar)"
+            >
+              <Crosshair className="w-3.5 h-3.5 text-rose-400 shrink-0 animate-pulse" />
+              <span className="truncate">{targetedCombatProfile.name}</span>
+              <button
+                type="button"
+                onClick={() => onSelectTargetToken?.(null)}
+                className="p-0.5 rounded hover:bg-rose-500/40 text-rose-200 hover:text-white shrink-0"
+                title="Desmarcar alvo"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
           <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
             <button
               type="button"
@@ -30460,32 +30979,49 @@ function TacticalBoard({
                             )}
                           </div>
 
-                          {isGM && (
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              {rawLiveTk && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const nextHidden = !rawLiveTk.hidden;
-                                    onUpsertToken({ ...rawLiveTk, hidden: nextHidden });
-                                    showToast(
-                                      nextHidden
-                                        ? `👁️‍🗨️ "${liveTk?.name || entry.name}" oculto em Furtividade.`
-                                        : `👁️ "${liveTk?.name || entry.name}" revelado no mapa!`,
-                                      'info'
-                                    );
-                                  }}
-                                  className={`p-0.5 rounded transition shrink-0 ${
-                                    rawLiveTk.hidden
-                                      ? 'text-indigo-300 bg-indigo-500/25 hover:bg-indigo-500/40'
-                                      : 'text-slate-500 hover:text-indigo-300 opacity-60 group-hover:opacity-100'
-                                  }`}
-                                  title={rawLiveTk.hidden ? 'Revelar token no mapa' : 'Ocultar token em Furtividade'}
-                                >
-                                  {rawLiveTk.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                </button>
-                              )}
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {rawLiveTk && !isBoardObjectToken(rawLiveTk) && onToggleTargetToken && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleTargetWithToast(liveTk || rawLiveTk);
+                                }}
+                                className={`p-0.5 rounded transition shrink-0 ${
+                                  targetedTokenId === (rawLiveTk.tokenId || rawLiveTk.id)
+                                    ? 'text-rose-200 bg-rose-600/60 ring-1 ring-rose-300'
+                                    : 'text-slate-500 hover:text-rose-300 opacity-65 group-hover:opacity-100'
+                                }`}
+                                title={targetedTokenId === (rawLiveTk.tokenId || rawLiveTk.id) ? 'Desmarcar como Alvo' : 'Mirar como Alvo (calcula vantagem/desvantagem automática)'}
+                              >
+                                <Crosshair className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {isGM && rawLiveTk && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const nextHidden = !rawLiveTk.hidden;
+                                  onUpsertToken({ ...rawLiveTk, hidden: nextHidden });
+                                  showToast(
+                                    nextHidden
+                                      ? `👁️‍🗨️ "${liveTk?.name || entry.name}" oculto em Furtividade.`
+                                      : `👁️ "${liveTk?.name || entry.name}" revelado no mapa!`,
+                                    'info'
+                                  );
+                                }}
+                                className={`p-0.5 rounded transition shrink-0 ${
+                                  rawLiveTk.hidden
+                                    ? 'text-indigo-300 bg-indigo-500/25 hover:bg-indigo-500/40'
+                                    : 'text-slate-500 hover:text-indigo-300 opacity-60 group-hover:opacity-100'
+                                }`}
+                                title={rawLiveTk.hidden ? 'Revelar token no mapa' : 'Ocultar token em Furtividade'}
+                              >
+                                {rawLiveTk.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                              </button>
+                            )}
+                            {isGM && (
                               <button
                                 type="button"
                                 onClick={(e) => { e.stopPropagation(); handleRemoveInitEntry(entry.tokenId); }}
@@ -30494,8 +31030,8 @@ function TacticalBoard({
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
 
                         {/* Condições do combatente */}
@@ -31662,6 +32198,7 @@ function TacticalBoard({
               const isDragging = dragState?.tokenId === tkKey && dragState.moved;
               const isResizingThis = resizeState?.tokenId === tkKey;
               const isSelected = selectedTokenId === tkKey;
+              const isTargeted = Boolean(targetedTokenId && targetedTokenId === tkKey);
               const isActiveTurn = Boolean(activeTurnTokenId && activeTurnTokenId === tkKey);
               const tokenCondState = getEffectiveTokenConditionState(rawTk);
               const tokenConditions = tokenCondState.conditions;
@@ -31787,6 +32324,12 @@ function TacticalBoard({
                 <div
                   onPointerDown={(e) => {
                     if (e.button === 1 || e.button === 2 || spacePressedRef.current || tool === 'pan' || e.shiftKey) return;
+                    if (e.altKey && !isObjectToken && onToggleTargetToken) {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      handleToggleTargetWithToast(tk);
+                      return;
+                    }
                     if (tool !== 'move') return;
                     e.stopPropagation();
                     if (!canDragToken(tk)) {
@@ -31949,6 +32492,16 @@ function TacticalBoard({
                         </span>
                       )}
                     </div>
+                  )}
+
+                  {/* MIRA VISUAL DO ALVO SELECIONADO (JOGADOR & MESTRE) */}
+                  {isTargeted && (
+                    <>
+                      <div className="pointer-events-none absolute -inset-1.5 rounded-2xl border-2 border-rose-500/90 shadow-[0_0_18px_rgba(244,63,94,0.75)] animate-pulse z-20" />
+                      <div className={`pointer-events-none absolute ${isActiveTurn ? '-top-9' : (isBossToken || isXToken ? '-top-9' : '-top-5')} left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full bg-rose-600 border border-rose-200 text-[8px] font-black text-white whitespace-nowrap shadow-lg z-30 flex items-center gap-0.5`}>
+                        <Crosshair className="w-2.5 h-2.5" /> ALVO
+                      </div>
+                    </>
                   )}
 
                   {/* DESTAQUE DOURADO DO TURNO ATUAL NA INICIATIVA */}
@@ -32359,6 +32912,13 @@ function TacticalBoard({
               onBoardOpenFullSheet?.(sh);
             }}
             onRollBestiaryAction={onRollBestiaryAction}
+            targetedTokenId={targetedTokenId}
+            targetedCombatProfile={targetedCombatProfile}
+            targetableTokens={tokens
+              .map((rawT) => getLiveTokenView(rawT))
+              .filter((t) => !isBoardObjectToken(t) && canSeeToken(t) && (isGM || isTokenRevealedInFog(t)))
+              .map((t) => ({ id: t.tokenId || t.id, name: t.name || 'Combatente', isEnemy: Boolean(t.isEnemy), linkedSheetId: t.linkedSheetId || null }))}
+            onSelectTargetToken={onSelectTargetToken}
             onUpsertToken={onUpsertToken}
             onAddLog={onAddBoardLog}
             onOpenCrossCombo={onOpenCrossCombo}
@@ -32432,6 +32992,26 @@ function TacticalBoard({
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
+                {!isSelectedObject && onToggleTargetToken && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTargetWithToast(liveSelectedToken)}
+                    title={
+                      targetedTokenId === (selectedToken.tokenId || selectedToken.id)
+                        ? 'Este token está marcado como seu Alvo (clique para remover ou Alt+Clique em outro token)'
+                        : 'Marcar este token como Alvo para calcular vantagem/desvantagem automática nos ataques (atalho: Alt+Clique)'
+                    }
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-black flex items-center gap-1 transition ${
+                      targetedTokenId === (selectedToken.tokenId || selectedToken.id)
+                        ? 'bg-rose-600 border-rose-300 text-white shadow shadow-rose-950/70'
+                        : 'bg-rose-950/55 hover:bg-rose-900/70 border-rose-500/45 text-rose-200'
+                    }`}
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>{targetedTokenId === (selectedToken.tokenId || selectedToken.id) ? 'Alvo Ativo' : 'Mirar Alvo'}</span>
+                  </button>
+                )}
+
                 {!isSelectedObject && (
                   <button
                     type="button"
@@ -33048,6 +33628,17 @@ function TacticalBoard({
                       const isSpecial = isBestiarySpecialAttack(atk, atkIdx);
                       const effDmg = applyBossDamageFormula(atk.damageFormula, Boolean(selectedToken.bossData?.isBoss), selX && isSpecial ? 2 : 0);
                       const extraDiceCount = (selectedToken.bossData?.isBoss ? 1 : 0) + (selX && isSpecial ? 2 : 0);
+                      const selfSelId = selectedToken.tokenId || selectedToken.id;
+                      const statTarget = (targetedCombatProfile && targetedCombatProfile.tokenId !== selfSelId) ? targetedCombatProfile : null;
+                      const statTargetAdv = statTarget
+                        ? buildTargetAdvantageSummary({
+                            atkType: selectedTokenBestiary.type || 'Vírus',
+                            atkElem: selectedTokenBestiary.element || 'Neutro',
+                            isAnticorpoX: selX,
+                            targetProfile: statTarget,
+                            revealDetails: true
+                          })
+                        : null;
                       return (
                       <div key={atk.id} className="bg-slate-900/90 border border-slate-800 rounded-lg p-2 flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
@@ -33076,9 +33667,11 @@ function TacticalBoard({
                             type="button"
                             onClick={() => onRollBestiaryAction?.(selectedToken.name, atk, 'damage', selectedTokenBestiary, selectedToken, atkIdx)}
                             className="px-2.5 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10px] font-bold"
-                            title="Abre seletor de Vantagem / Desvantagem antes de rolar o dano"
+                            title={statTargetAdv ? `Alvo ${statTargetAdv.targetName}: ${statTargetAdv.label} (${statTargetAdv.short})` : 'Abre seletor de Vantagem / Desvantagem antes de rolar o dano'}
                           >
-                            Dano ±{extraDiceCount > 0 ? ` (+${extraDiceCount}d)` : ''}
+                            {statTargetAdv
+                              ? `Dano (${statTargetAdv.total > 0 ? `+${statTargetAdv.total}d` : statTargetAdv.total < 0 ? `${statTargetAdv.total}d` : '0'})`
+                              : `Dano ±${extraDiceCount > 0 ? ` (+${extraDiceCount}d)` : ''}`}
                           </button>
                         </div>
                       </div>
