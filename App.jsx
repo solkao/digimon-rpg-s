@@ -8498,6 +8498,20 @@ export default function App() {
     }
   });
   const [activeDiceAnim, setActiveDiceAnim] = useState(null);
+  const [activeEvoAnim, setActiveEvoAnim] = useState(null);
+  const [evoSoundEnabled, setEvoSoundEnabled] = useState(() => {
+    try {
+      const saved = localStorage.getItem('digimon_rpg_s_evo_sound_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const evoSoundEnabledRef = useRef(evoSoundEnabled);
+  useEffect(() => {
+    evoSoundEnabledRef.current = evoSoundEnabled;
+    try { localStorage.setItem('digimon_rpg_s_evo_sound_v1', String(evoSoundEnabled)); } catch {}
+  }, [evoSoundEnabled]);
 
   // Modais
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -8533,6 +8547,7 @@ export default function App() {
   const [selectedBoardTokenId, setSelectedBoardTokenId] = useState(null);
   const [targetedBoardTokenId, setTargetedBoardTokenId] = useState(null);
   const [confirmedCrossComboIds, setConfirmedCrossComboIds] = useState(() => ({}));
+  const [appliedDamageMap, setAppliedDamageMap] = useState({});
   const [confirmModal, setConfirmModal] = useState(null);
   const [toast, setToast] = useState(null);
   const [newCsvUrlInput, setNewCsvUrlInput] = useState('');
@@ -8639,6 +8654,14 @@ export default function App() {
         ...fullEntry,
         actorName: ctx.campaignId ? ctx.actorName : (entry.actorName || ctx.actorName),
         isGM: Boolean(ctx.isGM)
+      });
+    }
+    if (entry.evoAnim) {
+      animatedRollIdsRef.current.add(fullEntry.id);
+      setActiveEvoAnim({
+        id: fullEntry.id,
+        actorName: ctx.campaignId ? ctx.actorName : (entry.actorName || ctx.actorName),
+        ...entry.evoAnim
       });
     }
 
@@ -9013,6 +9036,10 @@ export default function App() {
       setCommunityDbStatus('local');
       return;
     }
+    const shouldListenCommunity =
+      communityShowcaseModalOpen ||
+      (!activeCampaignId && (activeTab === 'home' || activeTab === 'community' || activeTab === 'vpet'));
+    if (!shouldListenCommunity) return;
     const colRef = collection(db, 'artifacts', appId, 'communityDigimons');
     const unsub = onSnapshot(
       colRef,
@@ -9077,7 +9104,7 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, [user]);
+  }, [user, activeCampaignId, activeTab, communityShowcaseModalOpen]);
 
   const activeCampaign = useMemo(
     () => campaigns.find((c) => c.id === activeCampaignId) || null,
@@ -9485,6 +9512,10 @@ export default function App() {
           if (newest.dice3d && isFresh && !animatedRollIdsRef.current.has(newest.id)) {
             animatedRollIdsRef.current.add(newest.id);
             setActiveDiceAnim(newest);
+          }
+          if (newest.evoAnim && isFresh && !animatedRollIdsRef.current.has(newest.id)) {
+            animatedRollIdsRef.current.add(newest.id);
+            setActiveEvoAnim({ ...newest.evoAnim, id: newest.id, actorName: newest.actorName });
           }
         }
 
@@ -9938,7 +9969,7 @@ export default function App() {
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(() => {
       flushPendingSave();
-    }, 250);
+    }, 900);
   }, [flushPendingSave]);
 
   const updateSheet = useCallback((updater) => {
@@ -13113,6 +13144,89 @@ export default function App() {
     showToast(`Resistência de Dados usada (${nextCur}/${max})!`, 'success');
   }, [isGM, handleUpsertBoardToken, addLog, showToast]);
 
+  // Botão 1-clique no Chat para o Mestre causar dano direto no token selecionado no tabuleiro
+  const handleApplyDamageFromChat = useCallback((logItem, multiplier = 1) => {
+    if (!isGM) return;
+    if (!selectedBoardToken) {
+      showToast('Selecione um token no tabuleiro para aplicar o dano!', 'info');
+      return;
+    }
+    const rawDmg = Math.max(0, Math.floor(Number(logItem?.total) || 0));
+    if (rawDmg <= 0) return;
+    const finalDmg = Math.max(1, Math.floor(rawDmg * multiplier));
+    const linkedSh = selectedBoardToken.linkedSheetId
+      ? campaignSheets.find((s) => s.id === selectedBoardToken.linkedSheetId)
+      : null;
+
+    if (linkedSh) {
+      handleBoardQuickUpdateSheet(linkedSh, (s) => {
+        const sys = getEntitySistema(s);
+        if (sys === SISTEMA_FRONTIER) {
+          const d = s.digimons?.[0];
+          const dc = computeDigimonCalc(d, s.tamer, null, null, SISTEMA_FRONTIER);
+          if (!d || dc.isHumanForm) {
+            let rem = finalDmg;
+            let nextTemp = Math.max(0, Number(s.tamer.hpTemp) || 0);
+            if (nextTemp > 0) { const ab = Math.min(nextTemp, rem); nextTemp -= ab; rem -= ab; }
+            const nextHp = Math.max(0, (Number(s.tamer.hpCurrent) || 0) - rem);
+            return { ...s, tamer: { ...s.tamer, hpCurrent: nextHp, hpTemp: nextTemp } };
+          }
+          let rem = finalDmg;
+          let nextTemp = Math.max(0, Number(d.hpTemp) || 0);
+          if (nextTemp > 0) { const ab = Math.min(nextTemp, rem); nextTemp -= ab; rem -= ab; }
+          let nextHp = Math.max(0, (Number(d.hpCurrent ?? dc.hpMax)) - rem);
+          let nextStage = d.stage;
+          let nextConds = Array.isArray(s.tamer.conditions) ? [...s.tamer.conditions] : [];
+          if (nextHp <= 0 && d.stage !== 'forma_humana') {
+            nextHp = 0;
+            nextStage = 'forma_humana';
+            if (!nextConds.some((c) => normalizeText(c).includes('CAIDO'))) nextConds.push('Caído');
+            if (!nextConds.some((c) => normalizeText(c).includes('EXAUSTO'))) nextConds.push('Exausto');
+          }
+          const nextDigis = [...s.digimons];
+          nextDigis[0] = { ...d, stage: nextStage, hpCurrent: nextHp, hpTemp: nextTemp };
+          return { ...s, tamer: { ...s.tamer, conditions: nextConds }, digimons: nextDigis };
+        }
+        if (selectedBoardToken.linkedKind === 'tamer') {
+          let rem = finalDmg;
+          let nextTemp = Math.max(0, Number(s.tamer.hpTemp) || 0);
+          if (nextTemp > 0) { const ab = Math.min(nextTemp, rem); nextTemp -= ab; rem -= ab; }
+          const nextHp = Math.max(0, (Number(s.tamer.hpCurrent) || 0) - rem);
+          return { ...s, tamer: { ...s.tamer, hpCurrent: nextHp, hpTemp: nextTemp } };
+        }
+        const dIdx = Number(selectedBoardToken.linkedDigimonIdx) || 0;
+        const nextDigis = [...(s.digimons || [])];
+        const cur = nextDigis[dIdx] || nextDigis[0];
+        if (!cur) return s;
+        const dc = computeDigimonCalc(cur, s.tamer);
+        let rem = finalDmg;
+        let nextTemp = Math.max(0, Number(cur.hpTemp) || 0);
+        const hadTemp = nextTemp > 0;
+        if (nextTemp > 0) { const ab = Math.min(nextTemp, rem); nextTemp -= ab; rem -= ab; }
+        const nextHp = Math.max(0, (Number(cur.hpCurrent ?? dc.hpMax)) - rem);
+        let nextMode = cur.mode;
+        let nextStage = cur.stage;
+        if (cur.mode === 'armor' && hadTemp && nextTemp === 0) {
+          nextMode = 'normal';
+          nextStage = 'novato';
+        }
+        nextDigis[dIdx] = { ...cur, mode: nextMode, stage: nextStage, hpCurrent: nextHp, hpTemp: nextTemp };
+        return { ...s, digimons: nextDigis };
+      });
+    } else {
+      let rem = finalDmg;
+      let nextTemp = Math.max(0, Number(selectedBoardToken.hpTemp) || 0);
+      if (nextTemp > 0) { const ab = Math.min(nextTemp, rem); nextTemp -= ab; rem -= ab; }
+      const nextHp = Math.max(0, (Number(selectedBoardToken.hp ?? selectedBoardToken.hpMax ?? 0)) - rem);
+      handleUpsertBoardToken({ ...selectedBoardToken, hp: nextHp, hpTemp: nextTemp });
+    }
+    setAppliedDamageMap((prev) => ({
+      ...prev,
+      [logItem.id]: [...(prev[logItem.id] || []), `${selectedBoardToken.name} (-${finalDmg})`]
+    }));
+    showToast(`💥 -${finalDmg} PV aplicado em ${selectedBoardToken.name}!`, 'success');
+  }, [isGM, selectedBoardToken, campaignSheets, handleBoardQuickUpdateSheet, handleUpsertBoardToken, showToast]);
+
   // Botão 1-clique no Chat para rolar o Teste de Resistência (Mestre ou Jogador)
   const handleRollSavingThrowFromChat = useCallback((logItem) => {
     const si = logItem?.saveInfo;
@@ -13258,6 +13372,7 @@ export default function App() {
       dice3d: { sides: 20, rolls: [r1, r2], chosen, bonus, mode: 'adv' }
     });
     if (window.innerWidth < 1024) setMobileRollerOpen(true);
+    return { r1, r2, chosen, bonus, total, isCrit, isFail };
   }, [addLog]);
 
   // Executa o Dano Unificado do Cross-Combo (1 Líder + 1 a 5 Suportes, dados mistos + Nd6 + atributo do Líder + Reações Químicas + PVin)
@@ -13940,10 +14055,14 @@ export default function App() {
       };
     });
     const formName = digimon.forms[stageId]?.name || st.short;
+    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+    const fromRawImg = getDigimonEvolutionToken(digimon, null, SISTEMA_LIVRO1) || digiStats.activeForm?.photo || '';
+    const toRawImg = getDigimonEvolutionToken(digimon, stageId, SISTEMA_LIVRO1) || digimon.forms?.[stageId]?.photo || '';
     addLog({
       type: 'evo',
       title: `DIGIEVOLUÇÃO: ${formName}!`,
-      detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${autoEvoCost && st.healOnEvo ? ` | Cura de Batalha +${st.healOnEvo} PV` : ''}`
+      detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${autoEvoCost && st.healOnEvo ? ` | Cura de Batalha +${st.healOnEvo} PV` : ''}`,
+      evoAnim: stageId !== 'bebe2' ? { fromName: digiStats.activeForm?.name || 'Digimon', fromPhoto: safeEvoImg(fromRawImg), toName: formName, toPhoto: safeEvoImg(toRawImg), isPixelFrom: Boolean(digimon.tokenPixelated !== false), isPixelTo: Boolean(digimon.tokenPixelated !== false), stageLabel: st.short } : null
     });
     showToast(`Forma alterada para ${formName}!`, 'success');
   };
@@ -14033,10 +14152,13 @@ export default function App() {
       };
     });
     const label = mode === 'armor' ? `Armor: ${digimon.armor.name}` : mode === 'jogress' ? `Jogress: ${digimon.jogress.name}` : `Burst Mode: ${digimon.burst.name}`;
+    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+    const toModeObj = mode === 'armor' ? digimon.armor : mode === 'jogress' ? digimon.jogress : digimon.burst;
     addLog({
       type: 'evo',
       title: `TRANSFORMAÇÃO ESPECIAL: ${label}!`,
-      detail: `${cost > 0 ? `-${cost} PVin` : 'Custo livre'}${mode === 'armor' ? ` | +${digimon.armor.pvt} PVT` : ''}${mode === 'burst' ? ` | +${digimon.burst.pvt} PVT & Condições Limpas` : ''}`
+      detail: `${cost > 0 ? `-${cost} PVin` : 'Custo livre'}${mode === 'armor' ? ` | +${digimon.armor.pvt} PVT` : ''}${mode === 'burst' ? ` | +${digimon.burst.pvt} PVT & Condições Limpas` : ''}`,
+      evoAnim: { fromName: digiStats.activeForm?.name || 'Digimon', fromPhoto: safeEvoImg(getDigimonEvolutionToken(digimon, null, SISTEMA_LIVRO1) || digiStats.activeForm?.photo || ''), toName: toModeObj?.name || label, toPhoto: safeEvoImg(getDigimonEvolutionToken(digimon, mode, SISTEMA_LIVRO1) || toModeObj?.photo || ''), isPixelFrom: Boolean(digimon.tokenPixelated !== false), isPixelTo: Boolean(digimon.tokenPixelated !== false), stageLabel: mode.toUpperCase() }
     });
     showToast(`${label} ativado!`, 'success');
   };
@@ -14098,10 +14220,12 @@ export default function App() {
     const formName = targetStageId === 'forma_humana'
       ? `${tamer.name || 'Guerreiro'} (Forma Humana)`
       : (digimon.forms?.[targetStageId]?.name || st.short);
+    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
     addLog({
       type: 'evo',
       title: targetStageId === 'forma_humana' ? `REVERSÃO: ${formName}` : `EVOLUÇÃO ESPIRITUAL: ${formName}!`,
-      detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healApplied > 0 ? ` | Cura de Evolução +${healApplied} PV (1x/combate)` : ''}${targetStageId === 'forma_humana' ? ' | PV Espiritual preservado' : ''}`
+      detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healApplied > 0 ? ` | Cura de Evolução +${healApplied} PV (1x/combate)` : ''}${targetStageId === 'forma_humana' ? ' | PV Espiritual preservado' : ''}`,
+      evoAnim: targetStageId !== 'forma_humana' ? { fromName: digiStats.activeForm?.name || tamer.name || 'Guerreiro', fromPhoto: safeEvoImg(getDigimonEvolutionToken(digimon, null, SISTEMA_FRONTIER) || digiStats.activeForm?.photo || tamer.photo || ''), toName: formName, toPhoto: safeEvoImg(getDigimonEvolutionToken(digimon, targetStageId, SISTEMA_FRONTIER) || digimon.forms?.[targetStageId]?.photo || ''), isPixelFrom: Boolean(digimon.tokenPixelated !== false), isPixelTo: Boolean(digimon.tokenPixelated !== false), stageLabel: st.short } : null
     });
     showToast(`Forma alterada para ${formName}!`, 'success');
   };
@@ -14157,10 +14281,12 @@ export default function App() {
     });
 
     const targetName = digimon.forms?.[targetStage]?.name || (targetStage === 'b_spirit' ? 'B-Spirit' : 'H-Spirit');
+    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
     addLog({
       type: 'evo',
       title: `SLIDE EVOLUTION → ${targetName}!`,
-      detail: `${targetStage === 'b_spirit' ? 'H-Spirit → B-Spirit' : 'B-Spirit → H-Spirit'} | ${cost > 0 ? `-${cost} PVin` : '0 PVin (Maestria)'}${healApplied > 0 ? ' | +20 PV (1x/combate)' : ' | PV Espiritual mantido'}`
+      detail: `${targetStage === 'b_spirit' ? 'H-Spirit → B-Spirit' : 'B-Spirit → H-Spirit'} | ${cost > 0 ? `-${cost} PVin` : '0 PVin (Maestria)'}${healApplied > 0 ? ' | +20 PV (1x/combate)' : ' | PV Espiritual mantido'}`,
+      evoAnim: { fromName: digiStats.activeForm?.name || 'Espírito', fromPhoto: safeEvoImg(getDigimonEvolutionToken(digimon, null, SISTEMA_FRONTIER) || digiStats.activeForm?.photo || ''), toName: targetName, toPhoto: safeEvoImg(getDigimonEvolutionToken(digimon, targetStage, SISTEMA_FRONTIER) || digimon.forms?.[targetStage]?.photo || ''), isPixelFrom: Boolean(digimon.tokenPixelated !== false), isPixelTo: Boolean(digimon.tokenPixelated !== false), stageLabel: 'SLIDE EVOLUTION' }
     });
     showToast(`Slide Evolution para ${targetName}!`, 'success');
   };
@@ -14675,6 +14801,14 @@ export default function App() {
         <Dice3DOverlay
           roll={activeDiceAnim}
           onClose={() => setActiveDiceAnim(null)}
+        />
+      )}
+      {activeEvoAnim && (
+        <DigievolutionOverlay
+          evo={activeEvoAnim}
+          soundEnabled={evoSoundEnabled}
+          onToggleSound={() => setEvoSoundEnabled((prev) => !prev)}
+          onClose={() => setActiveEvoAnim(null)}
         />
       )}
 
@@ -17836,7 +17970,8 @@ export default function App() {
                   </div>
                 </section>
 
-                <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-4 space-y-2">
+                <section className="bg-slate-900/80 border border-cyan-500/30 rounded-2xl p-4 space-y-2.5">
+                  {/* PATCH1_PLUGINS_OK */}
                   <h2 className="text-sm font-bold uppercase text-cyan-400 flex items-center gap-2"><Sparkles className="w-4 h-4" /> {isFrontier ? 'Plug-in Ativo (Chip de Código)' : 'Plug-in Ativo (Card Slash)'}</h2>
                   <div className="flex gap-2">
                     <input type="text" placeholder="Nenhum Plug-in ativo..." value={currentSheet.inventory.activePlugin} onChange={(e) => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, activePlugin: e.target.value } }))} className="flex-1 bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-xs text-cyan-200 outline-none" />
@@ -17844,6 +17979,72 @@ export default function App() {
                       <button onClick={() => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, activePlugin: '' } }))} className="px-2.5 rounded-xl bg-slate-800 text-xs">Limpar</button>
                     )}
                   </div>
+                  {(() => {
+                    const bagPlugins = (currentSheet.inventory.items || []).filter((it) => (Number(it.qty) || 0) > 0 && (normalizeText(it.category).includes('PLUG') || normalizeText(it.name).includes('PLUG')));
+                    if (bagPlugins.length === 0) {
+                      return <p className="text-[11px] text-slate-500">Nenhum Plug-in na mochila. Compre ou adicione na Loja para ativar em 1 clique.</p>;
+                    }
+                    return (
+                      <div className="pt-1.5 border-t border-slate-800/80 space-y-1.5">
+                        <span className="text-[10px] font-black uppercase text-cyan-300/90 block">Plug-ins na Mochila (1 Clique)</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {bagPlugins.map((pl) => (
+                            <button
+                              key={pl.id}
+                              type="button"
+                              onClick={() => {
+                                const dNorm = normalizeText(`${pl.name} ${pl.desc}`);
+                                const isPvinPl = /\bPVIN\b/.test(dNorm);
+                                const isCartas = tamerStats.archetypeInfo?.id === 'cartas';
+                                if (isPvinPl) {
+                                  const parts = parseDamageFormulaParts(pl.desc || '');
+                                  const rolled = parts.hasDice ? parseAndRollDice(parts.dice, 0, parts.bonus) : null;
+                                  const gain = rolled ? rolled.total : Math.max(1, parts.bonus || 1);
+                                  updateSheet((s) => ({
+                                    ...s,
+                                    tamer: { ...s.tamer, pvinCurrent: Math.min(tamerStats.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + gain) },
+                                    inventory: {
+                                      ...s.inventory,
+                                      items: s.inventory.items.map((x) => (x.id === pl.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
+                                    }
+                                  }));
+                                  addLog({
+                                    type: 'power',
+                                    title: `⚡ Plug-in Ativado: ${pl.name}`,
+                                    total: gain,
+                                    detail: rolled ? `Recuperou +${gain} PVin (${rolled.formula} → [${rolled.rolls.join(', ')}]${parts.bonus ? ` + ${parts.bonus}` : ''})` : `Recuperou +${gain} PVin — ${pl.desc || ''}`,
+                                    dice3d: rolled ? { sides: rolled.sides || 4, rolls: rolled.rolls, bonus: parts.bonus, mode: 'quick' } : undefined
+                                  });
+                                  showToast(`⚡ ${pl.name}: +${gain} PVin!`, 'success');
+                                  return;
+                                }
+                                const activeText = pl.desc ? `${pl.name} — ${pl.desc}` : pl.name;
+                                updateSheet((s) => ({
+                                  ...s,
+                                  inventory: {
+                                    ...s.inventory,
+                                    activePlugin: activeText,
+                                    items: s.inventory.items.map((x) => (x.id === pl.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
+                                  }
+                                }));
+                                addLog({
+                                  type: 'power',
+                                  title: `⚡ Plug-in Ativado (${tamer.name}): ${pl.name}`,
+                                  detail: `${pl.desc || 'Ativado no Digivice.'}${isCartas ? ' | 🃏 O Domador de Cartas: +1 rodada OU +1 bônus numérico (1x/combate)!' : ''}`
+                                });
+                                showToast(`⚡ Plug-in "${pl.name}" ativado!${isCartas ? ' (Bônus Domador de Cartas disponível)' : ''}`, 'success');
+                              }}
+                              title={pl.desc || pl.name}
+                              className="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-500 border border-cyan-400/50 text-cyan-100 hover:text-slate-950 text-[11px] font-black transition flex items-center gap-1"
+                            >
+                              <span>⚡ {pl.name}</span>
+                              <span className="opacity-80 font-mono">({Math.max(1, Number(pl.qty) || 1)}x)</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </section>
               </div>
 
@@ -17997,48 +18198,93 @@ export default function App() {
                               +
                             </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateSheet((s) => ({
-                                ...s,
-                                inventory: {
-                                  ...s.inventory,
-                                  items: s.inventory.items
-                                    .map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x))
-                                    .filter((x) => (Number(x.qty) || 0) > 0)
-                                }
-                              }));
-                              const descNorm = normalizeText(`${it.name} ${it.desc}`);
-                              const isHealItem = descNorm.includes('PV') && (descNorm.includes('CURA') || descNorm.includes('RECUPERA') || descNorm.includes('RESTAURA'));
-                              const isCuidador = tamerStats.archetypeInfo?.id === 'cuidador';
-                              const cuidadorBonus = isCuidador ? tamerStats.effAttrs.coracao : 0;
-                              if (isHealItem) {
-                                const parts = parseDamageFormulaParts(it.desc || '');
-                                if (parts.hasDice) {
-                                  const res = parseAndRollDice(parts.dice, 0, parts.bonus + cuidadorBonus);
+                          {(() => {
+                            const isPluginItem = normalizeText(it.category).includes('PLUG') || normalizeText(it.name).includes('PLUG');
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const descNorm = normalizeText(`${it.name} ${it.desc}`);
+                                  const isPvinItem = /\bPVIN\b/.test(descNorm);
+                                  const isHealItem = !isPvinItem && /\bPV\b/.test(descNorm) && (descNorm.includes('CURA') || descNorm.includes('RECUPERA') || descNorm.includes('RESTAURA'));
+                                  const isCuidador = tamerStats.archetypeInfo?.id === 'cuidador';
+                                  const cuidadorBonus = isCuidador ? tamerStats.effAttrs.coracao : 0;
+                                  const isCartas = tamerStats.archetypeInfo?.id === 'cartas';
+                                  if (isPvinItem) {
+                                    const parts = parseDamageFormulaParts(it.desc || '');
+                                    const rolled = parts.hasDice ? parseAndRollDice(parts.dice, 0, parts.bonus) : null;
+                                    const gain = rolled ? rolled.total : Math.max(1, parts.bonus || 1);
+                                    updateSheet((s) => ({
+                                      ...s,
+                                      tamer: { ...s.tamer, pvinCurrent: Math.min(tamerStats.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + gain) },
+                                      inventory: {
+                                        ...s.inventory,
+                                        items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
+                                      }
+                                    }));
+                                    addLog({
+                                      type: 'power',
+                                      title: isPluginItem ? `⚡ Plug-in Ativado: ${it.name}` : `🔋 Item Usado: ${it.name}`,
+                                      total: gain,
+                                      detail: rolled ? `Recuperou +${gain} PVin (${rolled.formula} → [${rolled.rolls.join(', ')}]${parts.bonus ? ` + ${parts.bonus}` : ''})` : `Recuperou +${gain} PVin — ${it.desc || ''}`,
+                                      dice3d: rolled ? { sides: rolled.sides || 4, rolls: rolled.rolls, bonus: parts.bonus, mode: 'quick' } : undefined
+                                    });
+                                    showToast(`${isPluginItem ? '⚡' : '🔋'} ${it.name}: +${gain} PVin!`, 'success');
+                                    return;
+                                  }
+                                  if (isPluginItem) {
+                                    const activeText = it.desc ? `${it.name} — ${it.desc}` : it.name;
+                                    updateSheet((s) => ({
+                                      ...s,
+                                      inventory: {
+                                        ...s.inventory,
+                                        activePlugin: activeText,
+                                        items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
+                                      }
+                                    }));
+                                    addLog({
+                                      type: 'power',
+                                      title: `⚡ Plug-in Ativado (${tamer.name}): ${it.name}`,
+                                      detail: `${it.desc || 'Ativado no Digivice.'}${isCartas ? ' | 🃏 O Domador de Cartas: +1 rodada OU +1 bônus numérico (1x/combate)!' : ''}`
+                                    });
+                                    showToast(`⚡ Plug-in "${it.name}" ativado!${isCartas ? ' (Bônus Domador de Cartas disponível)' : ''}`, 'success');
+                                    return;
+                                  }
+                                  updateSheet((s) => ({
+                                    ...s,
+                                    inventory: {
+                                      ...s.inventory,
+                                      items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
+                                    }
+                                  }));
+                                  if (isHealItem) {
+                                    const parts = parseDamageFormulaParts(it.desc || '');
+                                    if (parts.hasDice) {
+                                      const res = parseAndRollDice(parts.dice, 0, parts.bonus + cuidadorBonus);
+                                      addLog({
+                                        type: 'power',
+                                        title: `💚 Item Usado: ${it.name}`,
+                                        total: res.total,
+                                        detail: `Cura ${res.formula} → [${res.rolls.join(', ')}]${parts.bonus ? ` + ${parts.bonus}` : ''}${cuidadorBonus ? ` + ${cuidadorBonus} (O Cuidador: Coração)` : ''} = ${res.total} PV`,
+                                        dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: parts.bonus + cuidadorBonus, mode: 'quick' }
+                                      });
+                                      showToast(`${it.name}: +${res.total} PV${cuidadorBonus ? ` (incl. +${cuidadorBonus} Cuidador)` : ''}!`, 'success');
+                                      return;
+                                    }
+                                  }
                                   addLog({
                                     type: 'power',
-                                    title: `💚 Item Usado: ${it.name}`,
-                                    total: res.total,
-                                    detail: `Cura ${res.formula} → [${res.rolls.join(', ')}]${parts.bonus ? ` + ${parts.bonus}` : ''}${cuidadorBonus ? ` + ${cuidadorBonus} (O Cuidador: Coração)` : ''} = ${res.total} PV`,
-                                    dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: parts.bonus + cuidadorBonus, mode: 'quick' }
+                                    title: `🎒 Item Usado (${tamer.name}): ${it.name}`,
+                                    detail: `${it.desc || 'Consumido da mochila (-1).'}${isHealItem && cuidadorBonus ? ` | O Cuidador: +${cuidadorBonus} PV extra (Coração)` : ''}`
                                   });
-                                  showToast(`${it.name}: +${res.total} PV${cuidadorBonus ? ` (incl. +${cuidadorBonus} Cuidador)` : ''}!`, 'success');
-                                  return;
-                                }
-                              }
-                              addLog({
-                                type: 'info',
-                                title: `Item Usado: ${it.name}`,
-                                detail: `${it.desc || 'Consumido da mochila (-1).'}${isHealItem && cuidadorBonus ? ` | O Cuidador: +${cuidadorBonus} PV extra (Coração)` : ''}`
-                              });
-                              showToast(`${it.name} usado (-1).`, 'info');
-                            }}
-                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
-                          >
-                            Usar (-1)
-                          </button>
+                                  showToast(`${it.name} usado (-1).`, 'info');
+                                }}
+                                className={isPluginItem ? 'px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-black text-white shadow transition' : 'px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200'}
+                              >
+                                {isPluginItem ? '⚡ Ativar (-1)' : 'Usar (-1)'}
+                              </button>
+                            );
+                          })()}
                           <button
                             type="button"
                             title="Remover todos deste item"
@@ -18719,6 +18965,10 @@ export default function App() {
             onSpendBossResist={handleSpendBossDataResistance}
             onConfirmCrossComboSupport={handleConfirmCrossComboSupport}
             confirmedCrossComboIds={confirmedCrossComboIds}
+            onApplyChatDamage={handleApplyDamageFromChat}
+            appliedDamageMap={appliedDamageMap}
+            evoSoundEnabled={evoSoundEnabled}
+            onToggleEvoSound={() => setEvoSoundEnabled((prev) => !prev)}
           />
         </aside>
         )}
@@ -18751,6 +19001,10 @@ export default function App() {
               onSpendBossResist={handleSpendBossDataResistance}
               onConfirmCrossComboSupport={handleConfirmCrossComboSupport}
               confirmedCrossComboIds={confirmedCrossComboIds}
+            onApplyChatDamage={handleApplyDamageFromChat}
+            appliedDamageMap={appliedDamageMap}
+            evoSoundEnabled={evoSoundEnabled}
+            onToggleEvoSound={() => setEvoSoundEnabled((prev) => !prev)}
             />
           </div>
         </div>
@@ -19613,7 +19867,8 @@ function RollerPanel({
   isCampaignLog = false, onSendChat, onClearCampaignLog = null, currentUserId, senderName,
   dice3dEnabled = true, onToggleDice3d,
   isGM = false, selectedBoardToken = null,
-  onRollSavingThrow, onSpendBossResist, onConfirmCrossComboSupport, confirmedCrossComboIds = {}
+  onRollSavingThrow, onSpendBossResist, onConfirmCrossComboSupport, confirmedCrossComboIds = {},
+  onApplyChatDamage = null, appliedDamageMap = {}, evoSoundEnabled = true, onToggleEvoSound = null
 }) {
   const [chatInput, setChatInput] = useState('');
   const [panelTab, setPanelTab] = useState('rolls'); // 'rolls' | 'chat'
@@ -19715,6 +19970,16 @@ function RollerPanel({
             >
               3D {dice3dEnabled ? 'ON' : 'OFF'}
             </button>
+          {onToggleEvoSound && (
+            <button
+              type="button"
+              onClick={onToggleEvoSound}
+              className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition ${evoSoundEnabled ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200' : 'bg-slate-900 border-slate-700 text-slate-400'}`}
+              title="Ligar/desligar música de Digievolução"
+            >
+              {evoSoundEnabled ? '🔊 Evo' : '🔇 Evo'}
+            </button>
+          )}
           )}
           {isCampaignLog ? (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200">
@@ -20087,6 +20352,46 @@ function RollerPanel({
                   <Crown className="w-3.5 h-3.5 text-amber-300" />
                   Anular "{item.bossResistPrompt.condition}" com Resistência de Dados ({selectedBoardToken.bossData.dataResistanceCurrent}/{selectedBoardToken.bossData.dataResistanceMax || 3})
                 </button>
+              )}
+
+              {/* BOTÃO 1-CLIQUE DO MESTRE PARA APLICAR DANO NO TOKEN SELECIONADO */}
+              {isGM && onApplyChatDamage && Number(item.total) > 0 && (item.type === 'damage' || (item.type === 'crit' && /DANO|CROSS-COMBO/i.test(String(item.title || '')))) && (
+                <div className="mt-1.5 space-y-1">
+                  {selectedBoardToken ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onApplyChatDamage(item, 1)}
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white text-[10px] font-black flex items-center justify-center gap-1 shadow transition"
+                        title={`Aplicar -${item.total} PV em ${selectedBoardToken.name}`}
+                      >
+                        <Swords className="w-3 h-3 shrink-0" />
+                        <span className="truncate">Causar -{item.total} em {selectedBoardToken.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onApplyChatDamage(item, 0.5)}
+                        className="px-2 py-1.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/45 border border-amber-400/50 text-amber-200 text-[10px] font-black shrink-0 transition"
+                        title="Aplicar metade do dano (sucesso em TR / resistência)"
+                      >
+                        ½ (-{Math.max(1, Math.floor(Number(item.total) / 2))})
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onApplyChatDamage(item, 1)}
+                      className="w-full px-2 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-400 text-[10px] font-semibold text-center"
+                    >
+                      ⚔️ Selecione um token no mapa para causar -{item.total} PV
+                    </button>
+                  )}
+                  {Array.isArray(appliedDamageMap[item.id]) && appliedDamageMap[item.id].length > 0 && (
+                    <div className="px-2 py-0.5 rounded-md bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">
+                      ✓ Aplicado: {appliedDamageMap[item.id].join(', ')}
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* REAÇÕES QUÍMICAS ELEMENTAIS & CONFIRMAÇÃO DE PVIN DOS SUPORTES (CROSS-COMBO ATÉ 6 ALIADOS) */}
@@ -20950,6 +21255,13 @@ function DamageRollModal({
 // SUBCOMPONENTE: MODAL DE ATAQUE COMBINADO (CROSS-COMBO — ATÉ 6 PARTICIPANTES)
 // ============================================================================
 function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirmDamage, onClose }) {
+  /* PATCH6_CROSSCOMBO_2STEPS_OK */
+  const [hitResult, setHitResult] = useState(null);
+  const [skipHitCheck, setSkipHitCheck] = useState(false);
+  useEffect(() => {
+    setHitResult(null);
+    setSkipHitCheck(false);
+  }, [modal.leaderSheetId, modal.leaderAtkIdx]);
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
@@ -21302,18 +21614,6 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button
                       type="button"
-                      onClick={() => onRollHit?.({
-                        leaderSheet,
-                        leaderDigiIdx: lDigiIdx,
-                        leaderAtk,
-                        supportLabel: supportNamesJoined
-                      })}
-                      className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-black flex items-center gap-1.5 shadow"
-                    >
-                      <Dices className="w-3.5 h-3.5" /> Rolar Acerto (Vantagem 2d20)
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => onChange({ isCritical: !modal.isCritical })}
                       className={`px-2.5 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1 transition ${
                         modal.isCritical
@@ -21324,6 +21624,71 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                       <Zap className="w-3.5 h-3.5" /> Crítico ×2
                     </button>
                   </div>
+                </div>
+                {/* FLUXO EM 2 ETAPAS: 1º TESTE DE ACERTO -> 2º DANO COMBINADO */}
+                <div className="rounded-xl bg-slate-900/90 border border-cyan-500/35 p-3 space-y-2.5">
+                  <div className="flex items-center gap-2 text-[10px] font-black uppercase">
+                    <span className={`px-2 py-0.5 rounded-full border ${!hitResult && !skipHitCheck ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200' : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'}`}>
+                      {hitResult || skipHitCheck ? '✓ Etapa 1: Acerto' : '1. Teste de Acerto'}
+                    </span>
+                    <span className="text-slate-500">➔</span>
+                    <span className={`px-2 py-0.5 rounded-full border ${hitResult || skipHitCheck ? 'bg-orange-500/25 border-orange-400 text-orange-200' : 'bg-slate-950 border-slate-700 text-slate-500'}`}>
+                      2. Rolar Dano Combinado
+                    </span>
+                  </div>
+                  {!hitResult && !skipHitCheck ? (
+                    <div className="space-y-2">
+                      <p className="text-[11px] text-slate-300">Faça primeiro o <strong>Teste de Acerto com Vantagem (2d20)</strong> para confirmar se o Cross-Combo atingiu o alvo.</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = onRollHit?.({ leaderSheet, leaderDigiIdx: lDigiIdx, leaderAtk, supportLabel: supportNamesJoined });
+                            setHitResult(res || { total: null });
+                            if (res?.isCrit) onChange({ isCritical: true });
+                          }}
+                          className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-lg"
+                        >
+                          <Dices className="w-4 h-4" /> 1. Fazer Teste de Acerto (Vantagem 2d20)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSkipHitCheck(true)}
+                          className="text-[10px] text-slate-400 hover:text-cyan-300 underline font-semibold"
+                        >
+                          Pular teste (acerto auto / TR)
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/85 border border-emerald-500/40 rounded-lg px-3 py-2">
+                      <div className="text-[11px] text-emerald-200 font-bold">
+                        {hitResult && hitResult.total !== null ? (
+                          <span>
+                            ✅ Teste Rolado: <strong className="text-white text-sm">{hitResult.total}</strong> — 2d20 [{hitResult.r1}, {hitResult.r2}] → {hitResult.chosen} {formatMod(hitResult.bonus)}
+                            {hitResult.isCrit && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400 text-amber-200 text-[10px] font-black">⚡ CRÍTICO ×2 ATIVADO!</span>}
+                            {hitResult.isFail && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400 text-rose-200 text-[10px] font-black">⚠️ Falha Crítica</span>}
+                          </span>
+                        ) : (
+                          <span>✅ Etapa de Acerto pulada — pronto para rolar o dano!</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = onRollHit?.({ leaderSheet, leaderDigiIdx: lDigiIdx, leaderAtk, supportLabel: supportNamesJoined });
+                          setHitResult(res || { total: null });
+                          setSkipHitCheck(false);
+                          if (res?.isCrit) onChange({ isCritical: true });
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] font-bold"
+                      >
+                        Rolar Novamente
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="hidden">
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -21411,11 +21776,11 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                 onClick={onClose}
                 className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold"
               >
-                Cancelar
+                {hitResult || skipHitCheck ? 'Errou / Fechar' : 'Cancelar'}
               </button>
               <button
                 type="button"
-                disabled={!comboMath || leaderInsufficient}
+                disabled={!comboMath || leaderInsufficient || (!hitResult && !skipHitCheck)}
                 onClick={() => onConfirmDamage?.({
                   leaderSheet,
                   leaderDigiIdx: lDigiIdx,
@@ -21432,7 +21797,7 @@ function CrossComboModal({ modal, allSheets = [], onChange, onRollHit, onConfirm
                 className="px-5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 via-purple-600 to-orange-500 hover:from-fuchsia-500 hover:to-orange-400 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1.5 shadow-lg"
               >
                 <Flame className="w-4 h-4" />
-                Disparar Cross-Combo ({totalParticipants}×)!
+                {!hitResult && !skipHitCheck ? '🔒 Faça o Teste primeiro' : `2. Rolar Dano do Cross-Combo (${totalParticipants}×)!`}
               </button>
             </div>
           </div>
@@ -28274,6 +28639,114 @@ function Dice3DOverlay({ roll, onClose }) {
   );
 }
 
+function DigievolutionOverlay({ evo, soundEnabled = true, onToggleSound, onClose }) {
+  const [phase, setPhase] = useState('charging');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const audioRef = useRef(null);
+
+  useEffect(() => {
+    setPhase('charging');
+    const t1 = setTimeout(() => setPhase('flash'), 1700);
+    const t2 = setTimeout(() => setPhase('revealed'), 2500);
+    const t3 = setTimeout(() => onCloseRef.current?.(), 6800);
+    let audio = null;
+    if (soundEnabled) {
+      try {
+        audio = new Audio('/sounds/digievolution.mp3');
+        audio.volume = 0.55;
+        audioRef.current = audio;
+        audio.play().catch(() => {});
+      } catch {}
+    }
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      if (audio) {
+        try { audio.pause(); audio.currentTime = 0; } catch {}
+      }
+      audioRef.current = null;
+    };
+  }, [evo?.id]);
+
+  useEffect(() => {
+    if (!audioRef.current) return;
+    if (!soundEnabled) {
+      try { audioRef.current.pause(); } catch {}
+    } else {
+      try { audioRef.current.play().catch(() => {}); } catch {}
+    }
+  }, [soundEnabled]);
+
+  const isRevealed = phase === 'revealed';
+  const isFlash = phase === 'flash';
+
+  return (
+    <div className="fixed inset-0 z-[72] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+      <style>{`
+        @keyframes digiEvoSpin { 0% { transform: rotate(0deg) scale(0.95); } 100% { transform: rotate(360deg) scale(1.05); } }
+        @keyframes digiEvoPulse { 0%, 100% { transform: scale(1); filter: brightness(1.1); } 50% { transform: scale(1.12); filter: brightness(1.7); } }
+        @keyframes digiEvoFlash { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
+        @keyframes digiEvoReveal { 0% { transform: scale(0.5); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+      `}</style>
+      <div className="relative overflow-hidden w-full max-w-md rounded-3xl border-2 border-cyan-400/70 bg-gradient-to-b from-slate-950 via-cyan-950/85 to-slate-950 p-6 text-center shadow-[0_0_60px_rgba(34,211,238,0.4)] space-y-4">
+        {isFlash && (
+          <div className="pointer-events-none absolute inset-0 z-30 bg-white" style={{ animation: 'digiEvoFlash 0.8s ease-out forwards' }} />
+        )}
+        <div className="flex items-center justify-between gap-2 relative z-20">
+          <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[10px] font-black uppercase tracking-widest">
+            {evo.stageLabel || 'DIGIEVOLUÇÃO'}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleSound}
+              className="px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200"
+              title={soundEnabled ? 'Silenciar música de evolução' : 'Ativar música de evolução'}
+            >
+              {soundEnabled ? '🔊 Som' : '🔇 Mudo'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-rose-600 border border-slate-700 text-xs font-bold text-slate-200 hover:text-white"
+            >
+              Pular ✕
+            </button>
+          </div>
+        </div>
+        <div className="relative mx-auto w-44 h-44 flex items-center justify-center">
+          <div className="absolute inset-0 rounded-full border-2 border-dashed border-cyan-400/70" style={{ animation: 'digiEvoSpin 3s linear infinite' }} />
+          <div className="absolute inset-3 rounded-full border-2 border-orange-400/60" style={{ animation: 'digiEvoSpin 2.2s linear infinite reverse' }} />
+          <div
+            className="relative z-10 w-32 h-32 flex items-center justify-center"
+            style={{ animation: isRevealed ? 'digiEvoReveal 0.55s ease-out forwards' : 'digiEvoPulse 0.7s ease-in-out infinite' }}
+          >
+            <TokenAvatar
+              name={isRevealed ? (evo.toName || 'Digimon') : (evo.fromName || 'Digimon')}
+              photo={isRevealed ? (evo.toPhoto || '') : (evo.fromPhoto || '')}
+              isDigimon
+              pixelated={isRevealed ? Boolean(evo.isPixelTo) : Boolean(evo.isPixelFrom)}
+              standee
+              color={isRevealed ? '#f97316' : '#22d3ee'}
+            />
+          </div>
+        </div>
+        <div className="relative z-20 space-y-1">
+          <p className="text-xs font-bold uppercase tracking-widest text-cyan-300">
+            {isRevealed ? '✨ DIGIEVOLUÇÃO CONCLUÍDA! ✨' : `${evo.fromName || 'Parceiro'} está digievoluindo...`}
+          </p>
+          <h3 className="text-2xl sm:text-3xl font-black tracking-tight bg-gradient-to-r from-cyan-300 via-white to-orange-400 bg-clip-text text-transparent">
+            {isRevealed ? (evo.toName || 'Digimon') : (evo.fromName || 'Digimon')}
+          </h3>
+          {evo.actorName && <p className="text-[11px] text-slate-400">Domador: {evo.actorName}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ============================================================================
 // SUBCOMPONENTE: TABULEIRO TÁTICO VTT PRO (GRID ROLL20/FOUNDRY + NÉVOA + BESTIÁRIO)
 // ============================================================================
@@ -28741,10 +29214,12 @@ function TokenMiniSheet({
       });
 
       const targetName = d.forms?.[targetStage]?.name || (targetStage === 'b_spirit' ? 'B-Spirit' : 'H-Spirit');
+      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
       onAddLog?.({
         type: 'evo',
         title: `SLIDE EVOLUTION → ${targetName}!`,
-        detail: `${targetStage === 'b_spirit' ? 'H-Spirit → B-Spirit' : 'B-Spirit → H-Spirit'} | ${cost > 0 ? `-${cost} PVin` : '0 PVin (Maestria)'}${healApplied > 0 ? ' | +20 PV (1x/combate)' : ''}`
+        detail: `${targetStage === 'b_spirit' ? 'H-Spirit → B-Spirit' : 'B-Spirit → H-Spirit'} | ${cost > 0 ? `-${cost} PVin` : '0 PVin (Maestria)'}${healApplied > 0 ? ' | +20 PV (1x/combate)' : ''}`,
+        evoAnim: { fromName: dc?.activeForm?.name || 'Espírito', fromPhoto: safeEvoImg(getDigimonEvolutionToken(d, null, SISTEMA_FRONTIER) || dc?.activeForm?.photo || ''), toName: targetName, toPhoto: safeEvoImg(getDigimonEvolutionToken(d, targetStage, SISTEMA_FRONTIER) || d.forms?.[targetStage]?.photo || ''), isPixelFrom: Boolean(d.tokenPixelated !== false), isPixelTo: Boolean(d.tokenPixelated !== false), stageLabel: 'SLIDE EVOLUTION' }
       });
       showToast?.(`Slide Evolution para ${targetName}!`, 'success');
     };
@@ -28844,10 +29319,12 @@ function TokenMiniSheet({
       });
 
       const formName = d.forms?.[stageId]?.name || st.short;
+      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
       onAddLog?.({
         type: 'evo',
         title: `DIGIEVOLUÇÃO: ${formName}!`,
-        detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healVal > 0 ? ` | Cura +${healVal} PV` : ''}`
+        detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healVal > 0 ? ` | Cura +${healVal} PV` : ''}`,
+        evoAnim: stageId !== 'bebe2' ? { fromName: dc?.activeForm?.name || 'Digimon', fromPhoto: safeEvoImg(getDigimonEvolutionToken(d, null, SISTEMA_LIVRO1) || dc?.activeForm?.photo || ''), toName: formName, toPhoto: safeEvoImg(getDigimonEvolutionToken(d, stageId, SISTEMA_LIVRO1) || d.forms?.[stageId]?.photo || ''), isPixelFrom: Boolean(d.tokenPixelated !== false), isPixelTo: Boolean(d.tokenPixelated !== false), stageLabel: st.short } : null
       });
       showToast?.(`Digievoluiu para ${formName}! Token e Iniciativa atualizados.`, 'success');
     };
@@ -28890,10 +29367,13 @@ function TokenMiniSheet({
         };
       });
       const label = mode === 'armor' ? d.armor?.name : mode === 'jogress' ? d.jogress?.name : d.burst?.name;
+      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+      const toMObj = mode === 'armor' ? d.armor : mode === 'jogress' ? d.jogress : d.burst;
       onAddLog?.({
         type: 'evo',
         title: `TRANSFORMAÇÃO: ${label || mode.toUpperCase()}!`,
-        detail: `-${cost} PVin${mode === 'armor' ? ` | +${d.armor?.pvt || 40} PVT` : ''}${mode === 'burst' ? ` | +${d.burst?.pvt || 100} PVT & Condições Limpas` : ''}`
+        detail: `-${cost} PVin${mode === 'armor' ? ` | +${d.armor?.pvt || 40} PVT` : ''}${mode === 'burst' ? ` | +${d.burst?.pvt || 100} PVT & Condições Limpas` : ''}`,
+        evoAnim: { fromName: dc?.activeForm?.name || 'Digimon', fromPhoto: safeEvoImg(getDigimonEvolutionToken(d, null, SISTEMA_LIVRO1) || dc?.activeForm?.photo || ''), toName: label || mode.toUpperCase(), toPhoto: safeEvoImg(getDigimonEvolutionToken(d, mode, SISTEMA_LIVRO1) || toMObj?.photo || ''), isPixelFrom: Boolean(d.tokenPixelated !== false), isPixelTo: Boolean(d.tokenPixelated !== false), stageLabel: mode.toUpperCase() }
       });
       showToast?.(`${label || mode} ativado! Token e Iniciativa atualizados.`, 'success');
     };
@@ -28967,26 +29447,35 @@ function TokenMiniSheet({
           </div>
         </div>
 
-        {/* SELETOR RÁPIDO DIGIMON / DOMADOR */}
+        {/* SELETOR RÁPIDO DIGIMON / DOMADOR / ITENS */}
         <div className="shrink-0 px-3 pt-2 flex items-center justify-between gap-2">
-          <div className="grid grid-cols-2 gap-1 bg-slate-950 p-0.5 rounded-xl border border-slate-800 flex-1">
+          <div className="grid grid-cols-3 gap-1 bg-slate-950 p-0.5 rounded-xl border border-slate-800 flex-1">
             <button
               type="button"
               onClick={() => setView('digimon')}
-              className={`py-1 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+              className={`py-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition ${
                 view === 'digimon' ? 'bg-orange-600 text-white shadow' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Flame className="w-3 h-3" /> {shIsFrontier ? 'Corpo Digital' : 'Digimon'}
+              <Flame className="w-3 h-3" /> {shIsFrontier ? 'Espírito' : 'Digimon'}
             </button>
             <button
               type="button"
               onClick={() => setView('tamer')}
-              className={`py-1 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+              className={`py-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition ${
                 view === 'tamer' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'
               }`}
             >
-              <User className="w-3 h-3" /> {shIsFrontier ? 'Núcleo Humano' : 'Domador'}
+              <User className="w-3 h-3" /> {shIsFrontier ? 'Humano' : 'Domador'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('items')}
+              className={`py-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition ${
+                view === 'items' ? 'bg-amber-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Backpack className="w-3 h-3" /> Itens ({(linkedSheet.inventory?.items || []).length})
             </button>
           </div>
           {!canEditLinkedSheet && (
@@ -28998,7 +29487,142 @@ function TokenMiniSheet({
 
         {/* CORPO ROLÁVEL */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-          {view === 'digimon' && d && dc ? (
+          {/* PATCH2_MINISHEET_ITEMS_OK */}
+          {view === 'items' ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 bg-slate-950/90 border border-amber-500/35 rounded-xl px-2.5 py-2">
+                <span className="text-[11px] font-black text-amber-300 flex items-center gap-1.5">
+                  <Coins className="w-3.5 h-3.5" /> {(Number(linkedSheet.inventory?.bits) || 0).toLocaleString('pt-BR')} B$
+                </span>
+                <span className="text-[10px] font-bold text-slate-400">
+                  {(linkedSheet.inventory?.items || []).length} item(ns) na mochila
+                </span>
+              </div>
+              <div className="bg-slate-950/90 border border-cyan-500/35 rounded-xl p-2 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase text-cyan-300 flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" /> Plug-in Ativo
+                  </span>
+                  {canEditLinkedSheet && linkedSheet.inventory?.activePlugin && (
+                    <button
+                      type="button"
+                      onClick={() => onQuickUpdateSheet?.(linkedSheet, (s) => ({ ...s, inventory: { ...s.inventory, activePlugin: '' } }))}
+                      className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-cyan-100/90">
+                  {linkedSheet.inventory?.activePlugin || 'Nenhum Plug-in ativo no momento.'}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                {(linkedSheet.inventory?.items || []).length === 0 ? (
+                  <p className="text-[11px] text-slate-500 text-center py-4">Mochila vazia.</p>
+                ) : (linkedSheet.inventory?.items || []).map((it) => {
+                  const qty = Math.max(1, Number(it.qty) || 1);
+                  const isPluginItem = normalizeText(it.category).includes('PLUG') || normalizeText(it.name).includes('PLUG');
+                  return (
+                    <div key={it.id} className="bg-slate-950/85 border border-slate-800 rounded-xl p-2 flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-200">{qty}x</span>
+                          <span className="text-[11px] font-bold text-white truncate">{it.name}</span>
+                          {it.equipped && <span className="text-[9px] font-black px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-200">Vestido</span>}
+                        </div>
+                        {it.desc && <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">{it.desc}</p>}
+                      </div>
+                      {canEditLinkedSheet && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const dNorm = normalizeText(`${it.name} ${it.desc}`);
+                            const isPvinItem = /\bPVIN\b/.test(dNorm);
+                            const isHealItem = !isPvinItem && /\bPV\b/.test(dNorm) && (dNorm.includes('CURA') || dNorm.includes('RECUPERA') || dNorm.includes('RESTAURA'));
+                            const isCuidador = tc.archetypeInfo?.id === 'cuidador';
+                            const cuidadorBonus = isCuidador ? tc.effAttrs.coracao : 0;
+                            const isCartas = tc.archetypeInfo?.id === 'cartas';
+                            if (isPvinItem) {
+                              const parts = parseDamageFormulaParts(it.desc || '');
+                              const rolled = parts.hasDice ? parseAndRollDice(parts.dice, 0, parts.bonus) : null;
+                              const gain = rolled ? rolled.total : Math.max(1, parts.bonus || 1);
+                              onQuickUpdateSheet?.(linkedSheet, (s) => ({
+                                ...s,
+                                tamer: { ...s.tamer, pvinCurrent: Math.min(tc.pvinMax, (Number(s.tamer.pvinCurrent) || 0) + gain) },
+                                inventory: {
+                                  ...s.inventory,
+                                  items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
+                                }
+                              }));
+                              onAddLog?.({
+                                type: 'power',
+                                title: isPluginItem ? `⚡ Plug-in Ativado (${t.name}): ${it.name}` : `🔋 Item Usado (${t.name}): ${it.name}`,
+                                total: gain,
+                                detail: rolled ? `Recuperou +${gain} PVin (${rolled.formula} → [${rolled.rolls.join(', ')}]${parts.bonus ? ` + ${parts.bonus}` : ''})` : `Recuperou +${gain} PVin`,
+                                dice3d: rolled ? { sides: rolled.sides || 4, rolls: rolled.rolls, bonus: parts.bonus, mode: 'quick' } : undefined
+                              });
+                              showToast?.(`${isPluginItem ? '⚡' : '🔋'} ${it.name}: +${gain} PVin!`, 'success');
+                              return;
+                            }
+                            if (isPluginItem) {
+                              const activeText = it.desc ? `${it.name} — ${it.desc}` : it.name;
+                              onQuickUpdateSheet?.(linkedSheet, (s) => ({
+                                ...s,
+                                inventory: {
+                                  ...s.inventory,
+                                  activePlugin: activeText,
+                                  items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
+                                }
+                              }));
+                              onAddLog?.({
+                                type: 'power',
+                                title: `⚡ Plug-in Ativado (${t.name}): ${it.name}`,
+                                detail: `${it.desc || 'Ativado no Digivice.'}${isCartas ? ' | 🃏 O Domador de Cartas: +1 rodada OU +1 bônus!' : ''}`
+                              });
+                              showToast?.(`⚡ Plug-in "${it.name}" ativado!`, 'success');
+                              return;
+                            }
+                            onQuickUpdateSheet?.(linkedSheet, (s) => ({
+                              ...s,
+                              inventory: {
+                                ...s.inventory,
+                                items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
+                              }
+                            }));
+                            if (isHealItem) {
+                              const parts = parseDamageFormulaParts(it.desc || '');
+                              if (parts.hasDice) {
+                                const res = parseAndRollDice(parts.dice, 0, parts.bonus + cuidadorBonus);
+                                onAddLog?.({
+                                  type: 'power',
+                                  title: `💚 Item Usado (${t.name}): ${it.name}`,
+                                  total: res.total,
+                                  detail: `Cura ${res.formula} → [${res.rolls.join(', ')}]${parts.bonus ? ` + ${parts.bonus}` : ''}${cuidadorBonus ? ` + ${cuidadorBonus} (Cuidador)` : ''} = ${res.total} PV`,
+                                  dice3d: { sides: res.sides || 6, rolls: res.rolls, bonus: parts.bonus + cuidadorBonus, mode: 'quick' }
+                                });
+                                showToast?.(`${it.name}: +${res.total} PV!`, 'success');
+                                return;
+                              }
+                            }
+                            onAddLog?.({
+                              type: 'power',
+                              title: `🎒 Item Usado (${t.name}): ${it.name}`,
+                              detail: it.desc || 'Consumido da mochila (-1).'
+                            });
+                            showToast?.(`${it.name} usado (-1).`, 'info');
+                          }}
+                          className={isPluginItem ? 'shrink-0 px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-black' : 'shrink-0 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold'}
+                        >
+                          {isPluginItem ? '⚡ Ativar' : 'Usar (-1)'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : view === 'digimon' && d && dc ? (
             <>
               {/* EVOLUÇÃO RÁPIDA DIRETO NO VTT (ATUALIZA FICHA + TOKEN + INICIATIVA!) */}
               {canEditLinkedSheet && shIsFrontier && (
@@ -30759,6 +31383,7 @@ function TacticalBoard({
   const [showTokenStatblock, setShowTokenStatblock] = useState(false);
   const [miniSheetTokenId, setMiniSheetTokenId] = useState(null);
   const [miniSheetCorner, setMiniSheetCorner] = useState('left'); // 'left' | 'right'
+  const [lockImages, setLockImages] = useState(true); /* PATCH3_VTT_LOCKS_OK */
   const selectedTokenIdRef = useRef(null);
   selectedTokenIdRef.current = selectedTokenId;
   const lastTokenTapRef = useRef({ tokenId: null, time: 0 });
@@ -30963,6 +31588,7 @@ function TacticalBoard({
   }, [activeInitiative]);
   const activeTurnTokenId = activeTurnEntry?.tokenId || null;
   const turnLockActive = Boolean(activeInitiative.active && activeInitiative.lockMoveToActiveTurn === true && activeTurnTokenId);
+  const activeTurnToken = useMemo(() => (activeTurnTokenId ? tokens.find((t) => (t.tokenId || t.id) === activeTurnTokenId) || null : null), [tokens, activeTurnTokenId]);
 
   useEffect(() => {
     if (activeInitiative.active) setShowInitiativeBar(true);
@@ -31255,27 +31881,28 @@ function TacticalBoard({
 
   const isTokenAllowedInTurn = useCallback((tk) => {
     if (!tk) return false;
-    if (isGM || !turnLockActive) return true;
+    if (!turnLockActive) return true;
     const tkKey = tk.tokenId || tk.id;
     if (tkKey === activeTurnTokenId) return true;
-    // Se apenas 1 dos tokens do jogador (Domador ou Digimon) está na fila da iniciativa, libera o par da mesma ficha
     const tkInQueue = (activeInitiative.entries || []).some((e) => e.tokenId === tkKey);
     if (!tkInQueue && tk.linkedSheetId) {
       const activeTk = tokens.find((t) => (t.tokenId || t.id) === activeTurnTokenId);
-      if (activeTk && activeTk.linkedSheetId === tk.linkedSheetId && activeTk.ownerId === user?.uid) {
+      if (activeTk && activeTk.linkedSheetId === tk.linkedSheetId) {
         return true;
       }
     }
     return false;
-  }, [isGM, turnLockActive, activeTurnTokenId, activeInitiative.entries, tokens, user?.uid]);
+  }, [turnLockActive, activeTurnTokenId, activeInitiative.entries, tokens]);
 
   const canDragToken = useCallback((tk) => {
+    if (!tk) return false;
+    if (lockImages && (isBoardObjectToken(tk) || tk?.locked)) return false;
     if (!canControlToken(tk)) return false;
     if (tk?.locked) return false;
     if (!isGM && boardConfig.playersCanMove === false) return false;
-    if (!isGM && !isTokenAllowedInTurn(tk)) return false;
+    if (turnLockActive && !isTokenAllowedInTurn(tk)) return false;
     return true;
-  }, [canControlToken, isGM, boardConfig.playersCanMove, isTokenAllowedInTurn]);
+  }, [lockImages, canControlToken, isGM, boardConfig.playersCanMove, turnLockActive, isTokenAllowedInTurn]);
 
   const isAllyVisionToken = useCallback((tk) => {
     if (!tk) return false;
@@ -33351,6 +33978,27 @@ function TacticalBoard({
                         <span>{isTurnLockOn ? 'Trava' : 'Livre'}</span>
                       </button>
                     )}
+                    {isGM && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLockImages((prev) => {
+                            const next = !prev;
+                            showToast?.(next ? '🖼️ Imagens e objetos travados no fundo (não atrapalham tokens).' : '🖼️ Imagens destravadas para mover/editar.', 'info');
+                            return next;
+                          });
+                        }}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-extrabold flex items-center gap-1 transition ${
+                          lockImages
+                            ? 'bg-cyan-600/25 border-cyan-400/70 text-cyan-200 hover:bg-cyan-600/40'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                        }`}
+                        title={lockImages ? 'Imagens/objetos travados no fundo (clique para destravar)' : 'Imagens/objetos destravados (clique para travar no fundo)'}
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        <span>{lockImages ? 'Img 🔒' : 'Img 🔓'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowInitiativeBar(false)}
@@ -35190,6 +35838,8 @@ function TacticalBoard({
                         } else if (turnLockActive && !isTokenAllowedInTurn(tk)) {
                           showToast(`🔒 Trava de Turno ativa: aguarde o turno de ${tk.name} (vez de ${activeTurnEntry?.name || 'outro combatente'}).`, 'info');
                         }
+                      } else if (isGM && turnLockActive && !isTokenAllowedInTurn(tk)) {
+                        showToast(`🔒 Trava de Turno: ${tk.name} selecionado (movimento travado para a vez de ${activeTurnEntry?.name || 'outro combatente'}).`, 'info');
                       }
                       return;
                     }
@@ -35220,15 +35870,15 @@ function TacticalBoard({
                       : isPropsLayer
                         ? (isSelected ? 31 : 13)
                         : isActiveTurn
-                          ? 45
-                          : (turnLockActive && !isGM && !isTokenAllowedInTurn(tk))
+                          ? 65
+                          : (turnLockActive && !isTokenAllowedInTurn(tk))
                             ? (12 + Math.min(10, Math.max(0, Math.round((Number(tk.y) || 0) / 3))))
                             : isSelected
                               ? 32
                               : (20 + Math.min(16, Math.max(0, Math.round((Number(tk.y) || 0) / 2))))
                   }}
                   className={`group absolute overflow-visible flex flex-col items-center justify-end ${
-                    !isGM && isPropsLayer && !showHpBar ? 'pointer-events-none' : ''
+                    (tool === 'move' && ((lockImages && (isObjectToken || isLockedToken)) || (turnLockActive && !isTokenAllowedInTurn(tk) && (!isGM || Boolean(activeTurnToken && Number(tk.x) === Number(activeTurnToken.x) && Number(tk.y) === Number(activeTurnToken.y)))))) || (!isGM && isPropsLayer && !showHpBar) ? 'pointer-events-none' : ''
                   } ${
                     draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                   } ${isDragging ? 'scale-105 opacity-95' : ''} ${isHiddenToken ? 'opacity-50' : (isGM && fogEnabled && !revealed ? 'opacity-65' : '')}`}
