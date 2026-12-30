@@ -8291,6 +8291,13 @@ function DigimonPortrait({ name, customPhoto, onUpload, onUrlChange, disableApiL
 // ============================================================================
 // COMPONENTE PRINCIPAL: APP
 // ============================================================================
+const parsePluginDurationTurns = (desc = '') => {
+  const norm = String(desc || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const m = norm.match(/(\d+)\s*(?:rodada|turno)/);
+  if (m) return Math.max(1, Math.min(10, parseInt(m[1], 10) || 1));
+  return 1;
+};
+
 export default function App() {
   // Auth & Fichas
   const [enteredSite, setEnteredSite] = useState(() => {
@@ -13721,9 +13728,25 @@ export default function App() {
             codeAdaptationTurns: Number(curDigi?.codeAdaptationTurns) || 0
           };
 
+    /* PATCH_PLUGIN_ENDTURN_OK */
     const res = advanceConditionsEndOfTurn(currentState);
+    const hasActivePlugin = Boolean(currentSheet.inventory?.activePlugin);
+    if (!res.changed && !hasActivePlugin) {
+      showToast('Nenhuma condição temporizada, adaptação ou plug-in ativo para avançar.', 'info');
+      return;
+    }
+    if (hasActivePlugin) {
+      updateSheet((s) => {
+        if (!s.inventory?.activePlugin) return s;
+        const nextTurns = (Number(s.inventory.activePluginTurns) || 1) - 1;
+        if (nextTurns <= 0) {
+          return { ...s, inventory: { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' } };
+        }
+        return { ...s, inventory: { ...s.inventory, activePluginTurns: nextTurns } };
+      });
+    }
     if (!res.changed) {
-      showToast('Nenhuma condição temporizada ou adaptação ativa para avançar.', 'info');
+      showToast('⏱️ Turno do Plug-in avançado (-1t)!', 'info');
       return;
     }
 
@@ -14055,7 +14078,7 @@ export default function App() {
       };
     });
     const formName = digimon.forms[stageId]?.name || st.short;
-    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 220000) ? u : '');
     const fromRawImg = getDigimonEvolutionToken(digimon, null, SISTEMA_LIVRO1) || digiStats.activeForm?.photo || '';
     const toRawImg = getDigimonEvolutionToken(digimon, stageId, SISTEMA_LIVRO1) || digimon.forms?.[stageId]?.photo || '';
     addLog({
@@ -14152,7 +14175,7 @@ export default function App() {
       };
     });
     const label = mode === 'armor' ? `Armor: ${digimon.armor.name}` : mode === 'jogress' ? `Jogress: ${digimon.jogress.name}` : `Burst Mode: ${digimon.burst.name}`;
-    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 220000) ? u : '');
     const toModeObj = mode === 'armor' ? digimon.armor : mode === 'jogress' ? digimon.jogress : digimon.burst;
     addLog({
       type: 'evo',
@@ -14220,7 +14243,7 @@ export default function App() {
     const formName = targetStageId === 'forma_humana'
       ? `${tamer.name || 'Guerreiro'} (Forma Humana)`
       : (digimon.forms?.[targetStageId]?.name || st.short);
-    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 220000) ? u : '');
     addLog({
       type: 'evo',
       title: targetStageId === 'forma_humana' ? `REVERSÃO: ${formName}` : `EVOLUÇÃO ESPIRITUAL: ${formName}!`,
@@ -14281,7 +14304,7 @@ export default function App() {
     });
 
     const targetName = digimon.forms?.[targetStage]?.name || (targetStage === 'b_spirit' ? 'B-Spirit' : 'H-Spirit');
-    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+    const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 220000) ? u : '');
     addLog({
       type: 'evo',
       title: `SLIDE EVOLUTION → ${targetName}!`,
@@ -14811,6 +14834,69 @@ export default function App() {
           onClose={() => setActiveEvoAnim(null)}
         />
       )}
+
+      {/* PATCH_PLUGIN_NOTE_OK */}
+      {(() => {
+        const noteSheet = isVttMode ? (playerCampaignSheet || currentSheet) : currentSheet;
+        const activePlText = String(noteSheet?.inventory?.activePlugin || '').trim();
+        if (!activePlText) return null;
+        const turnsLeft = Math.max(1, Number(noteSheet?.inventory?.activePluginTurns) || 1);
+        const plName = String(noteSheet?.inventory?.activePluginName || '').trim() || activePlText.split(' — ')[0];
+        const plDesc = String(noteSheet?.inventory?.activePluginDesc || '').trim() || (activePlText.includes(' — ') ? activePlText.split(' — ').slice(1).join(' — ') : activePlText);
+        const saveNoteSheet = (updater) => {
+          if (isVttMode && noteSheet?.campaignId) handleBoardQuickUpdateSheet(noteSheet, updater);
+          else updateSheet(updater);
+        };
+        return (
+          <div className="fixed bottom-4 left-4 z-[45] max-w-xs w-[280px] sm:w-[310px] rounded-2xl border border-cyan-400/60 bg-slate-950/92 backdrop-blur-xl shadow-2xl shadow-cyan-950/60 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1">
+                <Zap className="w-3.5 h-3.5 text-orange-400 shrink-0" /> ⚡ PLUG-IN ATIVO
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-orange-500/20 border border-orange-400/50 text-orange-200">
+                {turnsLeft} {turnsLeft === 1 ? 'turno' : 'turnos'}
+              </span>
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-xs font-extrabold text-white leading-tight">{plName}</div>
+              {plDesc && plDesc !== plName && (
+                <p className="text-[11px] text-slate-300 leading-snug max-h-24 overflow-y-auto pr-1">{plDesc}</p>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800/90">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextTurns = turnsLeft - 1;
+                  saveNoteSheet((s) => ({
+                    ...s,
+                    inventory: nextTurns <= 0
+                      ? { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' }
+                      : { ...s.inventory, activePluginTurns: nextTurns }
+                  }));
+                  showToast(nextTurns <= 0 ? `⚡ Plug-in "${plName}" encerrado!` : `⏱️ "${plName}": resta(m) ${nextTurns} turno(s).`, 'info');
+                }}
+                className="flex-1 py-1.5 px-2.5 rounded-xl bg-cyan-600/25 hover:bg-cyan-500 border border-cyan-400/50 text-cyan-100 hover:text-slate-950 text-[11px] font-black transition"
+              >
+                -1 Turno
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  saveNoteSheet((s) => ({
+                    ...s,
+                    inventory: { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' }
+                  }));
+                  showToast(`⚡ Plug-in "${plName}" removido.`, 'info');
+                }}
+                className="py-1.5 px-2.5 rounded-xl bg-slate-800 hover:bg-rose-600 border border-slate-700 hover:border-rose-400 text-slate-200 hover:text-white text-[11px] font-bold transition"
+              >
+                Encerrar ✕
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TOAST */}
       {toast && (
@@ -17976,7 +18062,7 @@ export default function App() {
                   <div className="flex gap-2">
                     <input type="text" placeholder="Nenhum Plug-in ativo..." value={currentSheet.inventory.activePlugin} onChange={(e) => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, activePlugin: e.target.value } }))} className="flex-1 bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-xs text-cyan-200 outline-none" />
                     {currentSheet.inventory.activePlugin && (
-                      <button onClick={() => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, activePlugin: '' } }))} className="px-2.5 rounded-xl bg-slate-800 text-xs">Limpar</button>
+                      <button onClick={() => updateSheet((s) => ({ ...s, inventory: { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' } }))} className="px-2.5 rounded-xl bg-slate-800 text-xs">Limpar</button>
                     )}
                   </div>
                   {(() => {
@@ -18024,6 +18110,9 @@ export default function App() {
                                   inventory: {
                                     ...s.inventory,
                                     activePlugin: activeText,
+                                    activePluginTurns: parsePluginDurationTurns(pl.desc),
+                                    activePluginName: pl.name,
+                                    activePluginDesc: pl.desc || '',
                                     items: s.inventory.items.map((x) => (x.id === pl.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
                                   }
                                 }));
@@ -18239,6 +18328,9 @@ export default function App() {
                                       inventory: {
                                         ...s.inventory,
                                         activePlugin: activeText,
+                                    activePluginTurns: parsePluginDurationTurns(it.desc),
+                                    activePluginName: it.name,
+                                    activePluginDesc: it.desc || '',
                                         items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
                                       }
                                     }));
@@ -29163,10 +29255,12 @@ function TokenMiniSheet({
       const formName = targetStageId === 'forma_humana'
         ? `${t.name || 'Guerreiro'} (Forma Humana)`
         : (d.forms?.[targetStageId]?.name || st.short);
+      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 220000) ? u : '');
       onAddLog?.({
         type: 'evo',
         title: targetStageId === 'forma_humana' ? `REVERSÃO: ${formName}` : `EVOLUÇÃO ESPIRITUAL: ${formName}!`,
-        detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healApplied > 0 ? ` | Cura +${healApplied} PV (1x/combate)` : ''}`
+        detail: `${st.short}${cost > 0 ? ` | -${cost} PVin` : ''}${healApplied > 0 ? ` | Cura +${healApplied} PV (1x/combate)` : ''}`,
+        evoAnim: targetStageId !== 'forma_humana' ? { fromName: dc?.activeForm?.name || t.name || 'Guerreiro', fromPhoto: safeEvoImg(getDigimonEvolutionToken(d, null, SISTEMA_FRONTIER) || dc?.activeForm?.photo || t.photo || ''), toName: formName, toPhoto: safeEvoImg(getDigimonEvolutionToken(d, targetStageId, SISTEMA_FRONTIER) || d.forms?.[targetStageId]?.photo || ''), isPixelFrom: Boolean(d.tokenPixelated !== false), isPixelTo: Boolean(d.tokenPixelated !== false), stageLabel: st.short } : null
       });
       showToast?.(`Forma alterada para ${formName}! Token e Iniciativa atualizados.`, 'success');
     };
@@ -29214,7 +29308,7 @@ function TokenMiniSheet({
       });
 
       const targetName = d.forms?.[targetStage]?.name || (targetStage === 'b_spirit' ? 'B-Spirit' : 'H-Spirit');
-      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 220000) ? u : '');
       onAddLog?.({
         type: 'evo',
         title: `SLIDE EVOLUTION → ${targetName}!`,
@@ -29319,7 +29413,7 @@ function TokenMiniSheet({
       });
 
       const formName = d.forms?.[stageId]?.name || st.short;
-      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 220000) ? u : '');
       onAddLog?.({
         type: 'evo',
         title: `DIGIEVOLUÇÃO: ${formName}!`,
@@ -29367,7 +29461,7 @@ function TokenMiniSheet({
         };
       });
       const label = mode === 'armor' ? d.armor?.name : mode === 'jogress' ? d.jogress?.name : d.burst?.name;
-      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 35000) ? u : '');
+      const safeEvoImg = (u) => (u && (!String(u).startsWith('data:image/') || String(u).length <= 220000) ? u : '');
       const toMObj = mode === 'armor' ? d.armor : mode === 'jogress' ? d.jogress : d.burst;
       onAddLog?.({
         type: 'evo',
@@ -29506,7 +29600,7 @@ function TokenMiniSheet({
                   {canEditLinkedSheet && linkedSheet.inventory?.activePlugin && (
                     <button
                       type="button"
-                      onClick={() => onQuickUpdateSheet?.(linkedSheet, (s) => ({ ...s, inventory: { ...s.inventory, activePlugin: '' } }))}
+                      onClick={() => onQuickUpdateSheet?.(linkedSheet, (s) => ({ ...s, inventory: { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' } }))}
                       className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold"
                     >
                       Limpar
@@ -29572,6 +29666,9 @@ function TokenMiniSheet({
                                 inventory: {
                                   ...s.inventory,
                                   activePlugin: activeText,
+                                    activePluginTurns: parsePluginDurationTurns(it.desc),
+                                    activePluginName: it.name,
+                                    activePluginDesc: it.desc || '',
                                   items: s.inventory.items.map((x) => (x.id === it.id ? { ...x, qty: (Number(x.qty) || 1) - 1 } : x)).filter((x) => (Number(x.qty) || 0) > 0)
                                 }
                               }));
