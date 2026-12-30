@@ -19970,6 +19970,7 @@ function RollerPanel({
             >
               3D {dice3dEnabled ? 'ON' : 'OFF'}
             </button>
+          )}
           {onToggleEvoSound && (
             <button
               type="button"
@@ -19979,7 +19980,6 @@ function RollerPanel({
             >
               {evoSoundEnabled ? '🔊 Evo' : '🔇 Evo'}
             </button>
-          )}
           )}
           {isCampaignLog ? (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200">
