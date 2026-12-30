@@ -14835,65 +14835,130 @@ export default function App() {
         />
       )}
 
-      {/* PATCH_PLUGIN_NOTE_OK */}
+      {/* PATCH_PLUGIN_NOTE_V2_OK */}
       {(() => {
-        const noteSheet = isVttMode ? (playerCampaignSheet || currentSheet) : currentSheet;
-        const activePlText = String(noteSheet?.inventory?.activePlugin || '').trim();
-        if (!activePlText) return null;
-        const turnsLeft = Math.max(1, Number(noteSheet?.inventory?.activePluginTurns) || 1);
-        const plName = String(noteSheet?.inventory?.activePluginName || '').trim() || activePlText.split(' — ')[0];
-        const plDesc = String(noteSheet?.inventory?.activePluginDesc || '').trim() || (activePlText.includes(' — ') ? activePlText.split(' — ').slice(1).join(' — ') : activePlText);
-        const saveNoteSheet = (updater) => {
-          if (isVttMode && noteSheet?.campaignId) handleBoardQuickUpdateSheet(noteSheet, updater);
-          else updateSheet(updater);
+        const sheetsToCheck = [];
+        const seenIds = new Set();
+        const pushSheet = (sh) => {
+          if (!sh || !sh.id || seenIds.has(sh.id)) return;
+          seenIds.add(sh.id);
+          sheetsToCheck.push(sh);
         };
+        if (isVttMode) {
+          const campList = Array.isArray(campaignSheets) ? campaignSheets : [];
+          if (isGM) {
+            campList.forEach(pushSheet);
+          } else {
+            campList.filter((s) => s && s.ownerId === user?.uid).forEach(pushSheet);
+            pushSheet(playerCampaignSheet);
+          }
+          pushSheet(currentSheet);
+        } else {
+          pushSheet(currentSheet);
+        }
+
+        const activeCards = sheetsToCheck.filter((sh) => String(sh?.inventory?.activePlugin || '').trim().length > 0);
+        if (activeCards.length === 0) return null;
+
+        const resolvePluginDescFromCatalog = (sh, plName, rawDesc) => {
+          const cleanRaw = String(rawDesc || '').trim();
+          if (cleanRaw && normalizeText(cleanRaw) !== normalizeText(plName)) return cleanRaw;
+          try {
+            const sys = getEntitySistema(sh);
+            const shopItems = mergeOfficialShopItemsV2(catalogs?.itens?.items || [], sys);
+            const targetNorm = normalizeText(plName);
+            const found = shopItems.find((it) => normalizeText(it.name) === targetNorm)
+              || shopItems.find((it) => targetNorm && normalizeText(it.name).includes(targetNorm));
+            if (found?.desc) return String(found.desc).trim();
+          } catch {}
+          const fallbackMap = {
+            'PLUG-IN DE FORCA': 'Concede bônus de ataque/dano físico durante o turno ativo.',
+            'PLUG-IN DE DEFESA': 'Concede bônus de CA/Defesa durante o turno ativo.',
+            'PLUG-IN DE VELOCIDADE': 'Concede bônus de Agilidade/Esquiva e deslocamento durante o turno ativo.',
+            'PLUG-IN DE PRECISAO': 'Concede bônus nos testes de acerto durante o turno ativo.',
+            'PLUG-IN DE ATAQUE': 'Concede bônus em ataques e dano durante o turno ativo.',
+            'PLUG-IN DE CRITICO': 'Amplia a margem ou efeito de acerto crítico durante o turno ativo.',
+            'PLUG-IN DE PODER': 'Concede bônus de Mente/Energia e CD de golpes especiais durante o turno ativo.'
+          };
+          const normKey = normalizeText(plName);
+          for (const [k, v] of Object.entries(fallbackMap)) {
+            if (normKey.includes(k)) return v;
+          }
+          return 'Plug-in ativo nesta rodada (consulte a ficha ou Loja v2.0 para os valores).';
+        };
+
         return (
-          <div className="fixed bottom-4 left-4 z-[45] max-w-xs w-[280px] sm:w-[310px] rounded-2xl border border-cyan-400/60 bg-slate-950/92 backdrop-blur-xl shadow-2xl shadow-cyan-950/60 p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1">
-                <Zap className="w-3.5 h-3.5 text-orange-400 shrink-0" /> ⚡ PLUG-IN ATIVO
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-orange-500/20 border border-orange-400/50 text-orange-200">
-                {turnsLeft} {turnsLeft === 1 ? 'turno' : 'turnos'}
-              </span>
-            </div>
-            <div className="space-y-0.5">
-              <div className="text-xs font-extrabold text-white leading-tight">{plName}</div>
-              {plDesc && plDesc !== plName && (
-                <p className="text-[11px] text-slate-300 leading-snug max-h-24 overflow-y-auto pr-1">{plDesc}</p>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800/90">
-              <button
-                type="button"
-                onClick={() => {
-                  const nextTurns = turnsLeft - 1;
-                  saveNoteSheet((s) => ({
-                    ...s,
-                    inventory: nextTurns <= 0
-                      ? { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' }
-                      : { ...s.inventory, activePluginTurns: nextTurns }
-                  }));
-                  showToast(nextTurns <= 0 ? `⚡ Plug-in "${plName}" encerrado!` : `⏱️ "${plName}": resta(m) ${nextTurns} turno(s).`, 'info');
-                }}
-                className="flex-1 py-1.5 px-2.5 rounded-xl bg-cyan-600/25 hover:bg-cyan-500 border border-cyan-400/50 text-cyan-100 hover:text-slate-950 text-[11px] font-black transition"
-              >
-                -1 Turno
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  saveNoteSheet((s) => ({
-                    ...s,
-                    inventory: { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' }
-                  }));
-                  showToast(`⚡ Plug-in "${plName}" removido.`, 'info');
-                }}
-                className="py-1.5 px-2.5 rounded-xl bg-slate-800 hover:bg-rose-600 border border-slate-700 hover:border-rose-400 text-slate-200 hover:text-white text-[11px] font-bold transition"
-              >
-                Encerrar ✕
-              </button>
-            </div>
+          <div className="fixed bottom-4 left-4 z-[52] flex flex-col gap-2 max-w-[310px] w-[280px] sm:w-[305px] pointer-events-auto">
+            {activeCards.map((noteSheet) => {
+              const activePlText = String(noteSheet?.inventory?.activePlugin || '').trim();
+              const turnsLeft = Math.max(1, Number(noteSheet?.inventory?.activePluginTurns) || 1);
+              const plName = String(noteSheet?.inventory?.activePluginName || '').trim() || activePlText.split(' — ')[0];
+              const extractedDesc = String(noteSheet?.inventory?.activePluginDesc || '').trim()
+                || (activePlText.includes(' — ') ? activePlText.split(' — ').slice(1).join(' — ') : '');
+              const plDesc = resolvePluginDescFromCatalog(noteSheet, plName, extractedDesc);
+              const ownerLabel = noteSheet?.tamer?.name || 'Domador';
+              const canEditNote = Boolean(isGM || !noteSheet.ownerId || noteSheet.ownerId === user?.uid);
+              const isCampSheet = Array.isArray(campaignSheets) && campaignSheets.some((cs) => cs && cs.id === noteSheet.id);
+              const saveNoteSheet = (updater) => {
+                if (isVttMode || isCampSheet) {
+                  handleBoardQuickUpdateSheet(noteSheet, updater);
+                } else {
+                  updateSheet(updater);
+                }
+              };
+              return (
+                <div key={noteSheet.id} className="rounded-2xl border border-cyan-400/65 bg-slate-950/95 backdrop-blur-xl shadow-2xl shadow-cyan-950/70 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                      <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 truncate">
+                        PLUG-IN • {ownerLabel}
+                      </span>
+                    </div>
+                    <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-black bg-orange-500/20 border border-orange-400/50 text-orange-200">
+                      {turnsLeft >= 99 ? 'Cena' : `${turnsLeft} ${turnsLeft === 1 ? 'turno' : 'turnos'}`}
+                    </span>
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-extrabold text-white leading-tight">{plName}</div>
+                    <p className="text-[11px] text-slate-300 leading-snug max-h-24 overflow-y-auto pr-1">{plDesc}</p>
+                  </div>
+                  {canEditNote && (
+                    <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800/90">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextTurns = turnsLeft >= 99 ? 0 : (turnsLeft - 1);
+                          saveNoteSheet((s) => ({
+                            ...s,
+                            inventory: nextTurns <= 0
+                              ? { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' }
+                              : { ...s.inventory, activePluginTurns: nextTurns }
+                          }));
+                          showToast(nextTurns <= 0 ? `⚡ Plug-in "${plName}" encerrado!` : `⏱️ "${plName}": resta(m) ${nextTurns} turno(s).`, 'info');
+                        }}
+                        className="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-slate-200 transition"
+                      >
+                        -1 Turno
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          saveNoteSheet((s) => ({
+                            ...s,
+                            inventory: { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' }
+                          }));
+                          showToast(`⚡ Plug-in "${plName}" encerrado!`, 'info');
+                        }}
+                        className="py-1 px-2.5 rounded-lg bg-rose-950/75 hover:bg-rose-600 border border-rose-500/45 text-[10px] font-bold text-rose-200 hover:text-white transition"
+                      >
+                        Encerrar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         );
       })()}
@@ -29595,8 +29660,7 @@ function TokenMiniSheet({
               <div className="bg-slate-950/90 border border-cyan-500/35 rounded-xl p-2 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-black uppercase text-cyan-300 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3" /> Plug-in Ativo
-                  </span>
+                    {/* PATCH_MINISHEET_PLUGIN_BADGE_OK */}<Sparkles className="w-3 h-3" /> Plug-in Ativo {linkedSheet.inventory?.activePlugin ? (<span className="ml-1 px-1.5 py-0.2 rounded-full bg-orange-500/25 border border-orange-400/50 text-orange-200 text-[9px] font-black">{(Number(linkedSheet.inventory?.activePluginTurns) || 1) >= 99 ? 'Cena' : `${Math.max(1, Number(linkedSheet.inventory?.activePluginTurns) || 1)}t`}</span>) : null}</span>
                   {canEditLinkedSheet && linkedSheet.inventory?.activePlugin && (
                     <button
                       type="button"
@@ -32526,11 +32590,54 @@ function TacticalBoard({
 
   const handleAdvanceTokenEndOfTurn = useCallback((tk, silentIfUnchanged = false) => {
     if (!tk) return null;
+    /* PATCH_VTT_PLUGIN_ENDTURN_OK */
+    let pluginChanged = false;
+    let linkedSh = resolveTokenLinkedSheet(tk);
+    if (!linkedSh && !tk.isEnemy && tk.ownerId) {
+      linkedSh = (campaignSheets || []).find((s) => s && s.ownerId === tk.ownerId && String(s.inventory?.activePlugin || '').trim()) || null;
+    }
+    if (linkedSh && String(linkedSh.inventory?.activePlugin || '').trim()) {
+      const isDigiTk = Boolean(tk.isDigimon || tk.linkedKind === 'digimon');
+      const hasDigiInInit = !isDigiTk && (activeInitiative?.entries || []).some((e) => {
+        const eTk = (tokens || []).find((t) => (t.tokenId || t.id) === e.tokenId);
+        if (!eTk) return false;
+        const eIsDigi = Boolean(eTk.isDigimon || eTk.linkedKind === 'digimon');
+        if (!eIsDigi) return false;
+        const eSh = resolveTokenLinkedSheet(eTk);
+        return Boolean(eSh && eSh.id === linkedSh.id);
+      });
+      if (isDigiTk || !hasDigiInInit) {
+        const curTurns = Number(linkedSh.inventory?.activePluginTurns) || 1;
+        if (curTurns < 99) {
+          const plName = String(linkedSh.inventory?.activePluginName || '').trim()
+            || String(linkedSh.inventory?.activePlugin || '').split(' — ')[0];
+          const nextTurns = curTurns - 1;
+          pluginChanged = true;
+          onBoardQuickUpdateSheet?.(linkedSh, (s) => ({
+            ...s,
+            inventory: nextTurns <= 0
+              ? { ...s.inventory, activePlugin: '', activePluginTurns: 0, activePluginName: '', activePluginDesc: '' }
+              : { ...s.inventory, activePluginTurns: nextTurns }
+          }));
+          if (nextTurns <= 0) {
+            onAddBoardLog?.({
+              type: 'info',
+              title: `⚡ Plug-in Encerrado (${linkedSh.tamer?.name || tk.name})`,
+              detail: `"${plName}" expirou ao final do turno de ${tk.name}.`
+            });
+            showToast?.(`⚡ Plug-in "${plName}" encerrado (${linkedSh.tamer?.name || tk.name})!`, 'info');
+          } else {
+            showToast?.(`⏱️ Plug-in "${plName}": resta(m) ${nextTurns} turno(s).`, 'info');
+          }
+        }
+      }
+    }
+
     const st = getEffectiveTokenConditionState(tk);
     const res = advanceConditionsEndOfTurn(st);
     if (!res.changed) {
-      if (!silentIfUnchanged) showToast?.('Nenhuma condição temporizada ativa neste token.', 'info');
-      return res;
+      if (!silentIfUnchanged && !pluginChanged) showToast?.('Nenhuma condição temporizada ou plug-in ativo neste token.', 'info');
+      return pluginChanged ? { ...res, changed: true } : res;
     }
     persistTokenConditionState(tk, {
       conditions: res.conditions,
@@ -32551,7 +32658,7 @@ function TacticalBoard({
       showToast?.(parts[0] || 'Contadores atualizados (-1t).', 'success');
     }
     return res;
-  }, [getEffectiveTokenConditionState, persistTokenConditionState, onAddBoardLog, showToast]);
+  }, [getEffectiveTokenConditionState, persistTokenConditionState, onAddBoardLog, showToast, resolveTokenLinkedSheet, campaignSheets, activeInitiative, tokens, onBoardQuickUpdateSheet]);
 
   const handleClearTokenConditions = useCallback((tk) => {
     if (!tk) return;
